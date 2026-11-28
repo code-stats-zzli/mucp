@@ -1,0 +1,20 @@
+{
+  "id": "web-connector",
+  "version": "1.0.0",
+  "name": "Web Connector",
+  "description": "通过 HTTP/HTTPS 接入 Web 系统，完成首页探测、登录认证与会话托管。",
+  "protocols": ["http", "https"],
+  "systemTypes": ["web", "http-service"],
+  "entry": "com.example.mucp.connector.web.WebConnector",
+  "dependencies": [
+    { "name": "playwright", "version": "1.44.0" }
+  ],
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "signature": "REPLACE_WITH_REGISTRY_SIGNATURE",
+  "signer": "registry.example.com",
+  "downloadUrl": "https://registry.example.com/connectors/web-connector-1.0.0.zip",
+  "permissions": ["network", "credential-inject", "file-read"],
+  "capabilityHint": ["fetchPage", "listApi", "inspectParams", "upload", "download"],
+  "highRiskOperations": ["postForm", "upload", "deleteViaApi"],
+  "minRuntimeVersion": "1.0.0"
+}

@@ -1,0 +1,20 @@
+{
+  "id": "mail-connector",
+  "version": "1.0.0",
+  "name": "Mail Connector",
+  "description": "通过 SMTP/IMAP/POP3 接入邮箱系统，提供收发邮件能力线索。",
+  "protocols": ["smtp", "imap", "pop3"],
+  "systemTypes": ["mail", "163", "qq-mail", "exchange"],
+  "entry": "com.example.mucp.connector.mail.MailConnector",
+  "dependencies": [
+    { "name": "jakarta.mail", "version": "2.0.1" }
+  ],
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "signature": "REPLACE_WITH_REGISTRY_SIGNATURE",
+  "signer": "registry.example.com",
+  "downloadUrl": "https://registry.example.com/connectors/mail-connector-1.0.0.zip",
+  "permissions": ["network", "credential-inject"],
+  "capabilityHint": ["listFolders", "listMessages", "readMessage", "search", "sendMessage"],
+  "highRiskOperations": ["sendMessage", "deleteMessage"],
+  "minRuntimeVersion": "1.0.0"
+}

@@ -1,0 +1,126 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://gitee.com/zhouzuoli/mucp/schemas/mucp-message.schema.json",
+  "title": "MUCP Message Envelope",
+  "description": "MUCP 控制面消息信封。仅表达消息语义，不强制传输编码。",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "description": "消息类型，格式 mucp.<domain>.<action>",
+      "pattern": "^mucp\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$",
+      "examples": [
+        "mucp.connect.request",
+        "mucp.system.descriptor",
+        "mucp.connector.resolve",
+        "mucp.session.created",
+        "mucp.capability.handoff",
+        "mucp.error"
+      ]
+    },
+    "requestId": {
+      "type": "string",
+      "description": "请求关联 ID，用于跨消息追踪"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endpoint": {
+      "type": "string",
+      "description": "目标 IP 或主机名"
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "credentialRef": {
+      "type": "string",
+      "description": "凭证引用 URI，MUST NOT 为明文凭证",
+      "pattern": "^[a-z][a-z0-9+.-]*://.+$",
+      "examples": ["vault://prod/mysql_ro", "kms://corp/ssh_key_01"]
+    },
+    "preferredConnector": {
+      "type": "string",
+      "description": "用户/调用方显式指定的连接器标识"
+    },
+    "systemType": {
+      "type": "string",
+      "examples": ["mysql", "ssh", "web", "mail", "unknown"]
+    },
+    "protocol": {
+      "type": "string",
+      "examples": ["mysql-wire", "ssh", "http", "smtp", "imap"]
+    },
+    "connector": {
+      "type": "string",
+      "description": "连接器标识"
+    },
+    "connectorVersion": {
+      "type": "string",
+      "description": "版本或版本范围"
+    },
+    "downloadUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "signature": {
+      "type": "string",
+      "description": "分发方数字签名"
+    },
+    "confidence": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "协议识别置信度"
+    },
+    "capabilityHint": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "sessionId": {
+      "type": "string",
+      "description": "不可预测的会话标识"
+    },
+    "capabilitiesEndpoint": {
+      "type": "string",
+      "description": "能力描述入口，如 mucp://session/<id>/capabilities"
+    },
+    "mcpServer": {
+      "type": "string",
+      "description": "移交目标 MCP Server 地址"
+    },
+    "code": {
+      "type": "string",
+      "description": "错误码",
+      "enum": [
+        "MUCP_EP_NOT_REACHABLE",
+        "MUCP_PROTOCOL_UNKNOWN",
+        "MUCP_CONNECTOR_NOT_FOUND",
+        "MUCP_CONNECTOR_INTEGRITY_FAILED",
+        "MUCP_AUTH_REQUIRED",
+        "MUCP_AUTH_FAILED",
+        "MUCP_SESSION_EXPIRED",
+        "MUCP_CAPABILITY_HANDOFF_FAILED"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "description": "人类可读说明，MUST NOT 包含明文凭证"
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "detail": {
+      "type": "object",
+      "description": "结构化扩展信息，MUST NOT 包含明文凭证"
+    }
+  },
+  "additionalProperties": true
+}

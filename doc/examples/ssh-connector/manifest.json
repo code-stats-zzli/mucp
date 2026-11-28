@@ -1,0 +1,20 @@
+{
+  "id": "ssh-connector",
+  "version": "1.0.0",
+  "name": "SSH Connector",
+  "description": "通过 SSH 协议接入远程主机，提供命令执行与文件传输能力线索。",
+  "protocols": ["ssh"],
+  "systemTypes": ["ssh", "linux", "unix"],
+  "entry": "com.example.mucp.connector.ssh.SshConnector",
+  "dependencies": [
+    { "name": "jsch", "version": "0.2.0" }
+  ],
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "signature": "REPLACE_WITH_REGISTRY_SIGNATURE",
+  "signer": "registry.example.com",
+  "downloadUrl": "https://registry.example.com/connectors/ssh-connector-1.0.0.zip",
+  "permissions": ["network", "credential-inject"],
+  "capabilityHint": ["exec", "upload", "download", "readFile"],
+  "highRiskOperations": ["exec", "rm", "chmod", "sudo"],
+  "minRuntimeVersion": "1.0.0"
+}
