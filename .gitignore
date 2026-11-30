@@ -1,0 +1,20 @@
+# 构建产物
+target/
+
+# 真实测试配置（含账号凭证，禁止入库）；仅提交 *.example 模板
+config/*
+!config/*.example
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+
+# 日志与临时文件
+*.log
+*.tmp
+.DS_Store

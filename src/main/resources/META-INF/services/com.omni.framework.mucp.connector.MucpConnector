@@ -1,0 +1,4 @@
+com.omni.framework.mucp.connector.ssh.SshConnector
+com.omni.framework.mucp.connector.database.DatabaseConnector
+com.omni.framework.mucp.connector.web.WebConnector
+com.omni.framework.mucp.connector.mail.MailConnector

@@ -1,0 +1,190 @@
+package com.omni.framework.mucp;
+
+import com.omni.framework.mucp.auth.AuthBroker;
+import com.omni.framework.mucp.auth.ConfigCredentialVault;
+import com.omni.framework.mucp.auth.DefaultAuthBroker;
+import com.omni.framework.mucp.connector.ConnectorConfig;
+import com.omni.framework.mucp.connector.Connection;
+import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.error.MucpErrorCode;
+import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.handoff.DefaultHandoffBridge;
+import com.omni.framework.mucp.handoff.HandoffBridge;
+import com.omni.framework.mucp.message.AuthResult;
+import com.omni.framework.mucp.message.CapabilityHandoff;
+import com.omni.framework.mucp.message.CapabilityHint;
+import com.omni.framework.mucp.message.ConnectRequest;
+import com.omni.framework.mucp.message.ConnectorManifest;
+import com.omni.framework.mucp.message.Endpoint;
+import com.omni.framework.mucp.message.MucpSession;
+import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.DefaultProbeEngine;
+import com.omni.framework.mucp.probe.ProbeEngine;
+import com.omni.framework.mucp.resolver.ConnectorDownloader;
+import com.omni.framework.mucp.resolver.ConnectorRegistry;
+import com.omni.framework.mucp.resolver.ConnectorResolver;
+import com.omni.framework.mucp.resolver.IntegrityVerifier;
+import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
+import com.omni.framework.mucp.session.DefaultSessionManager;
+import com.omni.framework.mucp.session.SessionManager;
+import com.omni.framework.mucp.util.JsonUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** 默认编排实现：控制器不写业务，业务在 Runtime 层按协议阶段串联六个组件。 */
+public class DefaultMucpRuntime implements MucpRuntime {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpRuntime.class);
+
+    private final RuntimeConfig config;
+    private final ConnectorRegistry registry;
+    private final ProbeEngine probeEngine;
+    private final ConnectorResolver connectorResolver;
+    private final AuthBroker authBroker;
+    private final SessionManager sessionManager;
+    private final HandoffBridge handoffBridge;
+    private final Map<String, Connection> connections = new ConcurrentHashMap<String, Connection>();
+
+    public DefaultMucpRuntime(RuntimeConfig config) {
+        this.config = config;
+        this.registry = new ServiceLoaderConnectorRegistry();
+        ConnectorDownloader downloader = new ConnectorDownloader(registry);
+        this.probeEngine = new DefaultProbeEngine(registry);
+        this.connectorResolver = new ConnectorResolver(registry, downloader);
+        this.authBroker = new DefaultAuthBroker(new ConfigCredentialVault(config));
+        this.sessionManager = new DefaultSessionManager(config);
+        this.handoffBridge = new DefaultHandoffBridge(config);
+    }
+
+    public static MucpRuntime create(RuntimeConfig config) {
+        return new DefaultMucpRuntime(config);
+    }
+
+    @Override
+    public MucpResult connect(ConnectRequest request) throws MucpException {
+        long started = System.currentTimeMillis();
+        request.validate();
+
+        MucpResult result = new MucpResult();
+        result.setRequestId(request.getRequestId());
+        result.getTrace().add(request.toJson());
+
+        Endpoint endpoint = Endpoint.of(request.getEndpoint(), request.getPort());
+        ConnectorConfig connectorConfig = buildConnectorConfig(endpoint);
+
+        // PROBE：系统信息交流与协议识别
+        SystemDescriptor descriptor = probeEngine.probe(endpoint, request.getPreferredConnector(), connectorConfig);
+        result.setDescriptor(descriptor);
+        result.getTrace().add(descriptor.toJson());
+        if ("unknown".equalsIgnoreCase(descriptor.getSystemType())) {
+            throw MucpException.of(MucpErrorCode.MUCP_PROTOCOL_UNKNOWN,
+                    "无法识别端点协议，请指定 preferredConnector", request.getRequestId());
+        }
+
+        // RESOLVE + DOWNLOAD：连接器清单解析
+        ConnectorManifest manifest = connectorResolver.resolve(descriptor);
+        result.setManifest(manifest);
+        result.getTrace().add(JsonUtil.write(resolveMessage(request, manifest)));
+
+        // VERIFY：哈希与签名校验，失败即拒绝加载
+        IntegrityVerifier.verify(manifest, config.getSigningSecret());
+
+        MucpConnector connector = registry.get(manifest.getId());
+        if (connector == null) {
+            throw MucpException.of(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "连接器未加载: " + manifest.getId(), request.getRequestId());
+        }
+
+        // CONNECT + AUTH + CAPABILITIES
+        Connection connection = connector.connect(endpoint, connectorConfig);
+        AuthResult authResult = authBroker.authenticate(connector, connection,
+                request.getCredentialRef(), connectorConfig);
+        result.setAuthResult(authResult);
+
+        CapabilityHint hint = connector.describeCapabilities(connection);
+        result.setCapabilityHint(hint);
+
+        // SESSION：托管会话
+        MucpSession session = sessionManager.create(descriptor, authResult, endpoint,
+                request.getCredentialRef(), connection.id());
+        result.setSession(session);
+        connections.put(session.getSessionId(), connection);
+        result.getTrace().add(JsonUtil.write(sessionMessage(session)));
+
+        // HANDOFF：移交能力入口给 MCP
+        CapabilityHandoff handoff = handoffBridge.handoff(session, hint);
+        result.setHandoff(handoff);
+        result.getTrace().add(handoff.toJson());
+
+        result.setElapsedMs(System.currentTimeMillis() - started);
+        LOG.info("mucp connect done requestId={} sessionId={} connector={} elapsedMs={}",
+                request.getRequestId(), session.getSessionId(), manifest.getId(), result.getElapsedMs());
+        return result;
+    }
+
+    @Override
+    public MucpSession getSession(String sessionId) throws MucpException {
+        return sessionManager.get(sessionId);
+    }
+
+    @Override
+    public void close(String sessionId) {
+        // 关闭必须幂等：会话可能已过期/已回收，不能因此中断批量清理
+        Connection connection = connections.remove(sessionId);
+        if (connection != null) {
+            MucpConnector connector = registry.get(connection.connectorId());
+            if (connector != null) {
+                connector.close(connection);
+            }
+        }
+        sessionManager.close(sessionId);
+    }
+
+    @Override
+    public void closeAll() {
+        for (String sessionId : connections.keySet()) {
+            close(sessionId);
+        }
+    }
+
+    private ConnectorConfig buildConnectorConfig(Endpoint endpoint) {
+        Map<String, String> options = new LinkedHashMap<String, String>();
+        for (RuntimeConfig.EndpointConfig ec : config.getEndpoints().values()) {
+            if (ec.getEndpoint() != null && ec.getEndpoint().equalsIgnoreCase(endpoint.getHost())
+                    && ec.getPort() != null && ec.getPort() == endpoint.getPort()) {
+                options.put("homeUrl", ec.getHomeUrl() == null ? "" : ec.getHomeUrl());
+                options.put("systemType", ec.getSystemType() == null ? "" : ec.getSystemType());
+                break;
+            }
+        }
+        return new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
+    }
+
+    private static Map<String, Object> resolveMessage(ConnectRequest request, ConnectorManifest manifest) {
+        Map<String, Object> message = new LinkedHashMap<String, Object>();
+        message.put("type", "mucp.connector.resolve");
+        message.put("requestId", request.getRequestId());
+        message.put("timestamp", com.omni.framework.mucp.util.Ids.nowIso());
+        message.put("connector", manifest.getId());
+        message.put("version", manifest.getVersion());
+        message.put("downloadUrl", manifest.getDownloadUrl());
+        message.put("sha256", manifest.getSha256());
+        message.put("signature", manifest.getSignature());
+        return message;
+    }
+
+    private static Map<String, Object> sessionMessage(MucpSession session) {
+        Map<String, Object> message = new LinkedHashMap<String, Object>();
+        message.put("type", "mucp.session.created");
+        message.put("requestId", com.omni.framework.mucp.util.Ids.requestId());
+        message.put("timestamp", com.omni.framework.mucp.util.Ids.nowIso());
+        message.put("sessionId", session.getSessionId());
+        message.put("systemType", session.getSystemType());
+        message.put("capabilitiesEndpoint", session.getCapabilitiesEndpoint());
+        return message;
+    }
+}

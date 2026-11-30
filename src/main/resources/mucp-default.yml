@@ -1,0 +1,75 @@
+# 内置默认测试数据：真实流行网站端点 + 占位凭证，mock=true 开箱即跑
+runtime:
+  mock: true
+  requestTimeoutMs: 5000
+  sessionTtlMinutes: 30
+  mcpServer: "mcp://mucp/local"
+
+registry:
+  signingSecret: "mucp-dev-signing-secret-change-me"
+
+endpoints:
+  github:
+    endpoint: "github.com"
+    port: 443
+    connector: "web-connector"
+    systemType: "web"
+    homeUrl: "https://github.com/login"
+    credentialRef: "vault://test/github"
+  gitee:
+    endpoint: "gitee.com"
+    port: 443
+    connector: "web-connector"
+    systemType: "web"
+    homeUrl: "https://gitee.com/login"
+    credentialRef: "vault://test/gitee"
+  mail_163:
+    endpoint: "imap.163.com"
+    port: 993
+    connector: "mail-connector"
+    systemType: "mail"
+    credentialRef: "vault://test/mail_163"
+  mail_qq:
+    endpoint: "imap.qq.com"
+    port: 993
+    connector: "mail-connector"
+    systemType: "mail"
+    credentialRef: "vault://test/mail_qq"
+  mysql_local:
+    endpoint: "127.0.0.1"
+    port: 3306
+    connector: "database-connector"
+    systemType: "mysql"
+    credentialRef: "vault://test/mysql_local"
+  ssh_local:
+    endpoint: "127.0.0.1"
+    port: 22
+    connector: "ssh-connector"
+    systemType: "ssh"
+    credentialRef: "vault://test/ssh_local"
+
+credentials:
+  github:
+    type: "TOKEN"
+    username: "<YOUR_GITHUB_USERNAME>"
+    secret: "<YOUR_GITHUB_PERSONAL_ACCESS_TOKEN>"
+  gitee:
+    type: "PASSWORD"
+    username: "<YOUR_GITEE_USERNAME>"
+    secret: "<YOUR_GITEE_PASSWORD>"
+  mail_163:
+    type: "PASSWORD"
+    username: "<YOUR_163_EMAIL>@163.com"
+    secret: "<YOUR_163_APP_PASSWORD>"
+  mail_qq:
+    type: "PASSWORD"
+    username: "<YOUR_QQ_NUMBER>@qq.com"
+    secret: "<YOUR_QQ_APP_PASSWORD>"
+  mysql_local:
+    type: "PASSWORD"
+    username: "<YOUR_MYSQL_USER>"
+    secret: "<YOUR_MYSQL_PASSWORD>"
+  ssh_local:
+    type: "PASSWORD"
+    username: "<YOUR_SSH_USER>"
+    secret: "<YOUR_SSH_PASSWORD>"

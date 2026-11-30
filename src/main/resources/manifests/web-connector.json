@@ -1,0 +1,38 @@
+{
+  "id": "web-connector",
+  "version": "1.0.0",
+  "name": "Web Connector",
+  "description": "通过 HTTP/HTTPS 接入 Web 系统，完成首页探测、表单登录认证与 Cookie 会话托管。",
+  "protocols": [
+    "http",
+    "https"
+  ],
+  "systemTypes": [
+    "web",
+    "http-service"
+  ],
+  "entry": "com.omni.framework.mucp.connector.web.WebConnector",
+  "dependencies": [],
+  "sha256": "88f0c702ddddb129f4281157310163988c7a28d081c969ed3ac8ce479fd3349c",
+  "signature": "GwmImcYqq2rx4CG7VKxDjPkGZBQ18LjPQtkhbJDYQ1s=",
+  "signer": "registry.omni.framework",
+  "downloadUrl": "https://registry.example.com/connectors/web-connector-1.0.0.zip",
+  "permissions": [
+    "network",
+    "credential-inject",
+    "file-read"
+  ],
+  "capabilityHint": [
+    "fetchPage",
+    "listApi",
+    "inspectParams",
+    "upload",
+    "download"
+  ],
+  "highRiskOperations": [
+    "postForm",
+    "upload",
+    "deleteViaApi"
+  ],
+  "minRuntimeVersion": "1.0.0"
+}

@@ -1,0 +1,126 @@
+package com.omni.framework.mucp.message;
+
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+
+/** 已认证会话：由 Runtime 托管，capabilitiesEndpoint MUST 绑定到该会话。 */
+public class MucpSession {
+
+    public enum State {
+        ACTIVE, EXPIRED, CLOSED
+    }
+
+    private String sessionId;
+    private String systemType;
+    private String connector;
+    private String endpoint;
+    private String credentialRef;
+    private String createdAt;
+    private String expiresAt;
+    private String capabilitiesEndpoint;
+    private String connectionRef;
+    private String authTokenRef;
+    private State state = State.ACTIVE;
+
+    public boolean isExpired() {
+        if (state == State.EXPIRED || state == State.CLOSED) {
+            return true;
+        }
+        if (expiresAt == null) {
+            return false;
+        }
+        try {
+            return !Instant.now().isBefore(Instant.parse(expiresAt));
+        } catch (DateTimeParseException e) {
+            return false;
+        }
+    }
+
+    public String getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(String sessionId) {
+        this.sessionId = sessionId;
+    }
+
+    public String getSystemType() {
+        return systemType;
+    }
+
+    public void setSystemType(String systemType) {
+        this.systemType = systemType;
+    }
+
+    public String getConnector() {
+        return connector;
+    }
+
+    public void setConnector(String connector) {
+        this.connector = connector;
+    }
+
+    public String getEndpoint() {
+        return endpoint;
+    }
+
+    public void setEndpoint(String endpoint) {
+        this.endpoint = endpoint;
+    }
+
+    public String getCredentialRef() {
+        return credentialRef;
+    }
+
+    public void setCredentialRef(String credentialRef) {
+        this.credentialRef = credentialRef;
+    }
+
+    public String getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(String createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public String getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(String expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public String getCapabilitiesEndpoint() {
+        return capabilitiesEndpoint;
+    }
+
+    public void setCapabilitiesEndpoint(String capabilitiesEndpoint) {
+        this.capabilitiesEndpoint = capabilitiesEndpoint;
+    }
+
+    public String getConnectionRef() {
+        return connectionRef;
+    }
+
+    public void setConnectionRef(String connectionRef) {
+        this.connectionRef = connectionRef;
+    }
+
+    public String getAuthTokenRef() {
+        return authTokenRef;
+    }
+
+    public void setAuthTokenRef(String authTokenRef) {
+        this.authTokenRef = authTokenRef;
+    }
+
+    public State getState() {
+        return state;
+    }
+
+    public void setState(State state) {
+        this.state = state;
+    }
+}

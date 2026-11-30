@@ -61,21 +61,33 @@ Target Systems   ── 原生应用层协议
 
 ## 仓库结构
 
+仓库根是 **Java 参考实现工作目录**（Maven 工程），`mucp/` 是**协议规范文档目录**。
+
 ```text
-docs/
-  SPEC-MUCP.md              # 正式规范（核心）
-  architecture.md           # 架构说明
-  connector-interface.md    # 连接器接口契约
-  security.md               # 安全与治理边界
-  code-stats-case.md        # CodeStats 实证映射
-schemas/
-  mucp-message.schema.json  # 消息信封
-  connector-manifest.schema.json
-examples/
-  mysql-connector/          # manifest + descriptor + 伪代码
-  ssh-connector/
-  web-connector/
-  mail-connector/
+./                              # 工作目录：com.omni.framework:mucp:1.0.0（Java 8）
+  pom.xml                       # Maven 构建配置
+  src/main/java/                # Runtime 六层 + 四类连接器实现
+  src/main/resources/           # manifest / SPI 注册 / 默认配置
+  src/test/java/                # 单元测试
+  config/mucp-test.yml.example  # 真实账号配置模板（凭证不入库）
+  target/                       # 构建产物（jar）
+
+mucp/                           # 协议规范文档目录
+  README.md
+  docs/
+    SPEC-MUCP.md              # 正式规范（核心）
+    architecture.md           # 架构说明
+    connector-interface.md    # 连接器接口契约
+    security.md               # 安全与治理边界
+    code-stats-case.md        # CodeStats 实证映射
+  schemas/
+    mucp-message.schema.json  # 消息信封
+    connector-manifest.schema.json
+  examples/
+    mysql-connector/          # manifest + descriptor + 伪代码
+    ssh-connector/
+    web-connector/
+    mail-connector/
 ```
 
 ## 与 JDBC 的类比

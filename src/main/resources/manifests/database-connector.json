@@ -1,0 +1,41 @@
+{
+  "id": "database-connector",
+  "version": "1.0.0",
+  "name": "Database Connector",
+  "description": "通过 MySQL wire protocol / JDBC 接入 MySQL / MariaDB，提供查询与元数据能力线索。",
+  "protocols": [
+    "mysql-wire"
+  ],
+  "systemTypes": [
+    "mysql",
+    "mariadb",
+    "database"
+  ],
+  "entry": "com.omni.framework.mucp.connector.database.DatabaseConnector",
+  "dependencies": [
+    {
+      "name": "com.mysql:mysql-connector-j",
+      "version": "8.4.0"
+    }
+  ],
+  "sha256": "04b5f9e2227dd0280b07e12ade961bf17a5b83621ea78660524c6847d5d4e5f0",
+  "signature": "BWYz7/6snoVXiDIjjpHRyM0DWg9QtJOxCecv+u4UKkk=",
+  "signer": "registry.omni.framework",
+  "downloadUrl": "https://registry.example.com/connectors/database-connector-1.0.0.zip",
+  "permissions": [
+    "network",
+    "credential-inject"
+  ],
+  "capabilityHint": [
+    "query",
+    "listTables",
+    "describeTable",
+    "explain"
+  ],
+  "highRiskOperations": [
+    "dropTable",
+    "updateWithoutWhere",
+    "deleteWithoutWhere"
+  ],
+  "minRuntimeVersion": "1.0.0"
+}
