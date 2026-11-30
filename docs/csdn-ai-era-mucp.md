@@ -132,7 +132,7 @@ MCP 让 Agent 知道“能干什么”，MUCP 让 Agent 真正“连得上并动
 
 如果你也在做 Agent 接入异构系统的工作，欢迎一起完善 MUCP：
 
-- 规范仓库：[MUCP Draft 1.0](doc/mucp/README.md)
+- 规范仓库：[MUCP Draft 1.0](README.md)
 - 实证项目：[CodeStats on Gitee](https://gitee.com/zhouzuoli/code-stats.git)
 - 概念背景：[WWAIC 全周项目 AI 工程](doc/Week-Whole%20AI%20Coding.md)
 
