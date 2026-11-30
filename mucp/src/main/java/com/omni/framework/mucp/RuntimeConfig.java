@@ -254,6 +254,10 @@ public class RuntimeConfig {
         private String query;
         /** database 来源的 JDBC 驱动类；留空则由 JDBC 4 ServiceLoader 自动注册。 */
         private String jdbcDriver;
+        /** database 来源的 JDBC 用户名；为空时不传凭证，由 JDBC URL 自行携带。 */
+        private String username;
+        /** database 来源的 JDBC 密码；日志不会输出。 */
+        private String password;
 
         public String getId() {
             return id;
@@ -365,6 +369,22 @@ public class RuntimeConfig {
 
         public void setJdbcDriver(String jdbcDriver) {
             this.jdbcDriver = jdbcDriver;
+        }
+
+        public String getUsername() {
+            return username;
+        }
+
+        public void setUsername(String username) {
+            this.username = username;
+        }
+
+        public String getPassword() {
+            return password;
+        }
+
+        public void setPassword(String password) {
+            this.password = password;
         }
     }
 

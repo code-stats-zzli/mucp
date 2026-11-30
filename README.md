@@ -182,8 +182,25 @@ runtime.closeAll();
 # 在仓库根一次构建全部模块（核心 13 个测试 + 示例 6 个集成测试）
 mvn clean install
 cd mucp-spring-boot-sample
-mvn spring-boot:run                           # 或 java -jar target/mucp-spring-boot-sample-1.0.0.jar
+mvn spring-boot:run                              # 默认连接本机 MySQL，见下方“数据库配置”
+mvn spring-boot:run -Dspring-boot.run.profiles=h2 # 无 MySQL 时用内存 H2 跑同一套示例
+# 或 java -jar target/mucp-spring-boot-sample-1.0.0.jar --spring.profiles.active=h2
 ```
+
+### 数据库配置
+
+示例默认使用本机 MySQL 的 `mucp_sample` 库（URL 带 `createDatabaseIfNotExist=true`，库不存在会自动创建），
+`schema-mysql.sql` / `data-mysql.sql` 在启动时由 Spring Boot 建表并写入 `db-web-driver` 驱动行。连接参数可用环境变量覆盖：
+
+| 环境变量 | 默认值 |
+|---|---|
+| `MUCP_DB_URL` | `jdbc:mysql://localhost:3306/mucp_sample?createDatabaseIfNotExist=true&...` |
+| `MUCP_DB_USER` | `root` |
+| `MUCP_DB_PASSWORD` | 空 |
+| `MUCP_DB_PLATFORM` | `mysql`（切到 `h2` 可离线运行） |
+
+`mucp.drivers[db-registry]` 的 `location` / `username` / `password` 直接复用 `spring.datasource.*`，
+`DriverManager` 与连接池访问同一个库；集成测试固定使用 `h2` profile，无需本机 MySQL。
 
 引入依赖：
 
@@ -217,7 +234,7 @@ classpath:mucp-default.yml  <  application.yml  <  profile / 环境变量  <  Mu
 | `builtin` | 内置默认 | ServiceLoader 发现的 ssh/database/web/mail，兜底 |
 | `classpath` | `application.yml` → `mucp.drivers[].source: classpath` | `SampleWebDriver` 按 className 反射实例化 |
 | `download` | `MucpDriverCustomizer` | 计算 jar 的 SHA-256 + 描述 HMAC 签名，验签后 `URLClassLoader` 加载；胖 jar 下从 `BOOT-INF/lib` 取包 |
-| `database` | `application.yml` → `source: database` + `location(jdbcUrl)`/`query` | H2 表 `mucp_driver` 读出驱动行后反射加载；支持 `jdbcDriver` 指定驱动类 |
+| `database` | `application.yml` → `source: database` + `location(jdbcUrl)`/`query` | MySQL 表 `mucp_driver` 读出驱动行后反射加载；`jdbcDriver` / `username` / `password` 均可配置 |
 
 `download` 的两道校验职责分离：`sha256` 校验下载包字节，`signature` 校验描述内容；任一失败抛 `MUCP_CONNECTOR_INTEGRITY_FAILED`，绝不加载外部代码。
 

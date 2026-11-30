@@ -156,7 +156,10 @@ public class DefaultDriverRegistry implements DriverRegistry {
         if (jdbcDriver != null && !jdbcDriver.trim().isEmpty()) {
             Class.forName(jdbcDriver.trim());
         }
-        Connection connection = DriverManager.getConnection(jdbcUrl);
+        String username = driverConfig.getUsername();
+        Connection connection = username == null
+                ? DriverManager.getConnection(jdbcUrl)
+                : DriverManager.getConnection(jdbcUrl, username, driverConfig.getPassword() == null ? "" : driverConfig.getPassword());
         try {
             Statement statement = connection.createStatement();
             try {

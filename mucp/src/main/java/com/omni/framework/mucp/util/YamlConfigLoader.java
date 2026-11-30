@@ -206,6 +206,8 @@ public final class YamlConfigLoader {
             driver.setAuthStrategy(str(values.get("authStrategy")));
             driver.setQuery(str(values.get("query")));
             driver.setJdbcDriver(str(values.get("jdbcDriver")));
+            driver.setUsername(str(values.get("username")));
+            driver.setPassword(str(values.get("password")));
             if (driver.getId() != null) {
                 config.driversForWrite().put(driver.getId(), driver);
             }
