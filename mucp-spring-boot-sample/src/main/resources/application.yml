@@ -1,0 +1,118 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: mucp-spring-boot-sample
+  datasource:
+    # USER/PASSWORD 写在 URL 中，确保 DriverManager 直连与连接池访问同一个内存库
+    url: "jdbc:h2:mem:mucp_driver_db;DB_CLOSE_DELAY=-1;USER=sa;PASSWORD="
+    driver-class-name: org.h2.Driver
+  sql:
+    init:
+      mode: always
+
+# ============ MUCP 配置 ============
+# 覆盖优先级：classpath:mucp-default.yml < application.yml < profile/环境变量 < MucpDriverCustomizer < 自定义 @Bean
+mucp:
+  base-config: classpath:mucp-default.yml
+
+  runtime:
+    mock: true
+    request-timeout-ms: 5000
+    session-ttl-minutes: 30
+    mcp-server: mcp://mucp/local
+
+  registry:
+    # 生产用环境变量 MUCP_REGISTRY_SIGNING_SECRET 覆盖；示例驱动自签使用同一密钥
+    signing-secret: mucp-dev-signing-secret-change-me
+
+  # 1) 指纹配置化：同名规则覆盖内置，新增 demo-web 规则
+  fingerprints:
+    - name: https
+      port: 443
+      system-type: web
+      protocol: https
+      confidence: 99
+      priority: 60
+    - name: demo-web
+      port: 8088
+      system-type: web
+      protocol: http
+      confidence: 95
+      priority: 50
+
+  # 2) 驱动四种来源中的两种写在这里；另两种见 SampleDriverConfiguration
+  drivers:
+    # 来源二：classpath 反射加载（无需 META-INF/services）
+    - id: sample-web-driver
+      source: classpath
+      class-name: com.omni.framework.mucp.sample.driver.SampleWebDriver
+      version: 2.1.0
+      system-types: [web]
+      protocols: [https, http]
+      priority: 100
+      auth-strategy: oauth2-demo
+
+    # 来源四：database 读取驱动表后再反射加载（H2；生产换 MySQL URL）
+    - id: db-registry
+      source: database
+      location: "jdbc:h2:mem:mucp_driver_db;DB_CLOSE_DELAY=-1;USER=sa;PASSWORD="
+      jdbc-driver: org.h2.Driver
+      query: "SELECT id, class_name, version, system_types, protocols, priority, auth_strategy FROM mucp_driver WHERE enabled = TRUE"
+      priority: 80
+
+  # 3) 授权策略：className 反射加载，驱动描述用 auth-strategy 绑定
+  auth-strategies:
+    - id: oauth2-demo
+      class-name: com.omni.framework.mucp.sample.auth.OAuth2DemoStrategy
+      description: 配置声明的 OAuth2 演示策略
+
+  # 4) 端点：同名覆盖内置默认；connector 可指向任意来源的驱动
+  endpoints:
+    github:
+      endpoint: github.com
+      port: 443
+      connector: sample-web-driver
+      credential-ref: vault://sample/github
+      system-type: web
+      home-url: https://github.com/login
+    gitee:
+      endpoint: gitee.com
+      port: 443
+      connector: web-connector
+      credential-ref: vault://sample/gitee
+      system-type: web
+      home-url: https://gitee.com/login
+    demo-db-web:
+      endpoint: demo.internal
+      port: 8088
+      connector: db-web-driver
+      credential-ref: vault://sample/demo
+      system-type: web
+      home-url: http://demo.internal:8088
+    spring-bean-demo:
+      endpoint: bean.internal
+      port: 443
+      connector: spring-bean-web-driver
+      credential-ref: vault://sample/bean
+      system-type: web
+      home-url: https://bean.internal/login
+
+  credentials:
+    github:
+      type: TOKEN
+      username: ${MUCP_GITHUB_USER:demo-user}
+      secret: ${MUCP_GITHUB_TOKEN:}
+    gitee:
+      type: PASSWORD
+      username: ${MUCP_GITEE_USER:demo-user}
+      secret: ${MUCP_GITEE_PASSWORD:}
+    demo:
+      type: TOKEN
+      username: demo-user
+      secret: ${MUCP_DEMO_TOKEN:}
+    bean:
+      type: TOKEN
+      username: demo-user
+      secret: ${MUCP_BEAN_TOKEN:}

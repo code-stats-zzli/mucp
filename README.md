@@ -61,18 +61,24 @@ Target Systems   ── 原生应用层协议
 
 ## 仓库结构
 
-仓库根是 **Java 参考实现工作目录**（Maven 工程），`mucp/` 是**协议规范文档目录**。
+仓库根是**父项目**（`com.omni.framework:mucp-parent:1.0.0`，`packaging=pom`），下面有三个**平级子模块**，都可打成 jar；协议规范文档独立放在 `docs/`。
 
 ```text
-./                              # 工作目录：com.omni.framework:mucp:1.0.0（Java 8）
-  pom.xml                       # Maven 构建配置
-  src/main/java/                # Runtime 六层 + 四类连接器实现
-  src/main/resources/           # manifest / SPI 注册 / 默认配置
-  src/test/java/                # 单元测试
-  config/mucp-test.yml.example  # 真实账号配置模板（凭证不入库）
-  target/                       # 构建产物（jar）
+./                                       # 父项目：父 POM 统一版本 / 依赖 / 插件
+  pom.xml                                # mucp-parent（packaging=pom，modules 三个子模块）
 
-mucp/                           # 协议规范文档目录
+mucp/                                    # 子模块 1：com.omni.framework:mucp:1.0.0（核心 jar）
+  src/main/java/                         # Runtime 六层 + 四类连接器实现
+  src/main/resources/                    # manifest / SPI 注册 / 默认配置
+  src/test/java/                         # 单元测试
+  config/mucp-test.yml.example           # 真实账号配置模板（凭证不入库）
+  target/mucp-1.0.0.jar                  # 可依赖 jar
+  target/mucp-1.0.0-exec.jar             # 可执行 jar（main）
+
+mucp-spring-boot-starter/                # 子模块 2：starter jar（可依赖）
+mucp-spring-boot-sample/                 # 子模块 3：可运行 Spring Boot 胖 jar
+
+docs/                                    # 协议规范文档目录
   README.md
   docs/
     SPEC-MUCP.md              # 正式规范（核心）
@@ -90,12 +96,40 @@ mucp/                           # 协议规范文档目录
     mail-connector/
 ```
 
+## 驱动化架构（配置可覆盖）
+
+端口指纹、驱动注册、授权策略全部配置化，内置默认 < 用户配置（`mucp/config/mucp-test.yml`）< 环境变量：
+
+```yaml
+# 1) 端口指纹：不再写死代码，按 name 覆盖 / 支持多条与端口区间
+fingerprints:
+  - {name: ssh, port: 2222, systemType: ssh, protocol: ssh, confidence: 95, priority: 50}
+
+# 2) 驱动注册表：一切皆是驱动，内置兜底 + 三种外部来源
+drivers:
+  - {id: my-web, source: classpath, className: "com.example.MyWebDriver",
+     version: "2.1.0", priority: 100, authStrategy: oauth2}
+  # source 还可选 download（sha256+signature 校验后加载）、database（读取驱动表）
+  # 选择顺序：显式指定 > priority > version > 内置兜底；同类型可注册多个
+
+# 3) 授权策略：token/cookie 获取方式可插拔
+authStrategies:
+  - {id: oauth2, className: "com.example.OAuth2Strategy"}
+```
+
+内置兜底：`form-cookie`、`token-header`、`basic`、`password`、`imap-password` 五种授权策略，以及 4 个 ServiceLoader 驱动。`download` 来源会先做 SHA-256 + HMAC 校验，失败抛 `MUCP_CONNECTOR_INTEGRITY_FAILED`，绝不加载未校验的外部代码。
+
 ## 快速使用
 
 ### 直接运行（mock 全流程，无需账号）
 
 ```bash
-java -jar target/mucp-1.0.0-exec.jar --brief
+# 在仓库根执行
+mvn clean install                              # 一次构建三个子模块
+java -jar mucp/target/mucp-1.0.0-exec.jar --brief
+
+# 若要用 mucp/config/mucp-test.yml 指定真实账号，在模块目录运行：
+cd mucp && java -jar target/mucp-1.0.0-exec.jar config/mucp-test.yml
 ```
 
 每个端点依次输出 `PROBE / RESOLVE / VERIFY / AUTH / SESSION / HANDOFF / INVOKE`。
@@ -138,7 +172,87 @@ runtime.closeAll();
 | ssh-connector | `exec` | `command` | JSch 执行命令，返回 stdout/stderr/exitCode |
 | mail-connector | `listMessages` | `folder`、`limit` | IMAP 读取邮件，返回发件人/主题/日期 |
 
-新增连接器只需实现 `MucpConnector`（含 `invoke` 方法）并在 `META-INF/services` 登记。
+新增连接器有两种路线：① 类路线——实现 `MucpConnector`（含 `invoke` 方法）并在 `META-INF/services` 登记（内置兜底）；② 配置路线——配 `drivers[].className` 反射加载，或从 download/database 来源加载，无需改 Runtime 代码。授权策略实现 `AuthStrategy` 并在 `authStrategies[].className` 配置即可覆盖。
+
+## Spring Boot 正式用法
+
+三个平级子模块中，`mucp-spring-boot-starter` 负责自动装配，`mucp-spring-boot-sample` 是可运行示例。
+
+```bash
+# 在仓库根一次构建全部模块（核心 13 个测试 + 示例 6 个集成测试）
+mvn clean install
+cd mucp-spring-boot-sample
+mvn spring-boot:run                           # 或 java -jar target/mucp-spring-boot-sample-1.0.0.jar
+```
+
+引入依赖：
+
+```xml
+<dependency>
+  <groupId>com.omni.framework</groupId>
+  <artifactId>mucp-spring-boot-starter</artifactId>
+  <version>1.0.0</version>
+</dependency>
+<!-- 内置驱动在注册时即实例化，四个 optional 原生依赖需显式声明 -->
+<dependency><groupId>com.github.mwiede</groupId><artifactId>jsch</artifactId><version>0.2.0</version></dependency>
+<dependency><groupId>com.mysql</groupId><artifactId>mysql-connector-j</artifactId><version>8.4.0</version></dependency>
+<dependency><groupId>com.sun.mail</groupId><artifactId>jakarta.mail</artifactId><version>2.0.1</version></dependency>
+```
+
+### 配置与覆盖优先级
+
+```text
+classpath:mucp-default.yml  <  application.yml  <  profile / 环境变量  <  MucpDriverCustomizer  <  自定义 @Bean
+```
+
+- 标量用包装类型，未配置即保留下层值；`fingerprints` 按 name、其余按 id / endpoint key 覆盖。
+- 环境变量示例：`MUCP_REGISTRY_SIGNING_SECRET`、`MUCP_GITHUB_TOKEN`、`MUCP_RUNTIME_MOCK=false`。
+- 整体替换：自定义 `RuntimeConfig` / `DriverRegistry` / `DefaultAuthStrategyRegistry` / `MucpRuntime` Bean 即可（自动装配均带 `@ConditionalOnMissingBean`）。
+- 编程式覆盖：实现 `MucpDriverCustomizer`，按 `@Order` 在注册表创建前修改配置。
+
+### 四种驱动来源示例（都在示例工程里真实运行）
+
+| 来源 | 配置位置 | 示例 |
+|---|---|---|
+| `builtin` | 内置默认 | ServiceLoader 发现的 ssh/database/web/mail，兜底 |
+| `classpath` | `application.yml` → `mucp.drivers[].source: classpath` | `SampleWebDriver` 按 className 反射实例化 |
+| `download` | `MucpDriverCustomizer` | 计算 jar 的 SHA-256 + 描述 HMAC 签名，验签后 `URLClassLoader` 加载；胖 jar 下从 `BOOT-INF/lib` 取包 |
+| `database` | `application.yml` → `source: database` + `location(jdbcUrl)`/`query` | H2 表 `mucp_driver` 读出驱动行后反射加载；支持 `jdbcDriver` 指定驱动类 |
+
+`download` 的两道校验职责分离：`sha256` 校验下载包字节，`signature` 校验描述内容；任一失败抛 `MUCP_CONNECTOR_INTEGRITY_FAILED`，绝不加载外部代码。
+
+授权策略两条扩展路线：`authStrategies[].className` 反射加载（示例 `OAuth2DemoStrategy`），或直接声明 `AuthStrategy` Bean（示例 `BeanTokenStrategy`，starter 自动注册）。驱动描述用 `authStrategy` 绑定策略 id。
+
+### REST 接口与真实响应
+
+| 接口 | 作用 |
+|---|---|
+| `GET /mucp/drivers` | 查看所有驱动描述（id / source / version / priority / authStrategy） |
+| `GET /mucp/fingerprints?port=443` | 查看最终生效的指纹规则，验证上层覆盖 |
+| `POST /mucp/connect?key=github` | 走完六阶段控制面，返回 sessionId / mcpServer |
+| `POST /mucp/invoke/{key}?capability=fetchPage` | 用会话执行数据面能力 |
+| `GET /mucp/session/{sessionId}` / `DELETE /mucp/session/{key}` / `POST /mucp/closeAll` | 会话查询与回收 |
+
+胖 jar 冒烟实测（端口 18080）：
+
+```json
+GET /mucp/drivers
+{"drivers":[{"id":"ssh-connector","source":"builtin",...},
+            {"id":"web-connector","source":"download","version":"2.0.0","priority":200,"authStrategy":"oauth2-demo"},
+            {"id":"sample-web-driver","source":"classpath","version":"2.1.0","authStrategy":"bean-token"},
+            {"id":"db-web-driver","source":"database","version":"3.0.0"}, ...]}
+
+GET /mucp/fingerprints?port=443
+{"name":"https","systemType":"web","protocol":"https","confidence":99,"priority":60}
+
+POST /mucp/connect?key=github
+{"connector":"sample-web-driver","authScheme":"bean-token","traceSize":5,"sessionId":"sess_...","mcpServer":"mcp://mucp/local/sess_..."}
+
+POST /mucp/invoke/github?capability=fetchPage
+{"capability":"fetchPage","success":true,"data":{"status":200,"bodyPreview":"...","mock":true}}
+```
+
+关键代码：`mucp-spring-boot-starter/src/main/java/.../spring/`（属性绑定与自动装配）、`mucp-spring-boot-sample/src/main/java/.../sample/config/SampleDriverConfiguration.java`（download 与策略覆盖）、`mucp-spring-boot-sample/src/main/resources/application.yml`（四种来源配置）、`mucp-spring-boot-sample/src/test/java/.../SampleApplicationTests.java`（6 个端到端测试）。
 
 ## 与 JDBC 的类比
 

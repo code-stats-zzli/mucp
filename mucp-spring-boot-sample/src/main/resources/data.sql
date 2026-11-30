@@ -1,0 +1,11 @@
+MERGE INTO mucp_driver (id, class_name, version, system_types, protocols, priority, auth_strategy, enabled)
+KEY (id) VALUES (
+  'db-web-driver',
+  'com.omni.framework.mucp.sample.driver.SampleDbDriver',
+  '3.0.0',
+  'web',
+  'https,http',
+  80,
+  'oauth2-demo',
+  TRUE
+);

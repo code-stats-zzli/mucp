@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS mucp_driver (
+  id            VARCHAR(64) PRIMARY KEY,
+  class_name    VARCHAR(255) NOT NULL,
+  version       VARCHAR(32),
+  system_types  VARCHAR(255),
+  protocols     VARCHAR(255),
+  priority      INT DEFAULT 0,
+  auth_strategy VARCHAR(64),
+  enabled       BOOLEAN DEFAULT TRUE
+);

@@ -1,0 +1,121 @@
+# 内置默认测试数据：真实流行网站端点 + 占位凭证，mock=true 开箱即跑
+runtime:
+  mock: true
+  requestTimeoutMs: 5000
+  sessionTtlMinutes: 30
+  mcpServer: "mcp://mucp/local"
+
+registry:
+  signingSecret: "mucp-dev-signing-secret-change-me"
+
+# 端口指纹表：可按 name 覆盖内置规则，也可新增多条；上层配置文件同名规则覆盖此处
+fingerprints:
+  - {name: ssh, port: 22, systemType: ssh, protocol: ssh, confidence: 95, priority: 10}
+  - {name: mysql, port: 3306, systemType: mysql, protocol: mysql-wire, confidence: 95}
+  - {name: mysql-alt, port: 3307, systemType: mysql, protocol: mysql-wire, confidence: 85}
+  - {name: postgres, port: 5432, systemType: postgresql, protocol: postgresql-wire, confidence: 90}
+  - {name: http, port: 80, systemType: web, protocol: http, confidence: 80}
+  - {name: https, port: 443, systemType: web, protocol: https, confidence: 85}
+  - {name: http-alt, port: 8080, systemType: web, protocol: http, confidence: 75}
+  - {name: https-alt, port: 8443, systemType: web, protocol: https, confidence: 75}
+  - {name: smtp, port: 25, systemType: mail, protocol: smtp, confidence: 80}
+  - {name: smtps, port: 465, systemType: mail, protocol: smtps, confidence: 85}
+  - {name: smtp-submission, port: 587, systemType: mail, protocol: smtp, confidence: 80}
+  - {name: pop3, port: 110, systemType: mail, protocol: pop3, confidence: 80}
+  - {name: imap, port: 143, systemType: mail, protocol: imap, confidence: 80}
+  - {name: imaps-163-qq, port: 993, systemType: mail, protocol: imaps, confidence: 90}
+  - {name: pop3s, port: 995, systemType: mail, protocol: pop3s, confidence: 85}
+  # 示例：内网自定义端口区间（用户配置可用同名规则覆盖）
+  - {name: internal-web-range, portMin: 9000, portMax: 9100, systemType: web, protocol: http, confidence: 70, priority: 5}
+
+# 驱动注册表：一切皆是驱动。内置兜底 + 外部来源（classpath/download/database）
+# 同类型多驱动按 priority > version > 内置兜底 选择；用户配置按 id 覆盖内置描述
+drivers:
+  - {id: web-connector, source: builtin, version: "1.0.0", priority: 10, authStrategy: form-cookie}
+  - {id: database-connector, source: builtin, version: "1.0.0", priority: 10}
+  - {id: ssh-connector, source: builtin, version: "1.0.0", priority: 10}
+  - {id: mail-connector, source: builtin, version: "1.0.0", priority: 10}
+  # 示例：类路径反射加载自定义驱动（className 必须实现 MucpConnector）
+  # - {id: my-web, source: classpath, className: "com.example.MyWebDriver", version: "2.1.0",
+  #    systemTypes: [web], protocols: [https], priority: 100, authStrategy: token-header}
+  # 示例：下载驱动（sha256/signature 校验通过后才反射加载）
+  # - {id: remote-web, source: download, className: "com.example.RemoteWebDriver", version: "2.0.0",
+  #    location: "https://example.com/drivers/web-2.0.0.jar", sha256: "...", signature: "...", priority: 200}
+  # 示例：数据库驱动表（location=jdbcUrl, query 返回 id/class_name/version 等列）
+  # - {id: db-registry, source: database, location: "jdbc:mysql://host:3306/mucp",
+  #    query: "SELECT id, class_name, version, system_types, protocols FROM drivers WHERE enabled=1"}
+
+# 授权策略：内置 5 种兜底；自定义用 className 反射加载并按 id 覆盖
+authStrategies:
+  - {id: form-cookie, description: "表单登录 + Cookie（Web 默认兜底）"}
+  - {id: token-header, description: "Authorization 请求头令牌"}
+  - {id: basic, description: "Basic 认证（高风险）"}
+  - {id: password, description: "密码认证（数据库/SSH 默认兜底）"}
+  - {id: imap-password, description: "IMAP 密码（邮件默认兜底）"}
+  # - {id: oauth2, className: "com.example.OAuth2Strategy", description: "自定义 OAuth2 授权"}
+
+endpoints:
+  github:
+    endpoint: "github.com"
+    port: 443
+    connector: "web-connector"
+    systemType: "web"
+    homeUrl: "https://github.com/login"
+    credentialRef: "vault://test/github"
+  gitee:
+    endpoint: "gitee.com"
+    port: 443
+    connector: "web-connector"
+    systemType: "web"
+    homeUrl: "https://gitee.com/login"
+    credentialRef: "vault://test/gitee"
+  mail_163:
+    endpoint: "imap.163.com"
+    port: 993
+    connector: "mail-connector"
+    systemType: "mail"
+    credentialRef: "vault://test/mail_163"
+  mail_qq:
+    endpoint: "imap.qq.com"
+    port: 993
+    connector: "mail-connector"
+    systemType: "mail"
+    credentialRef: "vault://test/mail_qq"
+  mysql_local:
+    endpoint: "127.0.0.1"
+    port: 3306
+    connector: "database-connector"
+    systemType: "mysql"
+    credentialRef: "vault://test/mysql_local"
+  ssh_local:
+    endpoint: "127.0.0.1"
+    port: 22
+    connector: "ssh-connector"
+    systemType: "ssh"
+    credentialRef: "vault://test/ssh_local"
+
+credentials:
+  github:
+    type: "TOKEN"
+    username: "<YOUR_GITHUB_USERNAME>"
+    secret: "<YOUR_GITHUB_PERSONAL_ACCESS_TOKEN>"
+  gitee:
+    type: "PASSWORD"
+    username: "<YOUR_GITEE_USERNAME>"
+    secret: "<YOUR_GITEE_PASSWORD>"
+  mail_163:
+    type: "PASSWORD"
+    username: "<YOUR_163_EMAIL>@163.com"
+    secret: "<YOUR_163_APP_PASSWORD>"
+  mail_qq:
+    type: "PASSWORD"
+    username: "<YOUR_QQ_NUMBER>@qq.com"
+    secret: "<YOUR_QQ_APP_PASSWORD>"
+  mysql_local:
+    type: "PASSWORD"
+    username: "<YOUR_MYSQL_USER>"
+    secret: "<YOUR_MYSQL_PASSWORD>"
+  ssh_local:
+    type: "PASSWORD"
+    username: "<YOUR_SSH_USER>"
+    secret: "<YOUR_SSH_PASSWORD>"
