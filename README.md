@@ -223,6 +223,8 @@ classpath:mucp-default.yml  <  application.yml  <  profile / 环境变量  <  Mu
 
 授权策略两条扩展路线：`authStrategies[].className` 反射加载（示例 `OAuth2DemoStrategy`），或直接声明 `AuthStrategy` Bean（示例 `BeanTokenStrategy`，starter 自动注册）。驱动描述用 `authStrategy` 绑定策略 id。
 
+IDE 中直接运行 `SampleApplication`（classpath 是各模块的 `target/classes` 目录）也已支持：`download` 示例会把目录型 code source 自动打成临时 jar 再验签加载，不再要求必须是 jar 文件。项目目标版本是 Java 8，建议用 JDK 8/17 运行；JDK 27 下 Spring Boot 2.7 会打印 Tomcat native access 警告，但不影响启动。
+
 ### REST 接口与真实响应
 
 | 接口 | 作用 |
