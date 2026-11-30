@@ -3,6 +3,7 @@ package com.omni.framework.mucp;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHandoff;
+import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectRequest;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
@@ -17,6 +18,7 @@ import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.io.UnsupportedEncodingException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -112,6 +114,19 @@ public final class Main {
                 CapabilityHandoff handoff = result.getHandoff();
                 out("  HANDOFF   " + handoff.getMcpServer()
                         + "  capabilities=" + handoff.getCapabilities());
+
+                // 数据面：用刚建立的会话真正执行一次能力，输出返回结果
+                String capability = capabilityFor(manifest.getId());
+                if (capability != null) {
+                    CapabilityInvocation invocation = runtime.invoke(session.getSessionId(),
+                            capability, paramsFor(manifest.getId(), ec));
+                    out("  INVOKE    " + capability + "  success=" + invocation.isSuccess()
+                            + "  elapsedMs=" + invocation.getElapsedMs()
+                            + "  data=" + shortJson(JsonUtil.write(invocation.getData())));
+                } else {
+                    failed++;
+                    out("  ERROR     未知连接器能力映射: " + manifest.getId());
+                }
                 out("  ELAPSED   " + result.getElapsedMs() + "ms");
 
                 if (!brief) {
@@ -144,6 +159,46 @@ public final class Main {
 
     private static void out(String text) {
         System.out.println(text);
+    }
+
+    private static String capabilityFor(String connectorId) {
+        if ("web-connector".equals(connectorId)) {
+            return "fetchPage";
+        }
+        if ("database-connector".equals(connectorId)) {
+            return "query";
+        }
+        if ("ssh-connector".equals(connectorId)) {
+            return "exec";
+        }
+        if ("mail-connector".equals(connectorId)) {
+            return "listMessages";
+        }
+        return null;
+    }
+
+    private static Map<String, String> paramsFor(String connectorId, RuntimeConfig.EndpointConfig ec) {
+        Map<String, String> params = new LinkedHashMap<String, String>();
+        if ("web-connector".equals(connectorId)) {
+            String url = ec.getHomeUrl();
+            if (url == null || url.isEmpty()) {
+                String protocol = ec.getPort() == 443 ? "https" : "http";
+                url = protocol + "://" + ec.getEndpoint() + ":" + ec.getPort();
+            }
+            params.put("url", url);
+        } else if ("database-connector".equals(connectorId)) {
+            params.put("sql", "SELECT 1 AS ok");
+        } else if ("ssh-connector".equals(connectorId)) {
+            params.put("command", "echo mucp-ok");
+        } else if ("mail-connector".equals(connectorId)) {
+            params.put("folder", "INBOX");
+            params.put("limit", "3");
+        }
+        return params;
+    }
+
+    private static String shortJson(String json) {
+        return json == null ? "" : (json.length() <= 160 ? json : json.substring(0, 160) + "...");
     }
 
     private static String abbreviate(String value) {

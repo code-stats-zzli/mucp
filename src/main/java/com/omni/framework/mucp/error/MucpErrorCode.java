@@ -12,7 +12,9 @@ public enum MucpErrorCode {
     MUCP_AUTH_REQUIRED("需要认证凭证", false),
     MUCP_AUTH_FAILED("认证失败", false),
     MUCP_SESSION_EXPIRED("会话已过期", true),
-    MUCP_CAPABILITY_HANDOFF_FAILED("能力移交 MCP 失败", true);
+    MUCP_CAPABILITY_HANDOFF_FAILED("能力移交 MCP 失败", true),
+    /** 参考实现扩展：会话有效但连接器不支持所请求的能力。 */
+    MUCP_CAPABILITY_NOT_SUPPORTED("连接器不支持该能力", false);
 
     private final String defaultMessage;
     private final boolean retryable;

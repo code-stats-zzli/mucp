@@ -90,6 +90,56 @@ mucp/                           # 协议规范文档目录
     mail-connector/
 ```
 
+## 快速使用
+
+### 直接运行（mock 全流程，无需账号）
+
+```bash
+java -jar target/mucp-1.0.0-exec.jar --brief
+```
+
+每个端点依次输出 `PROBE / RESOLVE / VERIFY / AUTH / SESSION / HANDOFF / INVOKE`。
+其中 `INVOKE` 是用已认证会话真正执行一次能力后的返回数据。
+
+### 作为 jar 依赖
+
+```xml
+<dependency>
+  <groupId>com.omni.framework</groupId>
+  <artifactId>mucp</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+### Java API：连接后执行能力
+
+```java
+RuntimeConfig config = YamlConfigLoader.loadFromClasspath("mucp-default.yml");
+MucpRuntime runtime = MucpRuntime.create(config);
+
+MucpResult result = runtime.connect(new ConnectRequest(
+        "github.com", 443, "vault://test/github", "web-connector"));
+String sessionId = result.getSession().getSessionId();
+
+Map<String, String> params = new LinkedHashMap<String, String>();
+params.put("url", "https://github.com/login");
+CapabilityInvocation invocation = runtime.invoke(sessionId, "fetchPage", params);
+System.out.println(invocation.getData());   // 真正的能力执行结果
+
+runtime.closeAll();
+```
+
+### 能力对照
+
+| 连接器 | 能力名 | 主要参数 | 真实模式行为 |
+|---|---|---|---|
+| web-connector | `fetchPage` | `url` | HTTP GET，沿用登录后的 Cookie，返回状态码与正文片段 |
+| database-connector | `query` | `sql` | JDBC 执行查询，返回列名与行数据 |
+| ssh-connector | `exec` | `command` | JSch 执行命令，返回 stdout/stderr/exitCode |
+| mail-connector | `listMessages` | `folder`、`limit` | IMAP 读取邮件，返回发件人/主题/日期 |
+
+新增连接器只需实现 `MucpConnector`（含 `invoke` 方法）并在 `META-INF/services` 登记。
+
 ## 与 JDBC 的类比
 
 JDBC 统一了数据库驱动模型：Driver 接口、DriverManager、连接池。

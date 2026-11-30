@@ -9,11 +9,14 @@ import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
+import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.probe.PortFingerprint;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.CookieManager;
@@ -22,6 +25,8 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Web 连接器：HTTP/HTTPS 首页探测 + 表单登录 + Cookie 会话托管。
@@ -118,6 +123,61 @@ public class WebConnector extends AbstractConnector {
         } finally {
             if (connection1 != null) {
                 connection1.disconnect();
+            }
+        }
+    }
+
+    @Override
+    public CapabilityInvocation invoke(Connection connection, String capability,
+                                       Map<String, String> params, ConnectorConfig config) throws MucpException {
+        if (!"fetchPage".equals(capability)) {
+            return super.invoke(connection, capability, params, config);
+        }
+        String protocol = connection.endpoint().getPort() == 443 ? "https" : "http";
+        String url = params.get("url");
+        if (url == null || url.isEmpty()) {
+            url = config.option("homeUrl", protocol + "://" + connection.endpoint());
+        }
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("url", url);
+        if (config.isMock()) {
+            data.put("status", 200);
+            data.put("contentType", "text/html; charset=UTF-8");
+            data.put("bodyPreview", "<html><head><title>MUCP mock page</title></head>"
+                    + "<body>Authenticated session active</body></html>");
+            data.put("bytes", 2048);
+            data.put("mock", true);
+            return CapabilityInvocation.ok(capability, data);
+        }
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(config.getTimeoutMs());
+            conn.setReadTimeout(config.getTimeoutMs());
+            conn.setRequestMethod("GET");
+            int code = conn.getResponseCode();
+            StringBuilder body = new StringBuilder();
+            java.io.InputStream in = code < 400 ? conn.getInputStream() : conn.getErrorStream();
+            if (in != null) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                char[] buf = new char[1024];
+                int n;
+                while ((n = reader.read(buf)) != -1 && body.length() < 2048) {
+                    body.append(buf, 0, n);
+                }
+                reader.close();
+            }
+            data.put("status", code);
+            data.put("contentType", conn.getContentType());
+            data.put("bodyPreview", body.toString());
+            data.put("bytes", body.length());
+            data.put("mock", false);
+            return CapabilityInvocation.ok(capability, data);
+        } catch (IOException e) {
+            return CapabilityInvocation.fail(capability, "抓取页面失败: " + url + " - " + e.getMessage());
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
             }
         }
     }

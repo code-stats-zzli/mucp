@@ -13,6 +13,7 @@ import com.omni.framework.mucp.handoff.HandoffBridge;
 import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHandoff;
 import com.omni.framework.mucp.message.CapabilityHint;
+import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectRequest;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.Endpoint;
@@ -31,6 +32,7 @@ import com.omni.framework.mucp.util.JsonUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -129,6 +131,33 @@ public class DefaultMucpRuntime implements MucpRuntime {
     @Override
     public MucpSession getSession(String sessionId) throws MucpException {
         return sessionManager.get(sessionId);
+    }
+
+    @Override
+    public CapabilityInvocation invoke(String sessionId, String capability,
+                                       Map<String, String> params) throws MucpException {
+        // 先校验会话有效性：过期或已关闭的会话不能执行任何能力
+        sessionManager.get(sessionId);
+        Connection connection = connections.get(sessionId);
+        if (connection == null || !connection.isOpen()) {
+            throw MucpException.of(MucpErrorCode.MUCP_SESSION_EXPIRED,
+                    "会话对应的连接不存在或已关闭: " + sessionId, sessionId);
+        }
+        MucpConnector connector = registry.get(connection.connectorId());
+        if (connector == null) {
+            throw MucpException.of(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "连接器未加载: " + connection.connectorId(), sessionId);
+        }
+        long started = System.currentTimeMillis();
+        CapabilityInvocation invocation = connector.invoke(connection, capability,
+                params == null ? Collections.<String, String>emptyMap() : params,
+                buildConnectorConfig(connection.endpoint()));
+        invocation.setSessionId(sessionId);
+        invocation.setConnectorId(connector.id());
+        invocation.setElapsedMs(System.currentTimeMillis() - started);
+        LOG.info("capability invoked sessionId={} connector={} capability={} success={} elapsedMs={}",
+                sessionId, connector.id(), capability, invocation.isSuccess(), invocation.getElapsedMs());
+        return invocation;
     }
 
     @Override

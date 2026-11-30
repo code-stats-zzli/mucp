@@ -1,14 +1,17 @@
 package com.omni.framework.mucp.connector;
 
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
+import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * MUCP Connector SPI（docs/connector-interface.md）。
@@ -36,6 +39,16 @@ public interface MucpConnector {
 
     /** 能力线索，语义由 MCP Adapter 细化。 */
     CapabilityHint describeCapabilities(Connection connection) throws MucpException;
+
+    /**
+     * 数据面：用已认证连接执行一次具体能力。
+     * 默认拒绝，连接器按需覆盖；params 由调用方提供，不得包含凭证原文。
+     */
+    default CapabilityInvocation invoke(Connection connection, String capability,
+                                        Map<String, String> params, ConnectorConfig config) throws MucpException {
+        throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED,
+                "连接器 " + id() + " 不支持能力: " + capability);
+    }
 
     /** 幂等关闭。 */
     void close(Connection connection);

@@ -2,6 +2,7 @@ package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectRequest;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
@@ -16,6 +17,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -96,6 +99,67 @@ class MucpRuntimeTest {
         MucpSession session = runtime.connect(request).getSession();
         runtime.close(session.getSessionId());
         assertThrows(MucpException.class, () -> runtime.getSession(session.getSessionId()));
+    }
+
+    @Test
+    void capabilityInvocationReturnsRealDataForAllConnectors() {
+        RuntimeConfig config = config();
+        MucpRuntime runtime = MucpRuntime.create(config);
+        for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
+            RuntimeConfig.EndpointConfig ec = entry.getValue();
+            ConnectRequest request = new ConnectRequest(
+                    ec.getEndpoint(), ec.getPort(), ec.getCredentialRef(), ec.getConnector());
+            MucpResult result = runtime.connect(request);
+
+            String connectorId = ec.getConnector();
+            String capability;
+            Map<String, String> params = new HashMap<String, String>();
+            if ("web-connector".equals(connectorId)) {
+                capability = "fetchPage";
+                params.put("url", "https://" + ec.getEndpoint() + ":" + ec.getPort());
+            } else if ("database-connector".equals(connectorId)) {
+                capability = "query";
+                params.put("sql", "SELECT 1 AS ok");
+            } else if ("ssh-connector".equals(connectorId)) {
+                capability = "exec";
+                params.put("command", "echo mucp-ok");
+            } else {
+                capability = "listMessages";
+                params.put("folder", "INBOX");
+            }
+
+            CapabilityInvocation invocation = runtime.invoke(result.getSession().getSessionId(), capability, params);
+            assertTrue(invocation.isSuccess(), "能力调用失败: " + connectorId);
+            assertEquals(capability, invocation.getCapability());
+            assertEquals(connectorId, invocation.getConnectorId());
+            assertEquals(result.getSession().getSessionId(), invocation.getSessionId());
+            assertNotNull(invocation.getData());
+            assertTrue(invocation.getData() instanceof Map);
+            assertTrue(((Map<?, ?>) invocation.getData()).containsKey("mock"));
+            assertEquals(Boolean.TRUE, ((Map<?, ?>) invocation.getData()).get("mock"));
+        }
+        runtime.closeAll();
+    }
+
+    @Test
+    void unsupportedCapabilityIsRejected() {
+        MucpRuntime runtime = MucpRuntime.create(config());
+        MucpSession session = runtime.connect(new ConnectRequest(
+                "github.com", 443, "vault://test/github", "web-connector")).getSession();
+        MucpException exception = assertThrows(MucpException.class,
+                () -> runtime.invoke(session.getSessionId(), "dropTable", Collections.<String, String>emptyMap()));
+        assertEquals(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED, exception.getCode());
+        runtime.closeAll();
+    }
+
+    @Test
+    void invokeOnClosedSessionIsRejected() {
+        MucpRuntime runtime = MucpRuntime.create(config());
+        MucpSession session = runtime.connect(new ConnectRequest(
+                "github.com", 443, "vault://test/github", "web-connector")).getSession();
+        runtime.close(session.getSessionId());
+        assertThrows(MucpException.class,
+                () -> runtime.invoke(session.getSessionId(), "fetchPage", Collections.<String, String>emptyMap()));
     }
 
     private static String readResource(String resource) {
