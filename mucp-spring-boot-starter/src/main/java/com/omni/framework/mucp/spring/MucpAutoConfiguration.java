@@ -11,8 +11,12 @@ import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,9 +29,13 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>另外自动收集容器中的 MucpDriverCustomizer、AuthStrategy、MucpConnector Bean：
  * 前者参与配置覆盖，后两者直接注入注册表，无需写 META-INF/services。</p>
+ *
+ * <p>排在 SQL 初始化自动配置之后：database 来源的驱动在构造注册表时就要查驱动表，
+ * 必须等 schema.sql / data.sql 执行完毕，否则会报表不存在。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnClass(MucpRuntime.class)
+@AutoConfigureAfter({DataSourceAutoConfiguration.class, SqlInitializationAutoConfiguration.class})
 @EnableConfigurationProperties(MucpProperties.class)
 public class MucpAutoConfiguration {
 
@@ -43,6 +51,7 @@ public class MucpAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(DriverRegistry.class)
+    @DependsOnDatabaseInitialization
     public DriverRegistry mucpDriverRegistry(RuntimeConfig config) {
         return new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
     }

@@ -92,6 +92,8 @@ public class MucpProperties {
         private String sha256;
         private String signature;
         private String jdbcDriver;
+        private String username;
+        private String password;
         private List<String> systemTypes = new ArrayList<String>();
         private List<String> protocols = new ArrayList<String>();
         private Integer priority;
@@ -115,6 +117,10 @@ public class MucpProperties {
         public void setSignature(String signature) { this.signature = signature; }
         public String getJdbcDriver() { return jdbcDriver; }
         public void setJdbcDriver(String jdbcDriver) { this.jdbcDriver = jdbcDriver; }
+        public String getUsername() { return username; }
+        public void setUsername(String username) { this.username = username; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
         public List<String> getSystemTypes() { return systemTypes; }
         public void setSystemTypes(List<String> systemTypes) { this.systemTypes = systemTypes; }
         public List<String> getProtocols() { return protocols; }

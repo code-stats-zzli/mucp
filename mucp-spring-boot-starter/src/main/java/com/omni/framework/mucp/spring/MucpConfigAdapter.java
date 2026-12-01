@@ -72,6 +72,8 @@ public final class MucpConfigAdapter {
             driver.setSha256(item.getSha256());
             driver.setSignature(item.getSignature());
             driver.setJdbcDriver(item.getJdbcDriver());
+            driver.setUsername(item.getUsername());
+            driver.setPassword(item.getPassword());
             driver.setSystemTypes(item.getSystemTypes());
             driver.setProtocols(item.getProtocols());
             if (item.getPriority() != null) {

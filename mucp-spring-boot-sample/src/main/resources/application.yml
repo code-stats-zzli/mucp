@@ -5,12 +5,16 @@ spring:
   application:
     name: mucp-spring-boot-sample
   datasource:
-    # USER/PASSWORD 写在 URL 中，确保 DriverManager 直连与连接池访问同一个内存库
-    url: "jdbc:h2:mem:mucp_driver_db;DB_CLOSE_DELAY=-1;USER=sa;PASSWORD="
-    driver-class-name: org.h2.Driver
+    # 默认 MySQL；可用 MUCP_DB_URL / MUCP_DB_USER / MUCP_DB_PASSWORD 覆盖
+    url: ${MUCP_DB_URL:jdbc:mysql://localhost:3306/mucp_sample?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${MUCP_DB_USER:root}
+    password: ${MUCP_DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
   sql:
     init:
       mode: always
+      # 按 platform 选择 schema-{platform}.sql / data-{platform}.sql；离线的 h2 profile 会覆盖为 h2
+      platform: ${MUCP_DB_PLATFORM:mysql}
 
 # ============ MUCP 配置 ============
 # 覆盖优先级：classpath:mucp-default.yml < application.yml < profile/环境变量 < MucpDriverCustomizer < 自定义 @Bean
@@ -54,11 +58,13 @@ mucp:
       priority: 100
       auth-strategy: oauth2-demo
 
-    # 来源四：database 读取驱动表后再反射加载（H2；生产换 MySQL URL）
+    # 来源四：database 读取驱动表后再反射加载（默认 MySQL，复用 spring.datasource 连接参数）
     - id: db-registry
       source: database
-      location: "jdbc:h2:mem:mucp_driver_db;DB_CLOSE_DELAY=-1;USER=sa;PASSWORD="
-      jdbc-driver: org.h2.Driver
+      location: ${spring.datasource.url}
+      jdbc-driver: ${spring.datasource.driver-class-name}
+      username: ${spring.datasource.username}
+      password: ${spring.datasource.password}
       query: "SELECT id, class_name, version, system_types, protocols, priority, auth_strategy FROM mucp_driver WHERE enabled = TRUE"
       priority: 80
 

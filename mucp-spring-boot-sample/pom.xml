@@ -23,7 +23,7 @@
             <groupId>com.omni.framework</groupId>
             <artifactId>mucp-spring-boot-starter</artifactId>
         </dependency>
-        <!-- database 来源的驱动注册表：H2 内存库存放驱动行 -->
+        <!-- 默认数据库为 MySQL；H2 仅用于 h2 profile（离线运行与集成测试） -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
