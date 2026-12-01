@@ -10,6 +10,7 @@ import com.omni.framework.mucp.message.ConnectRequest;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.probe.FingerprintRule;
 import com.omni.framework.mucp.probe.FingerprintTable;
+import com.omni.framework.mucp.sample.service.MucpCapabilityService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,12 +32,15 @@ public class MucpController {
     private final MucpRuntime runtime;
     private final RuntimeConfig config;
     private final DriverRegistry driverRegistry;
+    private final MucpCapabilityService capabilityService;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
 
-    public MucpController(MucpRuntime runtime, RuntimeConfig config, DriverRegistry driverRegistry) {
+    public MucpController(MucpRuntime runtime, RuntimeConfig config, DriverRegistry driverRegistry,
+                          MucpCapabilityService capabilityService) {
         this.runtime = runtime;
         this.config = config;
         this.driverRegistry = driverRegistry;
+        this.capabilityService = capabilityService;
     }
 
     @GetMapping("/mucp/endpoints")
@@ -137,6 +141,42 @@ public class MucpController {
         body.put("data", invocation.getData());
         body.put("error", invocation.getError());
         body.put("elapsedMs", invocation.getElapsedMs());
+        return body;
+    }
+
+    // ===== 四类语义化能力接口：控制器只解析参数并格式化响应，业务在 MucpCapabilityService =====
+
+    /** Web：抓取已认证页面。 */
+    @GetMapping("/mucp/web/fetch")
+    public Map<String, Object> fetchPage(@RequestParam String key,
+                                         @RequestParam(required = false) String url) {
+        return wrap(capabilityService.fetchPage(key, url).toMap());
+    }
+
+    /** Database：执行查询 SQL。 */
+    @GetMapping("/mucp/db/query")
+    public Map<String, Object> query(@RequestParam String key, @RequestParam String sql) {
+        return wrap(capabilityService.query(key, sql).toMap());
+    }
+
+    /** SSH：执行命令。 */
+    @GetMapping("/mucp/ssh/exec")
+    public Map<String, Object> exec(@RequestParam String key, @RequestParam String command) {
+        return wrap(capabilityService.exec(key, command).toMap());
+    }
+
+    /** Mail：列出邮件。 */
+    @GetMapping("/mucp/mail/list")
+    public Map<String, Object> listMessages(@RequestParam String key,
+                                            @RequestParam(required = false, defaultValue = "INBOX") String folder,
+                                            @RequestParam(required = false, defaultValue = "5") int limit) {
+        return wrap(capabilityService.listMessages(key, folder, limit).toMap());
+    }
+
+    private static Map<String, Object> wrap(Map<String, Object> data) {
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("success", true);
+        body.put("data", data);
         return body;
     }
 

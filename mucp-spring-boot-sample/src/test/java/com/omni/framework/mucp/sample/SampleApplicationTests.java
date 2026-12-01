@@ -63,6 +63,42 @@ class SampleApplicationTests {
         return false;
     }
 
+    /** 四类语义能力接口：业务方法层把通用 invoke 封装后可直接调用。 */
+    @SuppressWarnings("unchecked")
+    @Test
+    void semanticCapabilityEndpointsCoverFourProtocols() {
+        // Web：fetchPage
+        Map<String, Object> web = rest.getForObject(
+                "/mucp/web/fetch?key=github&url=https%3A%2F%2Fgithub.com", Map.class);
+        assertEquals(Boolean.TRUE, web.get("success"), "Web 能力调用应成功");
+        Map<String, Object> webData = (Map<String, Object>) web.get("data");
+        assertEquals(200, ((Number) webData.get("status")).intValue());
+        assertNotNull(webData.get("bodyPreview"));
+
+        // Database：query
+        Map<String, Object> db = rest.getForObject(
+                "/mucp/db/query?key=mysql_local&sql=SELECT+1+AS+ok", Map.class);
+        assertEquals(Boolean.TRUE, db.get("success"), "Database 能力调用应成功");
+        Map<String, Object> dbData = (Map<String, Object>) db.get("data");
+        assertTrue(((Number) dbData.get("rowCount")).intValue() > 0, "查询应返回行数据");
+
+        // SSH：exec
+        Map<String, Object> ssh = rest.getForObject(
+                "/mucp/ssh/exec?key=ssh_local&command=echo+mucp-ok", Map.class);
+        assertEquals(Boolean.TRUE, ssh.get("success"), "SSH 能力调用应成功");
+        Map<String, Object> sshData = (Map<String, Object>) ssh.get("data");
+        assertEquals(0, ((Number) sshData.get("exitCode")).intValue());
+        assertTrue(String.valueOf(sshData.get("stdout")).contains("mucp-ok"));
+
+        // Mail：listMessages
+        Map<String, Object> mail = rest.getForObject(
+                "/mucp/mail/list?key=mail_163&folder=INBOX&limit=3", Map.class);
+        assertEquals(Boolean.TRUE, mail.get("success"), "Mail 能力调用应成功");
+        Map<String, Object> mailData = (Map<String, Object>) mail.get("data");
+        assertEquals("INBOX", mailData.get("folder"));
+        assertTrue(((Number) mailData.get("count")).intValue() > 0, "邮箱应返回邮件列表");
+    }
+
     @Test
     void upperConfigOverridesBuiltinFingerprint() {
         Map<String, Object> https = rest.getForObject("/mucp/fingerprints?port=443", Map.class);

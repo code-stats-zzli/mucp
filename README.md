@@ -242,7 +242,89 @@ classpath:mucp-default.yml  <  application.yml  <  profile / 环境变量  <  Mu
 
 IDE 中直接运行 `SampleApplication`（classpath 是各模块的 `target/classes` 目录）也已支持：`download` 示例会把目录型 code source 自动打成临时 jar 再验签加载，不再要求必须是 jar 文件。项目目标版本是 Java 8，建议用 JDK 8/17 运行；JDK 27 下 Spring Boot 2.7 会打印 Tomcat native access 警告，但不影响启动。
 
-### REST 接口与真实响应
+### 认证后怎么给具体业务方法用（HTTP / 数据库 / SSH / 邮件）
+
+认证成功后拿到 `sessionId`，**业务代码只需要一个入口**：`runtime.invoke(sessionId, 能力名, 参数)`。四类能力对应关系：
+
+| 类型 | 能力名 | 必填参数 | 返回数据 |
+|---|---|---|---|
+| HTTP/Web | `fetchPage` | `url`（可选，默认首页） | status / contentType / bodyPreview |
+| 数据库 | `query` | `sql` | rows / rowCount |
+| SSH | `exec` | `command` | stdout / stderr / exitCode |
+| 邮件 | `listMessages` | `folder`、`limit`（可选） | messages / count |
+
+**方式 A：Java 业务方法直接调用（推荐，无需 HTTP）**
+
+sample 工程已提供业务服务层 `MucpCapabilityService`，把通用 `invoke` 封装成语义方法，业务代码注入即可用：
+
+```java
+@Service
+public class ReportService {
+    private final MucpCapabilityService mucp;
+
+    public ReportService(MucpCapabilityService mucp) {
+        this.mucp = mucp;
+    }
+
+    public String fetchDashboard() {
+        MucpCapabilityService.PageResult page = mucp.fetchPage("github", "https://github.com/dashboard");
+        return page.bodyPreview;                    // 已认证的 HTTP 抓取
+    }
+
+    public List<Map<String, Object>> loadUsers() {
+        return mucp.query("mysql_local", "SELECT id, name FROM users").rows;  // 数据库查询
+    }
+
+    public String runHealthCheck() {
+        return mucp.exec("ssh_local", "uptime").stdout;                       // SSH 执行命令
+    }
+
+    public int countInbox() {
+        return mucp.listMessages("mail_163", "INBOX", 10).count;              // 邮件列表
+    }
+}
+```
+
+`MucpCapabilityService` 内部负责 connect（拿 sessionId）、会话过期自动重连、结果校验与强类型转换；调用方不接触凭证、token 与 `CapabilityInvocation` 细节。若不用 Spring，纯 Java 直接写：
+
+```java
+MucpRuntime runtime = MucpRuntime.create(YamlConfigLoader.loadFromClasspath("mucp-default.yml"));
+MucpResult result = runtime.connect(new ConnectRequest("github.com", 443,
+        "vault://test/github", "web-connector"));
+String sid = result.getSession().getSessionId();
+
+Map<String, String> params = new LinkedHashMap<String, String>();
+params.put("url", "https://github.com/dashboard");
+CapabilityInvocation inv = runtime.invoke(sid, "fetchPage", params);
+if (inv.isSuccess()) {
+    System.out.println(inv.getData());   // {url=..., status=200, bodyPreview=...}
+}
+runtime.close(sid);
+```
+
+**方式 B：通过 REST 让外部系统调用**
+
+sample 已暴露四条语义接口（自动完成 connect）：
+
+```bash
+curl "http://localhost:28080/mucp/web/fetch?key=github&url=https%3A%2F%2Fgithub.com"
+curl "http://localhost:28080/mucp/db/query?key=mysql_local&sql=SELECT+1+AS+ok"
+curl "http://localhost:28080/mucp/ssh/exec?key=ssh_local&command=echo+mucp-ok"
+curl "http://localhost:28080/mucp/mail/list?key=mail_163&folder=INBOX&limit=5"
+```
+
+实测响应（mock 模式，`"mock":true` 表明是模拟数据，真实登录需填账号并关掉 mock）：
+
+```json
+{"success":true,"data":{"url":"https://github.com","status":200,"bodyPreview":"...","bytes":2048,"mock":true}}
+{"success":true,"data":{"sql":"SELECT 1 AS ok","rows":[{"id":1,"name":"alice"}],"rowCount":2,"mock":true}}
+{"success":true,"data":{"command":"echo mucp-ok","stdout":"mock output for: echo mucp-ok","exitCode":0,"mock":true}}
+{"success":true,"data":{"folder":"INBOX","messages":[...],"count":3,"mock":true}}
+```
+
+关键代码：`mucp-spring-boot-sample/src/main/java/.../service/MucpCapabilityService.java`（业务服务层）、`MucpController.java`（语义化 REST 接口）。
+
+### 通用 REST 接口与真实响应
 
 | 接口 | 作用 |
 |---|---|
