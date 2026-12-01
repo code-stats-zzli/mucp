@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MUCP · 统一接入控制协议 · 接入指南</title>
+<style>
+:root{
+  --bg:#070b16; --bg-soft:#0c1224; --panel:#111a2e; --panel-2:#0e1628;
+  --line:rgba(120,160,255,.16); --line-strong:rgba(120,160,255,.32);
+  --text:#e6edf9; --text-dim:#93a2c0; --text-mute:#67769a;
+  --cyan:#38e0d0; --blue:#5aa9ff; --violet:#a78bfa;
+  --ok:#34d399; --warn:#fbbf24; --err:#fb7185;
+  --mono:"JetBrains Mono","Fira Code",Consolas,"Courier New",monospace;
+  --sans:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--sans);
+  font-size:15px; line-height:1.75;
+  background-image:
+    radial-gradient(900px 480px at 12% -8%, rgba(56,224,208,.14), transparent 60%),
+    radial-gradient(760px 420px at 88% 4%, rgba(90,169,255,.16), transparent 62%),
+    linear-gradient(180deg,#070b16,#080d1a 40%,#060a14);
+  background-attachment:fixed;
+}
+a{color:var(--cyan); text-decoration:none}
+a:hover{text-decoration:underline}
+code,kbd,pre{font-family:var(--mono)}
+.wrap{max-width:1180px; margin:0 auto; padding:0 24px 96px}
+
+/* ---------- 顶栏 ---------- */
+.top{
+  position:sticky; top:0; z-index:50; backdrop-filter:blur(14px);
+  background:rgba(7,11,22,.82); border-bottom:1px solid var(--line);
+}
+.top-in{max-width:1180px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:18px; flex-wrap:wrap}
+.logo{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.5px}
+.logo-mark{
+  width:30px; height:30px; border-radius:9px; display:grid; place-items:center;
+  background:linear-gradient(135deg,var(--cyan),var(--blue)); color:#04121a; font-weight:800; font-size:14px;
+  box-shadow:0 0 22px rgba(56,224,208,.42);
+}
+.nav{display:flex; gap:6px; flex-wrap:wrap; margin-left:auto}
+.nav a{
+  color:var(--text-dim); font-size:13.5px; padding:6px 11px; border-radius:8px; border:1px solid transparent;
+}
+.nav a:hover{color:var(--text); background:rgba(120,160,255,.08); border-color:var(--line); text-decoration:none}
+.pill{
+  font-size:12px; padding:3px 9px; border-radius:999px; border:1px solid var(--line-strong);
+  color:var(--text-dim); font-family:var(--mono); white-space:nowrap;
+}
+.pill.on{color:var(--ok); border-color:rgba(52,211,153,.45); background:rgba(52,211,153,.1)}
+.pill.off{color:var(--warn); border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.1)}
+
+/* ---------- Hero ---------- */
+.hero{padding:64px 0 40px}
+.kicker{font-family:var(--mono); font-size:12.5px; color:var(--cyan); letter-spacing:2.4px; text-transform:uppercase}
+.hero h1{
+  font-size:clamp(30px,4.6vw,50px); line-height:1.18; margin:14px 0 10px; letter-spacing:-.5px;
+  background:linear-gradient(100deg,#fff 12%,#a7d8ff 52%,#66e6d6 88%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.hero .sub{color:var(--text-dim); font-size:17px; max-width:820px}
+.hero .sub b{color:var(--text); font-weight:600}
+.badges{display:flex; gap:10px; flex-wrap:wrap; margin-top:22px}
+
+/* ---------- 通用块 ---------- */
+section{scroll-margin-top:84px}
+.sec-h{display:flex; align-items:baseline; gap:12px; margin:56px 0 8px}
+.sec-h h2{font-size:23px; margin:0; letter-spacing:-.2px}
+.sec-h .no{font-family:var(--mono); font-size:12px; color:var(--text-mute); border:1px solid var(--line); padding:1px 8px; border-radius:6px}
+.sec-h + .sec-desc{color:var(--text-dim); margin:0 0 20px; font-size:14.5px}
+
+.card{
+  background:linear-gradient(180deg,var(--panel),var(--panel-2));
+  border:1px solid var(--line); border-radius:14px; padding:22px;
+}
+.grid{display:grid; gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:900px){.g2,.g3,.g4{grid-template-columns:1fr}}
+
+.card h3{margin:0 0 6px; font-size:15.5px}
+.card p{margin:0; color:var(--text-dim); font-size:14px}
+.ico{
+  width:34px;height:34px;border-radius:10px;display:grid;place-items:center;margin-bottom:12px;
+  background:rgba(90,169,255,.12); border:1px solid var(--line-strong); color:var(--cyan);
+  font-family:var(--mono); font-size:14px; font-weight:700;
+}
+
+/* ---------- 表格 ---------- */
+table{width:100%; border-collapse:collapse; font-size:14px}
+th,td{text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top}
+th{color:var(--text-mute); font-weight:600; font-size:12.5px; letter-spacing:.6px; text-transform:uppercase; background:rgba(120,160,255,.04)}
+tbody tr:hover{background:rgba(120,160,255,.045)}
+td code{color:var(--cyan); font-size:13px}
+.tbl-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:12px}
+
+/* ---------- 流程 ---------- */
+.flow{display:flex; gap:0; flex-wrap:wrap; margin-top:6px}
+.step{flex:1 1 150px; min-width:140px; position:relative; padding:16px 14px 14px; border:1px solid var(--line);
+  background:rgba(17,26,46,.66); border-radius:10px; margin:6px}
+.step .st-no{font-family:var(--mono); font-size:11px; color:var(--cyan); letter-spacing:1.4px}
+.step .st-t{font-weight:700; font-size:14.5px; margin:3px 0 4px}
+.step .st-d{font-size:12.5px; color:var(--text-mute); line-height:1.6}
+.step::after{content:""; position:absolute; right:-11px; top:50%; width:8px; height:8px; border-top:2px solid var(--line-strong); border-right:2px solid var(--line-strong); transform:translateY(-50%) rotate(45deg)}
+.step:last-child::after{display:none}
+
+/* ---------- 代码块 ---------- */
+pre{margin:0; padding:16px 18px; background:#060b16; border:1px solid var(--line); border-radius:10px;
+  overflow:auto; font-size:13px; line-height:1.7; color:#cfe0ff; max-height:460px}
+pre::-webkit-scrollbar{height:9px;width:9px}
+pre::-webkit-scrollbar-thumb{background:rgba(120,160,255,.24); border-radius:99px}
+.code-head{display:flex; align-items:center; gap:10px; padding:9px 14px; border:1px solid var(--line);
+  border-bottom:none; border-radius:10px 10px 0 0; background:rgba(120,160,255,.06); font-size:12.5px; color:var(--text-dim)}
+.code-head + pre{border-radius:0 0 10px 10px}
+.code-head .dot{width:8px;height:8px;border-radius:50%;background:var(--line-strong)}
+.copy{margin-left:auto; font-size:12px; padding:4px 10px; border-radius:7px; cursor:pointer;
+  background:transparent; color:var(--text-dim); border:1px solid var(--line-strong); font-family:var(--sans)}
+.copy:hover{color:var(--cyan); border-color:var(--cyan)}
+
+/* JSON 高亮 */
+.j-key{color:#7fd4ff}
+.j-str{color:#9ef0c8}
+.j-num{color:#ffd180}
+.j-bool{color:#c4a6ff}
+.j-null{color:#8a97b5}
+
+/* ---------- Tabs ---------- */
+.tabs{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px}
+.tab{
+  padding:7px 14px; border-radius:9px; font-size:13.5px; cursor:pointer; color:var(--text-dim);
+  border:1px solid var(--line); background:rgba(120,160,255,.04);
+}
+.tab:hover{color:var(--text)}
+.tab.active{color:#04121a; background:linear-gradient(135deg,var(--cyan),var(--blue)); border-color:transparent; font-weight:600}
+
+/* ---------- 接口浏览器 ---------- */
+.api-grid{display:grid; grid-template-columns:300px minmax(0,1fr); gap:18px}
+@media(max-width:900px){.api-grid{grid-template-columns:1fr}}
+.api-list{border:1px solid var(--line); border-radius:12px; overflow:hidden; align-self:start}
+.api-item{
+  display:flex; gap:10px; align-items:center; padding:11px 13px; cursor:pointer;
+  border-bottom:1px solid var(--line); font-size:13.5px; color:var(--text-dim);
+}
+.api-item:last-child{border-bottom:none}
+.api-item:hover{background:rgba(120,160,255,.06); color:var(--text)}
+.api-item.active{background:rgba(56,224,208,.1); color:var(--text); box-shadow:inset 3px 0 0 var(--cyan)}
+.m{font-family:var(--mono); font-size:10.5px; padding:2px 6px; border-radius:5px; font-weight:700; flex:0 0 auto}
+.m.get{background:rgba(90,169,255,.16); color:#7fb8ff}
+.m.post{background:rgba(52,211,153,.16); color:#5ee0b0}
+.m.del{background:rgba(251,113,133,.16); color:#ff9aa7}
+.api-path{font-family:var(--mono); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.api-panel{min-width:0}
+.api-title{display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap}
+.api-title h3{margin:0; font-size:17px; font-family:var(--mono)}
+.api-desc{color:var(--text-dim); font-size:14px; margin:0 0 14px}
+.param-tbl{font-size:13px; margin-bottom:16px}
+.param-tbl td:first-child{font-family:var(--mono); color:var(--cyan); white-space:nowrap}
+.sub-h{font-size:12.5px; color:var(--text-mute); letter-spacing:.8px; text-transform:uppercase; margin:16px 0 7px}
+
+/* ---------- 实时试跑 ---------- */
+.runner{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+@media(max-width:900px){.runner{grid-template-columns:1fr}}
+input[type=text]{
+  width:100%; padding:9px 12px; border-radius:9px; border:1px solid var(--line-strong);
+  background:#060b16; color:var(--text); font-family:var(--mono); font-size:13px;
+}
+input[type=text]:focus{outline:none; border-color:var(--cyan); box-shadow:0 0 0 3px rgba(56,224,208,.14)}
+.btn{
+  padding:9px 18px; border-radius:9px; border:1px solid transparent; cursor:pointer; font-size:14px; font-weight:600;
+  background:linear-gradient(135deg,var(--cyan),var(--blue)); color:#04121a;
+}
+.btn:disabled{opacity:.5; cursor:progress}
+.btn.ghost{background:transparent; color:var(--text-dim); border-color:var(--line-strong)}
+.meta{display:flex; gap:14px; flex-wrap:wrap; font-family:var(--mono); font-size:12.5px; color:var(--text-mute); margin:12px 0}
+.meta b{color:var(--text)}
+.tag-ok{color:var(--ok)} .tag-err{color:var(--err)} .tag-warn{color:var(--warn)}
+
+/* ---------- 其他 ---------- */
+.note{border-left:3px solid var(--cyan); background:rgba(56,224,208,.07); padding:12px 16px; border-radius:0 10px 10px 0; font-size:14px; color:#c8d6ea}
+.note.warn{border-color:var(--warn); background:rgba(251,191,36,.08)}
+ul.clean{margin:8px 0 0; padding-left:20px; color:var(--text-dim); font-size:14px}
+ul.clean li{margin:5px 0}
+ul.clean code{color:var(--cyan); font-size:13px}
+footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); color:var(--text-mute); font-size:13px; display:flex; gap:16px; flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="top-in">
+    <div class="logo"><span class="logo-mark">M</span><span>MUCP</span></div>
+    <span class="pill" id="mockPill">运行时探测中…</span>
+    <nav class="nav">
+      <a href="#about">是什么</a>
+      <a href="#flow">运行流程</a>
+      <a href="#start">如何接入</a>
+      <a href="#api">接口返回</a>
+      <a href="#try">在线试跑</a>
+      <a href="#ability">能力对照</a>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="kicker">Model Unified Connection Protocol · Draft 1.0</div>
+    <h1>让 Agent 连得上、认证过、会话在、能力可移交</h1>
+    <p class="sub">
+      MUCP 是面向 AI Agent / 模型运行时的<b>统一接入控制协议</b>，运行在 HTTP / SSH / MySQL wire / SMTP
+      等原生应用层协议<b>之上</b>。它不替代 MCP，而是补齐 MCP 之前那段最脏的活：
+      识别端点背后是什么系统、找到并校验连接器、吸收登录认证、托管已认证会话，最后把能力入口交给 MCP。
+    </p>
+    <div class="badges">
+      <span class="pill">六阶段：PROBE → RESOLVE → VERIFY → AUTH → SESSION → HANDOFF</span>
+      <span class="pill">四种驱动来源：builtin / classpath / download / database</span>
+      <span class="pill">五种内置授权策略</span>
+      <span class="pill">Spring Boot 2.7 · JDK 8+</span>
+    </div>
+  </section>
+
+  <!-- 1. 是什么 -->
+  <section id="about">
+    <div class="sec-h"><span class="no">01</span><h2>三层分工：MUCP 只管"连得上"</h2></div>
+    <p class="sec-desc">MCP 定义了模型"能干什么、怎么调"，但没定义"怎么连上、怎么认证、会话放哪"。这层空白每接一个系统就要重写一遍探测 + 登录 + 试错逻辑，就是所谓的<b>接入税</b>。</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>层</th><th>协议</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>能力语义层</td><td><code>MCP</code></td><td>描述工具、资源、参数、调用边界</td></tr>
+          <tr><td>接入控制层</td><td><code>MUCP</code></td><td>系统信息交流、协议识别、连接器下载与校验、认证、会话托管、能力移交</td></tr>
+          <tr><td>原生协议层</td><td><code>HTTP / SSH / MySQL / SMTP …</code></td><td>真正的数据交换</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid g3" style="margin-top:16px">
+      <div class="card">
+        <div class="ico">01</div>
+        <h3>识别</h3>
+        <p>按端口指纹与探测结果判断端点背后是 web / mysql / ssh / mail，得到 systemType + protocol + confidence，而不是靠人工写死。</p>
+      </div>
+      <div class="card">
+        <div class="ico">02</div>
+        <h3>取得连接器</h3>
+        <p>四种来源统一解析：内置兜底、classpath 反射、download（SHA-256 + HMAC 验签）、database（读驱动表）。选择顺序：显式指定 &gt; priority &gt; version。</p>
+      </div>
+      <div class="card">
+        <div class="ico">03</div>
+        <h3>吸收认证与会话</h3>
+        <p>授权策略可插拔（form-cookie / token-header / basic / password / imap-password），认证产物只落成 tokenRef，会话带 TTL 托管，能力通过 mcpServer 移交。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 流程 -->
+  <section id="flow">
+    <div class="sec-h"><span class="no">02</span><h2>一次 connect 走完六个阶段</h2></div>
+    <p class="sec-desc">调用 <code>POST /mucp/connect?key=github</code> 时，Runtime 内部依次推进；返回体里的 <code>traceSize</code> 就是实际经过的节点数。</p>
+    <div class="flow">
+      <div class="step"><div class="st-no">01</div><div class="st-t">PROBE</div><div class="st-d">端口指纹 + 协议探测，判断系统类型与置信度</div></div>
+      <div class="step"><div class="st-no">02</div><div class="st-t">RESOLVE</div><div class="st-d">解析连接器，四种来源择优，download 先验签</div></div>
+      <div class="step"><div class="st-no">03</div><div class="st-t">VERIFY</div><div class="st-d">校验描述与清单一致性，不匹配即拒绝</div></div>
+      <div class="step"><div class="st-no">04</div><div class="st-t">AUTH</div><div class="st-d">按 auth-strategy 走授权，产出 tokenRef</div></div>
+      <div class="step"><div class="st-no">05</div><div class="st-t">SESSION</div><div class="st-d">托管会话与 TTL，能力清单挂到会话上</div></div>
+      <div class="step"><div class="st-no">06</div><div class="st-t">HANDOFF</div><div class="st-d">交出 mcpServer 地址与 capabilities，交给 MCP 层</div></div>
+    </div>
+  </section>
+
+  <!-- 3. 接入 -->
+  <section id="start">
+    <div class="sec-h"><span class="no">03</span><h2>如何接入</h2></div>
+    <p class="sec-desc">四种方式按场景选：只想看效果用可执行 jar；要在自己工程里用，引 starter 或核心 jar 都行。</p>
+
+    <div class="tabs" data-tabs="start">
+      <div class="tab active" data-pane="p-cli">可执行 jar</div>
+      <div class="tab" data-pane="p-boot">Spring Boot 项目</div>
+      <div class="tab" data-pane="p-jar">核心 jar / Java API</div>
+      <div class="tab" data-pane="p-cfg">配置覆盖优先级</div>
+    </div>
+
+    <div id="p-cli" class="pane">
+      <div class="code-head"><span class="dot"></span>bash · 仓库根目录执行<div class="copy" data-copy="#c-cli">复制</div></div>
+      <pre id="c-cli"><span class="j-str">mvn</span> clean install                      <span class="j-null"># 一次构建三个子模块</span>
+<span class="j-str">java</span> -jar mucp/target/mucp-1.0.0-exec.jar --brief
+
+<span class="j-null"># 用真实账号配置（凭证不入库，走 config/*.yml，默认被 .gitignore 忽略）</span>
+<span class="j-str">cd</span> mucp &amp;&amp; <span class="j-str">java</span> -jar target/mucp-1.0.0-exec.jar config/mucp-test.yml
+
+<span class="j-null"># Spring Boot 示例（默认 MySQL；无 MySQL 时切 h2 内存库）</span>
+<span class="j-str">cd</span> mucp-spring-boot-sample
+<span class="j-str">mvn</span> spring-boot:run -Dspring-boot.run.profiles=h2
+<span class="j-null"># 启动后本页即位于 http://localhost:8080/</span></pre>
+    </div>
+
+    <div id="p-boot" class="pane" hidden>
+      <div class="code-head"><span class="dot"></span>pom.xml · 引入 starter<div class="copy" data-copy="#c-boot">复制</div></div>
+      <pre id="c-boot">&lt;<span class="j-key">dependency</span>&gt;
+  &lt;<span class="j-key">groupId</span>&gt;com.omni.framework&lt;/<span class="j-key">groupId</span>&gt;
+  &lt;<span class="j-key">artifactId</span>&gt;mucp-spring-boot-starter&lt;/<span class="j-key">artifactId</span>&gt;
+  &lt;<span class="j-key">version</span>&gt;1.0.0&lt;/<span class="j-key">version</span>&gt;
+&lt;/<span class="j-key">dependency</span>&gt;
+
+<span class="j-null">&lt;!-- 内置驱动在注册时即实例化，四个 optional 原生依赖需显式声明 --&gt;</span>
+&lt;<span class="j-key">dependency</span>&gt;&lt;<span class="j-key">groupId</span>&gt;com.github.mwiede&lt;/<span class="j-key">groupId</span>&gt;&lt;<span class="j-key">artifactId</span>&gt;jsch&lt;/<span class="j-key">artifactId</span>&gt;&lt;<span class="j-key">version</span>&gt;0.2.0&lt;/<span class="j-key">version</span>&gt;&lt;/<span class="j-key">dependency</span>&gt;
+&lt;<span class="j-key">dependency</span>&gt;&lt;<span class="j-key">groupId</span>&gt;com.mysql&lt;/<span class="j-key">groupId</span>&gt;&lt;<span class="j-key">artifactId</span>&gt;mysql-connector-j&lt;/<span class="j-key">artifactId</span>&gt;&lt;<span class="j-key">version</span>&gt;8.4.0&lt;/<span class="j-key">version</span>&gt;&lt;/<span class="j-key">dependency</span>&gt;
+&lt;<span class="j-key">dependency</span>&gt;&lt;<span class="j-key">groupId</span>&gt;com.sun.mail&lt;/<span class="j-key">groupId</span>&gt;&lt;<span class="j-key">artifactId</span>&gt;jakarta.mail&lt;/<span class="j-key">artifactId</span>&gt;&lt;<span class="j-key">version</span>&gt;2.0.1&lt;/<span class="j-key">version</span>&gt;&lt;/<span class="j-key">dependency</span>&gt;</pre>
+
+      <div class="code-head" style="margin-top:14px"><span class="dot"></span>application.yml · 最小可用段<div class="copy" data-copy="#c-yml">复制</div></div>
+      <pre id="c-yml"><span class="j-key">mucp</span>:
+  <span class="j-key">base-config</span>: classpath:mucp-default.yml
+
+  <span class="j-key">runtime</span>:
+    <span class="j-key">mock</span>: <span class="j-bool">true</span>              <span class="j-null"># 无真实账号时全流程走 mock</span>
+    <span class="j-key">session-ttl-minutes</span>: <span class="j-num">30</span>
+
+  <span class="j-key">registry</span>:
+    <span class="j-key">signing-secret</span>: ${MUCP_REGISTRY_SIGNING_SECRET:mucp-dev-signing-secret-change-me}
+
+  <span class="j-key">endpoints</span>:                  <span class="j-null"># key 就是 /mucp/connect?key= 的值</span>
+    <span class="j-key">github</span>:
+      <span class="j-key">endpoint</span>: github.com
+      <span class="j-key">port</span>: <span class="j-num">443</span>
+      <span class="j-key">connector</span>: sample-web-driver
+      <span class="j-key">credential-ref</span>: vault://sample/github
+      <span class="j-key">system-type</span>: web
+      <span class="j-key">home-url</span>: https://github.com/login
+
+  <span class="j-key">credentials</span>:                <span class="j-null"># 引用 credential-ref 时取这里，慎入 git</span>
+    <span class="j-key">github</span>:
+      <span class="j-key">type</span>: TOKEN
+      <span class="j-key">username</span>: ${MUCP_GITHUB_USER:demo-user}
+      <span class="j-key">secret</span>: ${MUCP_GITHUB_TOKEN:}</pre>
+    </div>
+
+    <div id="p-jar" class="pane" hidden>
+      <div class="code-head"><span class="dot"></span>Java · 连接后执行能力<div class="copy" data-copy="#c-java">复制</div></div>
+      <pre id="c-java"><span class="j-key">RuntimeConfig</span> config = YamlConfigLoader.loadFromClasspath(<span class="j-str">"mucp-default.yml"</span>);
+<span class="j-key">MucpRuntime</span> runtime = MucpRuntime.create(config);
+
+<span class="j-key">MucpResult</span> result = runtime.connect(<span class="j-key">new</span> ConnectRequest(
+        <span class="j-str">"github.com"</span>, <span class="j-num">443</span>, <span class="j-str">"vault://test/github"</span>, <span class="j-str">"web-connector"</span>));
+<span class="j-key">String</span> sessionId = result.getSession().getSessionId();
+
+<span class="j-key">Map</span>&lt;<span class="j-key">String</span>, <span class="j-key">String</span>&gt; params = <span class="j-key">new</span> LinkedHashMap&lt;<span class="j-key">String</span>, <span class="j-key">String</span>&gt;();
+params.put(<span class="j-str">"url"</span>, <span class="j-str">"https://github.com/login"</span>);
+
+<span class="j-key">CapabilityInvocation</span> invocation = runtime.invoke(sessionId, <span class="j-str">"fetchPage"</span>, params);
+System.out.println(invocation.getData());   <span class="j-null">// 真正的能力执行结果</span>
+
+runtime.closeAll();</pre>
+      <p class="note" style="margin-top:14px">想扩展连接器有两条路：① 实现 <code>MucpConnector</code> 并在 <code>META-INF/services</code> 登记；② 只配 <code>drivers[].className</code> 让 Runtime 反射加载，或从 download / database 来源加载，<b>不用改 Runtime 代码</b>。授权同理，实现 <code>AuthStrategy</code> 后配 <code>authStrategies[].className</code>。</p>
+    </div>
+
+    <div id="p-cfg" class="pane" hidden>
+      <div class="code-head"><span class="dot"></span>覆盖优先级（右覆盖左）<div class="copy" data-copy="#c-pri">复制</div></div>
+      <pre id="c-pri">classpath:mucp-default.yml  &lt;  application.yml  &lt;  profile / 环境变量  &lt;  MucpDriverCustomizer  &lt;  自定义 @Bean</pre>
+      <ul class="clean">
+        <li>标量用包装类型，<b>未配置即保留下层值</b>，不会把上层默认值冲掉。</li>
+        <li><code>fingerprints</code> 按 <code>name</code> 覆盖，<code>drivers</code> / <code>endpoints</code> 按 <code>id</code> / key 覆盖。</li>
+        <li>环境变量示例：<code>MUCP_REGISTRY_SIGNING_SECRET</code>、<code>MUCP_GITHUB_TOKEN</code>、<code>MUCP_RUNTIME_MOCK=false</code>。</li>
+        <li>整体替换：自定义 <code>RuntimeConfig</code> / <code>DriverRegistry</code> / <code>MucpRuntime</code> Bean 即可，自动装配都带 <code>@ConditionalOnMissingBean</code>。</li>
+        <li>编程式覆盖：实现 <code>MucpDriverCustomizer</code>，按 <code>@Order</code> 在注册表创建前改配置（download 来源的 sha256 / signature 必须这样算）。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 4. 接口 + 返回数据 -->
+  <section id="api">
+    <div class="sec-h"><span class="no">04</span><h2>HTTP 接口与真实返回数据</h2></div>
+    <p class="sec-desc">左侧选接口，右侧是该接口的请求说明、curl 示例，以及<b>本机实际抓取</b>的返回 JSON（原样保留字段顺序与 mock 标记）。</p>
+
+    <div class="api-grid">
+      <div class="api-list" id="apiList"></div>
+      <div class="api-panel">
+        <div class="api-title">
+          <span class="m get" id="aMethod">GET</span>
+          <h3 id="aPath">/mucp/endpoints</h3>
+          <span class="pill" id="aCode">200</span>
+        </div>
+        <p class="api-desc" id="aDesc"></p>
+        <table class="param-tbl" id="aParams"></table>
+
+        <div class="sub-h">请求示例</div>
+        <div class="code-head"><span class="dot"></span><span id="aCurlName">curl</span><div class="copy" data-copy="#aCurl">复制</div></div>
+        <pre id="aCurl"></pre>
+
+        <div class="sub-h">返回数据</div>
+        <div class="code-head"><span class="dot"></span>application/json · 实测抓取<div class="copy" data-copy="#aResp">复制</div></div>
+        <pre id="aResp"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. 在线试跑 -->
+  <section id="try">
+    <div class="sec-h"><span class="no">05</span><h2>在线试跑（打的是当前这个服务）</h2></div>
+    <p class="sec-desc">页面同源，直接请求本机 <code>/mucp/*</code>。先把 <code>mock</code> 开着就能无账号跑通；换成真实 endpoint 前建议先 <span class="tag-warn">connect</span> 再 <span class="tag-warn">invoke</span>。</p>
+
+    <div class="card">
+      <div class="runner">
+        <div>
+          <div class="sub-h" style="margin-top:0">请求地址</div>
+          <input type="text" id="runUrl" value="/mucp/endpoints" spellcheck="false">
+          <div class="sub-h">请求体 / 表单参数（可选，形如 capability=fetchPage&amp;url=…）</div>
+          <input type="text" id="runBody" placeholder="capability=fetchPage&url=https://github.com/login" spellcheck="false">
+          <div style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+            <button class="btn" id="runBtn">发送请求</button>
+            <button class="btn ghost" id="runChain">跑完整链路</button>
+            <span class="meta" id="runMeta"></span>
+          </div>
+          <p style="color:var(--text-mute); font-size:12.5px; margin-top:12px">
+            链路演示：connect(github) → invoke(fetchPage) → session → close，全部结果按顺序输出到右侧。
+          </p>
+        </div>
+        <div>
+          <div class="code-head"><span class="dot"></span>响应<div class="copy" data-copy="#runResp" style="margin-left:auto">复制</div></div>
+          <pre id="runResp" style="min-height:260px">点「发送请求」或「跑完整链路」查看实时返回。</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. 能力与驱动 -->
+  <section id="ability">
+    <div class="sec-h"><span class="no">06</span><h2>能力对照与驱动来源</h2></div>
+    <p class="sec-desc">能力名就是 <code>/mucp/invoke</code> 的 <code>capability</code> 参数值；驱动来源决定连接器从哪来、是否要校验。</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>连接器</th><th>能力名</th><th>主要参数</th><th>真实模式行为</th></tr></thead>
+        <tbody>
+          <tr><td><code>web-connector</code></td><td><code>fetchPage</code></td><td><code>url</code></td><td>HTTP GET，沿用登录后的 Cookie，返回状态码与正文片段</td></tr>
+          <tr><td><code>database-connector</code></td><td><code>query</code> / <code>listTables</code> / <code>describeTable</code> / <code>explain</code></td><td><code>sql</code></td><td>JDBC 执行查询，返回列名与行数据</td></tr>
+          <tr><td><code>ssh-connector</code></td><td><code>exec</code></td><td><code>command</code></td><td>JSch 执行命令，返回 stdout / stderr / exitCode</td></tr>
+          <tr><td><code>mail-connector</code></td><td><code>listMessages</code></td><td><code>folder</code>、<code>limit</code></td><td>IMAP 读邮件，返回发件人 / 主题 / 日期</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid g4" style="margin-top:16px">
+      <div class="card"><div class="ico">b</div><h3>builtin</h3><p>ServiceLoader 发现的兜底驱动，priority 最低（示例里是 10）。</p></div>
+      <div class="card"><div class="ico">c</div><h3>classpath</h3><p>按 className 反射实例化，无需 META-INF/services。示例 priority 100。</p></div>
+      <div class="card"><div class="ico">d</div><h3>download</h3><p>先 <code>sha256</code> 校验包字节、再 <code>signature</code> 校验描述内容，任一失败抛 <code>MUCP_CONNECTOR_INTEGRITY_FAILED</code>，绝不加载未校验代码。</p></div>
+      <div class="card"><div class="ico">s</div><h3>database</h3><p>读驱动表（示例 <code>mucp_driver</code>）后反射加载，连接参数可独立于 spring.datasource。</p></div>
+    </div>
+
+    <p class="note warn" style="margin-top:16px">
+      排查高频项：<code>connect</code> 报 <b>未配置的 endpoint key</b> 说明 <code>mucp.endpoints</code> 里没有该 key；
+      <code>invoke</code> 返回 500 多半是<b>还没 connect</b>（内存里没有 sessionId 映射）；
+      download 驱动起不来先看 <code>signing-secret</code> 是否与签名时一致——sha256 对字节、signature 对描述，两者职责不同。
+    </p>
+  </section>
+
+  <footer>
+    <span>MUCP · Model Unified Connection Protocol · Draft 1.0</span>
+    <span>规范见 <code>docs/docs/SPEC-MUCP.md</code></span>
+    <span>本页数据来自 <code>mucp-spring-boot-sample</code> 本机实测</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------------- 语法高亮 ---------------- */
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function hl(json) {
+    var safe = esc(json);
+    return safe.replace(/("(?:\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+      function (m) {
+        var cls = 'j-num';
+        if (m.charAt(0) === '"') {
+          cls = /:$/.test(m) ? 'j-key' : 'j-str';
+        } else if (m === 'true' || m === 'false') {
+          cls = 'j-bool';
+        } else if (m === 'null') {
+          cls = 'j-null';
+        }
+        return '<span class="' + cls + '">' + m + '</span>';
+      });
+  }
+  function pretty(text) {
+    try { return JSON.stringify(JSON.parse(text), null, 2); }
+    catch (e) { return text; }
+  }
+
+  /* ---------------- 复制 ---------------- */
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('.copy') : null;
+    if (!btn) { return; }
+    var src = document.querySelector(btn.getAttribute('data-copy'));
+    if (!src) { return; }
+    var text = src.textContent;
+    var done = function () {
+      var old = btn.textContent;
+      btn.textContent = '已复制';
+      setTimeout(function () { btn.textContent = old; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(text, done); });
+    } else {
+      fallback(text, done);
+    }
+  });
+  function fallback(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { /* ignore */ }
+    document.body.removeChild(ta);
+  }
+
+  /* ---------------- Tab 切换 ---------------- */
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs'), function (bar) {
+    bar.addEventListener('click', function (ev) {
+      var tab = ev.target.closest('.tab');
+      if (!tab || !bar.contains(tab)) { return; }
+      Array.prototype.forEach.call(bar.querySelectorAll('.tab'), function (t) { t.classList.remove('active'); });
+      tab.classList.add('active');
+      var group = bar.getAttribute('data-tabs');
+      Array.prototype.forEach.call(document.querySelectorAll('[id^="p-"]'), function (p) {
+        if (p.closest('#start')) { p.hidden = true; }
+      });
+      var target = document.getElementById(tab.getAttribute('data-pane'));
+      if (target) { target.hidden = false; }
+    });
+  });
+
+  /* ---------------- 接口数据（实测抓取） ---------------- */
+  var API = [
+    {
+      id: 'endpoints', method: 'GET', path: '/mucp/endpoints', code: '200',
+      desc: '列出当前配置的 endpoint、是否 mock、配置来源路径。相当于“我有哪些可连的东西”。',
+      params: [],
+      curl: 'curl -s http://localhost:8080/mucp/endpoints',
+      resp: '{"mock":true,"configPath":"spring-boot:classpath:mucp-default.yml","endpoints":{"github":{"endpoint":"github.com","port":443,"connector":"sample-web-driver","credentialRef":"vault://sample/github","systemType":"web","homeUrl":"https://github.com/login"},"gitee":{"endpoint":"gitee.com","port":443,"connector":"web-connector","credentialRef":"vault://sample/gitee","systemType":"web","homeUrl":"https://gitee.com/login"},"mail_163":{"endpoint":"imap.163.com","port":993,"connector":"mail-connector","credentialRef":"vault://test/mail_163","systemType":"mail","homeUrl":null},"mysql_local":{"endpoint":"127.0.0.1","port":3306,"connector":"database-connector","credentialRef":"vault://test/mysql_local","systemType":"mysql","homeUrl":null},"ssh_local":{"endpoint":"127.0.0.1","port":22,"connector":"ssh-connector","credentialRef":"vault://test/ssh_local","systemType":"ssh","homeUrl":null},"demo-db-web":{"endpoint":"demo.internal","port":8088,"connector":"db-web-driver","credentialRef":"vault://sample/demo","systemType":"web","homeUrl":"http://demo.internal:8088"},"spring-bean-demo":{"endpoint":"bean.internal","port":443,"connector":"spring-bean-web-driver","credentialRef":"vault://sample/bean","systemType":"web","homeUrl":"https://bean.internal/login"}}}'
+    },
+    {
+      id: 'drivers', method: 'GET', path: '/mucp/drivers', code: '200',
+      desc: '驱动注册表全量视图：来源、版本、优先级、是否内置、支持的 systemTypes 与绑定的授权策略。',
+      params: [],
+      curl: 'curl -s http://localhost:8080/mucp/drivers',
+      resp: '{"drivers":[{"id":"ssh-connector","source":"builtin","version":"1.0.0","priority":10,"builtin":true,"systemTypes":["ssh","linux","unix"],"authStrategy":null},{"id":"database-connector","source":"builtin","version":"1.0.0","priority":10,"builtin":true,"systemTypes":["mysql","mariadb","database"],"authStrategy":null},{"id":"web-connector","source":"download","version":"2.0.0","priority":200,"builtin":false,"systemTypes":["web"],"authStrategy":"oauth2-demo"},{"id":"mail-connector","source":"builtin","version":"1.0.0","priority":10,"builtin":true,"systemTypes":["mail","163","qq-mail","exchange"],"authStrategy":null},{"id":"sample-web-driver","source":"classpath","version":"2.1.0","priority":100,"builtin":false,"systemTypes":["web"],"authStrategy":"bean-token"},{"id":"db-web-driver","source":"database","version":"3.0.0","priority":80,"builtin":false,"systemTypes":["web"],"authStrategy":"oauth2-demo"},{"id":"spring-bean-web-driver","source":"spring-bean","version":"bean","priority":500,"builtin":false,"systemTypes":["web","http-service"],"authStrategy":null}]}'
+    },
+    {
+      id: 'fingerprints', method: 'GET', path: '/mucp/fingerprints?port=443', code: '200',
+      desc: '端口指纹匹配。配置里的规则按 name 覆盖内置；返回 confidence 越高越可信，port 无匹配时回落 unknown。',
+      params: [['port', 'query', '必填', '待判定的端口号']],
+      curl: 'curl -s "http://localhost:8080/mucp/fingerprints?port=443"',
+      resp: '{"port":443,"name":"https","systemType":"web","protocol":"https","confidence":99,"priority":60}'
+    },
+    {
+      id: 'fingerprints2', method: 'GET', path: '/mucp/fingerprints?port=8088', code: '200',
+      desc: '同一接口命中自定义规则 demo-web 的返回，说明“上层配置覆盖内置指纹”确实生效。',
+      params: [['port', 'query', '必填', '待判定的端口号']],
+      curl: 'curl -s "http://localhost:8080/mucp/fingerprints?port=8088"',
+      resp: '{"port":8088,"name":"demo-web","systemType":"web","protocol":"http","confidence":95,"priority":50}'
+    },
+    {
+      id: 'connect', method: 'POST', path: '/mucp/connect?key=github', code: '200',
+      desc: '跑完 PROBE → RESOLVE → VERIFY → AUTH → SESSION → HANDOFF，返回会话 id、认证方案、mcpServer 与能力清单。会话在服务端内存里按 key 记住，后续 invoke 直接用。',
+      params: [['key', 'query', '必填', 'mucp.endpoints 下的 key']],
+      curl: 'curl -s -X POST "http://localhost:8080/mucp/connect?key=github"',
+      resp: '{"requestId":"req_fd80ef5068ac464fac1851e401ad1240","systemType":"web","protocol":"https","connector":"sample-web-driver","connectorVersion":"2.1.0","manifestId":"sample-web-driver","authScheme":"bean-token","tokenRef":"tokenref://bean-token/conn_067ef6bb63124361821790fcc7651c3f","sessionId":"sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","mcpServer":"mcp://mucp/local/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","capabilities":["fetchPage"],"traceSize":5,"elapsedMs":29}'
+    },
+    {
+      id: 'connect-db', method: 'POST', path: '/mucp/connect?key=mysql_local', code: '200',
+      desc: '换个系统类型看差异：MySQL 走 mysql-wire 协议、password 授权，能力清单变成 query / listTables / describeTable / explain。',
+      params: [['key', 'query', '必填', 'mucp.endpoints 下的 key']],
+      curl: 'curl -s -X POST "http://localhost:8080/mucp/connect?key=mysql_local"',
+      resp: '{"requestId":"req_dd727066060d4a5ca0a5144eb4f4df8f","systemType":"mysql","protocol":"mysql-wire","connector":"database-connector","connectorVersion":"1.0.0","manifestId":"database-connector","authScheme":"password","tokenRef":"tokenref://database/conn_095acfc08b6e4c5d8f13023fbca7c391","sessionId":"sess_441728c64b6c459bb43035f18085f1a0-6a271785f574f8f5","mcpServer":"mcp://mucp/local/sess_441728c64b6c459bb43035f18085f1a0-6a271785f574f8f5","capabilities":["query","listTables","describeTable","explain"],"traceSize":5,"elapsedMs":4}'
+    },
+    {
+      id: 'invoke', method: 'POST', path: '/mucp/invoke/{key}?capability=fetchPage', code: '200',
+      desc: '用已认证会话执行一次数据面能力。data 是连接器真实返回（这里是 mock 的页面抓取结果），error 成功时为 null。',
+      params: [
+        ['key', 'path', '必填', '与 connect 时相同的 endpoint key'],
+        ['capability', 'query', '必填', '能力名，见下方能力对照'],
+        ['url', 'query', '按能力', 'fetchPage 的目标地址']
+      ],
+      curl: 'curl -s -X POST "http://localhost:8080/mucp/invoke/github?capability=fetchPage&url=https%3A%2F%2Fgithub.com%2Flogin"',
+      resp: '{"sessionId":"sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","connectorId":"sample-web-driver","capability":"fetchPage","success":true,"data":{"url":"https://github.com/login","status":200,"contentType":"text/html; charset=UTF-8","bodyPreview":"<html><head><title>MUCP mock page</title></head><body>Authenticated session active</body></html>","bytes":2048,"mock":true},"error":null,"elapsedMs":0}'
+    },
+    {
+      id: 'invoke-db', method: 'POST', path: '/mucp/invoke/{key}?capability=query', code: '200',
+      desc: '同一套调用语义换成 SQL：参数换成 sql，data 里是 rows / rowCount。连接器各异，但外层信封完全一致——这正是协议的价值。',
+      params: [
+        ['key', 'path', '必填', '与 connect 时相同的 endpoint key'],
+        ['capability', 'query', '必填', 'query'],
+        ['sql', 'query', '按能力', '要执行的查询语句']
+      ],
+      curl: 'curl -s -X POST "http://localhost:8080/mucp/invoke/mysql_local?capability=query&sql=SELECT%20*%20FROM%20mucp_driver%20LIMIT%202"',
+      resp: '{"sessionId":"sess_441728c64b6c459bb43035f18085f1a0-6a271785f574f8f5","connectorId":"database-connector","capability":"query","success":true,"data":{"sql":"SELECT * FROM mucp_driver LIMIT 2","rows":[{"id":1,"name":"alice"},{"id":2,"name":"bob"}],"rowCount":2,"mock":true},"error":null,"elapsedMs":0}'
+    },
+    {
+      id: 'session', method: 'GET', path: '/mucp/session/{sessionId}', code: '200',
+      desc: '会话详情：创建/过期时间、绑定的 endpoint 与凭证引用、能力发现地址、引擎连接引用、状态。expired 由 expiresAt 实时算出。',
+      params: [['sessionId', 'path', '必填', 'connect 返回的 sessionId']],
+      curl: 'curl -s "http://localhost:8080/mucp/session/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621"',
+      resp: '{"sessionId":"sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","systemType":"web","connector":"sample-web-driver","endpoint":"github.com:443","credentialRef":"vault://sample/github","createdAt":"2026-12-01T09:55:17.594119600Z","expiresAt":"2026-12-01T10:25:17.594119600Z","capabilitiesEndpoint":"mucp://session/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621/capabilities","connectionRef":"conn_067ef6bb63124361821790fcc7651c3f","authTokenRef":"tokenref://bean-token/conn_067ef6bb63124361821790fcc7651c3f","state":"ACTIVE","expired":false}'
+    },
+    {
+      id: 'close', method: 'DELETE', path: '/mucp/session/{key}', code: '200',
+      desc: '按 endpoint key 关闭会话（内部映射到 sessionId）。返回 closed 表示是否真有会话被关掉，幂等。',
+      params: [['key', 'path', '必填', 'endpoint key']],
+      curl: 'curl -s -X DELETE "http://localhost:8080/mucp/session/github"',
+      resp: '{"closed":true}'
+    },
+    {
+      id: 'closeAll', method: 'POST', path: '/mucp/closeAll', code: '200',
+      desc: '关闭全部会话并清空 key → sessionId 映射。应用 @PreDestroy 时也会走同一逻辑，避免残留。',
+      params: [],
+      curl: 'curl -s -X POST "http://localhost:8080/mucp/closeAll"',
+      resp: '{"closed":true}'
+    },
+    {
+      id: 'err', method: 'POST', path: '/mucp/invoke/{key}（未 connect）', code: '500',
+      desc: '典型失败形态：没 connect 就 invoke，服务端抛 IllegalStateException，被 Spring 默认错误处理器兜成标准错误体——注意它不是 MUCP 信封，业务上应判 HTTP 状态码。',
+      params: [['key', 'path', '必填', '尚未 connect 的 key']],
+      curl: 'curl -s -X POST "http://localhost:8080/mucp/invoke/gitee?capability=fetchPage&url=x"',
+      resp: '{"timestamp":"2026-12-01T09:55:27.884+00:00","status":500,"error":"Internal Server Error","path":"/mucp/invoke/gitee"}'
+    }
+  ];
+
+  var listEl = document.getElementById('apiList');
+  var mEl = document.getElementById('aMethod');
+  var pEl = document.getElementById('aPath');
+  var codeEl = document.getElementById('aCode');
+  var descEl = document.getElementById('aDesc');
+  var paramsEl = document.getElementById('aParams');
+  var curlEl = document.getElementById('aCurl');
+  var curlNameEl = document.getElementById('aCurlName');
+  var respEl = document.getElementById('aResp');
+
+  API.forEach(function (item) {
+    var row = document.createElement('div');
+    row.className = 'api-item';
+    row.setAttribute('data-id', item.id);
+    var cls = item.method === 'GET' ? 'get' : (item.method === 'POST' ? 'post' : 'del');
+    row.innerHTML = '<span class="m ' + cls + '">' + esc(item.method) + '</span>' +
+                    '<span class="api-path">' + esc(item.path) + '</span>';
+    row.addEventListener('click', function () { select(item.id); });
+    listEl.appendChild(row);
+  });
+
+  function select(id) {
+    var item = null;
+    API.forEach(function (i) { if (i.id === id) { item = i; } });
+    if (!item) { return; }
+    Array.prototype.forEach.call(listEl.children, function (c) {
+      c.classList.toggle('active', c.getAttribute('data-id') === id);
+    });
+    mEl.textContent = item.method;
+    mEl.className = 'm ' + (item.method === 'GET' ? 'get' : (item.method === 'POST' ? 'post' : 'del'));
+    pEl.textContent = item.path;
+    codeEl.textContent = item.code;
+    codeEl.className = 'pill' + (item.code === '200' ? ' on' : ' off');
+    descEl.textContent = item.desc;
+
+    if (item.params.length === 0) {
+      paramsEl.innerHTML = '<tbody><tr><td colspan="3" style="color:var(--text-mute)">无请求参数</td></tr></tbody>';
+    } else {
+      var rows = '<thead><tr><th>参数</th><th>位置</th><th>必填</th><th>说明</th></tr></thead><tbody>';
+      item.params.forEach(function (p) {
+        rows += '<tr><td>' + esc(p[0]) + '</td><td>' + esc(p[1]) + '</td><td>' + esc(p[2]) +
+                '</td><td style="color:var(--text-dim)">' + esc(p[3]) + '</td></tr>';
+      });
+      paramsEl.innerHTML = rows + '</tbody>';
+    }
+
+    curlEl.textContent = item.curl;
+    curlNameEl.textContent = 'curl · ' + item.method + ' ' + item.path;
+    respEl.innerHTML = hl(pretty(item.resp));
+  }
+  select('connect');
+
+  /* ---------------- 运行时状态 ---------------- */
+  var mockPill = document.getElementById('mockPill');
+  fetch('/mucp/endpoints', { credentials: 'same-origin' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      mockPill.textContent = d.mock ? 'mock = true · 无需账号即可跑通' : 'mock = false · 走真实端点';
+      mockPill.className = 'pill ' + (d.mock ? 'on' : 'off');
+    })
+    .catch(function () {
+      mockPill.textContent = '静态打开 · 接口不可达';
+      mockPill.className = 'pill off';
+    });
+
+  /* ---------------- 在线试跑 ---------------- */
+  var runUrl = document.getElementById('runUrl');
+  var runBody = document.getElementById('runBody');
+  var runBtn = document.getElementById('runBtn');
+  var runChain = document.getElementById('runChain');
+  var runMeta = document.getElementById('runMeta');
+  var runResp = document.getElementById('runResp');
+
+  function post(url, body) {
+    var t0 = performance.now();
+    var init = { method: 'POST', credentials: 'same-origin' };
+    if (body) {
+      init.headers = { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' };
+      init.body = body;
+    }
+    return fetch(url, init).then(function (r) {
+      return r.text().then(function (text) {
+        return { status: r.status, ms: Math.round(performance.now() - t0), text: text };
+      });
+    });
+  }
+  function getText(url) {
+    var t0 = performance.now();
+    return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      return r.text().then(function (text) {
+        return { status: r.status, ms: Math.round(performance.now() - t0), text: text };
+      });
+    });
+  }
+  function show(label, res) {
+    var head = '// ' + label + '  →  HTTP ' + res.status + ' · ' + res.ms + 'ms';
+    return head + '\n' + pretty(res.text);
+  }
+  function paint(str) {
+    runResp.innerHTML = hl(str);
+  }
+  function setMeta(html) { runMeta.innerHTML = html; }
+
+  runBtn.addEventListener('click', function () {
+    var url = runUrl.value.trim();
+    if (!url) { return; }
+    runBtn.disabled = true;
+    paint('请求中…');
+    var p = /mucp\/invoke|closeAll/.test(url) || /mucp\/connect/.test(url)
+      ? post(url, runBody.value.trim())
+      : getText(url);
+    p.then(function (res) {
+      paint(show(url, res));
+      setMeta('<span class="' + (res.status < 400 ? 'tag-ok' : 'tag-err') + '">HTTP ' + res.status + '</span><span>耗时 <b>' + res.ms + 'ms</b></span>');
+    }).catch(function (e) {
+      paint('// 请求失败：' + e.message + '\n// 若以 file:// 直接打开本页，同源请求会被浏览器拦截；请从 http://localhost:8080/ 访问。');
+    }).then(function () { runBtn.disabled = false; });
+  });
+
+  runChain.addEventListener('click', function () {
+    runChain.disabled = true;
+    var out = [];
+    paint('执行链路中…');
+    var key = 'github';
+    var sid = null;
+
+    post('/mucp/connect?key=' + key)
+      .then(function (r) {
+        out.push(show('1) connect ' + key, r));
+        try { sid = JSON.parse(r.text).sessionId; } catch (e) { sid = null; }
+        return post('/mucp/invoke/' + key + '?capability=fetchPage&url=' + encodeURIComponent('https://github.com/login'));
+      })
+      .then(function (r) {
+        out.push(show('2) invoke fetchPage', r));
+        return sid ? getText('/mucp/session/' + sid) : Promise.resolve({ status: 0, ms: 0, text: '(无 sessionId)' });
+      })
+      .then(function (r) {
+        out.push(show('3) session', r));
+        return post('/mucp/session/' + key);
+      })
+      .then(function (r) {
+        out.push(show('4) close ' + key, r));
+        paint(out.join('\n\n'));
+        setMeta('<span class="tag-ok">链路完成</span><span>4 次调用</span>');
+      })
+      .catch(function (e) {
+        paint(out.join('\n\n') + '\n\n// 链路中断：' + e.message);
+        setMeta('<span class="tag-err">链路中断</span>');
+      })
+      .then(function () { runChain.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
