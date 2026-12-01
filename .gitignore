@@ -4,6 +4,9 @@ target/
 # 真实测试配置（含账号凭证，禁止入库）；仅提交 *.example 模板
 **/config/*
 !**/config/*.example
+# src 下的 config 属于 Java 包，不能被上面的规则连坐
+!**/src/main/java/**/config/**
+!**/src/test/java/**/config/**
 
 # IDE
 .idea/
