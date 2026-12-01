@@ -2,11 +2,14 @@ server:
   port: 28080
 
 spring:
+  profiles:
+    active: h2
+    #active: mysql
   application:
     name: mucp-spring-boot-sample
   datasource:
     # 默认 MySQL；可用 MUCP_DB_URL / MUCP_DB_USER / MUCP_DB_PASSWORD 覆盖
-    url: ${MUCP_DB_URL:jdbc:mysql://localhost:3307/mucp_sample?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    url: ${MUCP_DB_URL:jdbc:mysql://localhost:3306/mucp_sample?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
     username: ${MUCP_DB_USER:root}
     password: ${MUCP_DB_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
