@@ -1,4 +1,15 @@
-# 内置默认测试数据：真实流行网站端点 + 占位凭证，mock=true 开箱即跑
+# ============================================================================
+# MUCP 内置默认配置：开箱即用（mock 模式，占位凭证）
+#
+# 设计原则（用户少输入 / 不重复配置 / 系统内置常见信息）：
+#   1. 常见系统在代码里的 BuiltinProfiles 内置了端口/协议/大类/小类驱动/认证，
+#      端点只写"名字 + 凭证"，其余自动推断补全。
+#   2. 大类（web/database/ssh/mail）无版本概念，靠 id/class 匹配，内建兜底；
+#      只有小类驱动才带 className@version。
+#   3. 凭证只在一处声明（credentials），端点只引用，不重复。
+#   4. 就近覆盖：内置档案 < family-drivers < driver-configs < 端点显式字段。
+# ============================================================================
+
 runtime:
   mock: true
   requestTimeoutMs: 5000
@@ -8,7 +19,7 @@ runtime:
 registry:
   signingSecret: "mucp-dev-signing-secret-change-me"
 
-# 端口指纹表：可按 name 覆盖内置规则，也可新增多条；上层配置文件同名规则覆盖此处
+# 端口指纹：可按 name 覆盖内置规则，也可新增多条（同名规则上层覆盖）。
 fingerprints:
   - {name: ssh, port: 22, systemType: ssh, protocol: ssh, confidence: 95, priority: 10}
   - {name: mysql, port: 3306, systemType: mysql, protocol: mysql-wire, confidence: 95}
@@ -25,44 +36,42 @@ fingerprints:
   - {name: imap, port: 143, systemType: mail, protocol: imap, confidence: 80}
   - {name: imaps-163-qq, port: 993, systemType: mail, protocol: imaps, confidence: 90}
   - {name: pop3s, port: 995, systemType: mail, protocol: pop3s, confidence: 85}
-  # 示例：内网自定义端口区间（用户配置可用同名规则覆盖）
+  # 内网自定义端口区间示例（用户配置可用同名规则覆盖）
   - {name: internal-web-range, portMin: 9000, portMax: 9100, systemType: web, protocol: http, confidence: 70, priority: 5}
 
-# 连接器与驱动是两条独立配置线：
-#   connectors: 统一能力层（web/database/ssh/mail 四大类），manifest 只描述能力；
-#   drivers:    JDBC 式实现，身份 className@version，关联一个大类 connectorType，
-#               负责 Class.forName 加载 + 获取连接 + 授权；同一大类可挂多个驱动（一对多）。
-# 四大类默认关联四大驱动（ServiceLoader 发现），四大类下面按 systemType 分小类
-# （web: github/gitee；database: mysql/oracle/pg；ssh: linux/unix；mail: 163/qq-mail）。
-# 端点只写小类 systemType 即可自动关联大类驱动与连接器，无需写 driver。
-# 这里只需按系统类型声明实现；四类默认驱动已内置，不写 driverClass 时使用各自默认底层类名。
-drivers:
-  # 四大类内置驱动：systemTypes 由驱动实现类按大类给出（含各小类）
-  - {id: web-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver", version: "1.0.0", connectorType: web-connector, priority: 10, authStrategy: form-cookie}
-  # 数据库驱动必须指定 driverClass 或 databaseType（四类驱动中仅数据库无全局默认）
-  - {id: database-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver", version: "1.0.0", databaseType: mysql, connectorType: database-connector, priority: 10}
-  - {id: ssh-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinSshDriver", version: "1.0.0", connectorType: ssh-connector, priority: 10}
-  - {id: mail-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinMailDriver", version: "1.0.0", connectorType: mail-connector, priority: 10}
-  # 示例：同一个 database 连接器下挂多个驱动，只变底层类名/版本，能力不变（一对多）
-  # - {id: mysql-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
-  #    version: "8.0.36", connectorType: database-connector, driverClass: "com.mysql.cj.jdbc.Driver",
-  #    databaseType: mysql, systemTypes: [mysql], priority: 100}
-  # - {id: oracle-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
-  #    version: "19.3.0", connectorType: database-connector, driverClass: "oracle.jdbc.OracleDriver",
-  #    databaseType: oracle, systemTypes: [oracle], priority: 100}
-  # - {id: pg-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
-  #    version: "42.7.0", connectorType: database-connector, driverClass: "org.postgresql.Driver",
-  #    databaseType: postgresql, systemTypes: [postgresql], priority: 100}
-  # 示例：下载驱动（来源=download，location/url/sha256/signature 都是驱动自己的配置，
-  #       校验通过后才 Class.forName 反射加载；四种来源统一在驱动加载时触发）
-  # - {id: remote-web, source: download, className: "com.example.RemoteWebDriver", version: "2.0.0",
-  #    connectorType: web-connector, location: "https://example.com/drivers/web-2.0.0.jar",
-  #    sha256: "...", signature: "...", priority: 200}
-  # 示例：数据库驱动表（location=jdbcUrl, query 返回 id/class_name/version/connector_type 等列）
-  # - {id: db-registry, source: database, location: "jdbc:mysql://host:3306/mucp",
-  #    query: "SELECT id, class_name, version, connector_type, system_types, protocols FROM drivers WHERE enabled=1"}
+# ----------------------------------------------------------------------------
+# family-drivers：大类驱动，靠 id/class 匹配、无版本概念、内建兜底。
+# 这里不写即由四大内建驱动（BuiltinWeb/Database/Ssh/MailDriver）兜底；
+# 只有要替换"取连接行为"时才配 className（反射加载自定义大类驱动）。
+# ----------------------------------------------------------------------------
+# family-drivers:
+#   - {id: web, className: "com.example.CustomWebFamilyDriver", connectorType: web-connector}
 
-# 授权策略：内置 5 种兜底；自定义用 className 反射加载并按 id 覆盖
+# ----------------------------------------------------------------------------
+# driver-configs：公共驱动配置，按 id 定义一次，端点用 driverConfig 引用。
+# 只有小类驱动才需要 className@version；四种来源 builtin/classpath/download/database。
+# ----------------------------------------------------------------------------
+# driver-configs:
+#   - {id: mysql-8, className: "com.omni...BuiltinDatabaseDriver", version: "8.0.36",
+#      source: classpath, driverClass: "com.mysql.cj.jdbc.Driver", databaseType: mysql,
+#      systemTypes: [mysql], connectorType: database-connector, priority: 100}
+#   - {id: remote-web, source: download, className: "com.example.RemoteWebDriver", version: "2.0.0",
+#      connectorType: web-connector, location: "https://example.com/driver.jar",
+#      sha256: "...", signature: "...", priority: 200}
+#   - {id: db-registry, source: database, location: "jdbc:mysql://host:3306/mucp",
+#      query: "SELECT id, class_name, version, connector_type, system_types FROM drivers WHERE enabled=1"}
+
+# ----------------------------------------------------------------------------
+# drivers：与 driver-configs 等价的旧写法（source 驱动声明），保留以兼容四种来源。
+# 四大内置驱动带最小必要参数；数据库无全局默认类名，需给 databaseType。
+# ----------------------------------------------------------------------------
+drivers:
+  - {id: web-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver", connectorType: web-connector, priority: 10, authStrategy: form-cookie}
+  - {id: database-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver", databaseType: mysql, connectorType: database-connector, priority: 10}
+  - {id: ssh-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinSshDriver", connectorType: ssh-connector, priority: 10}
+  - {id: mail-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinMailDriver", connectorType: mail-connector, priority: 10}
+
+# 授权策略：内置 5 种兜底；自定义用 className 反射加载并按 id 覆盖。
 authStrategies:
   - {id: form-cookie, description: "表单登录 + Cookie（Web 默认兜底）"}
   - {id: token-header, description: "Authorization 请求头令牌"}
@@ -71,46 +80,26 @@ authStrategies:
   - {id: imap-password, description: "IMAP 密码（邮件默认兜底）"}
   # - {id: oauth2, className: "com.example.OAuth2Strategy", description: "自定义 OAuth2 授权"}
 
+# ----------------------------------------------------------------------------
+# endpoints：极简配置——只写"名字 + 凭证"。
+# 名字即小类（github / gitee / mail_163 / mysql_local / ssh_local），
+# 地址/端口/大类/连接器/驱动/认证全部由内置档案自动推断补全。
+# ----------------------------------------------------------------------------
 endpoints:
   github:
-    endpoint: "github.com"
-    port: 443
-    driver: "web-driver"
-    systemType: "web"
-    homeUrl: "https://github.com/login"
-    credentialRef: "vault://test/github"
+    credential: vault://test/github
   gitee:
-    endpoint: "gitee.com"
-    port: 443
-    driver: "web-driver"
-    systemType: "web"
-    homeUrl: "https://gitee.com/login"
-    credentialRef: "vault://test/gitee"
+    credential: vault://test/gitee
   mail_163:
-    endpoint: "imap.163.com"
-    port: 993
-    driver: "mail-driver"
-    systemType: "mail"
-    credentialRef: "vault://test/mail_163"
+    credential: vault://test/mail_163
   mail_qq:
-    endpoint: "imap.qq.com"
-    port: 993
-    driver: "mail-driver"
-    systemType: "mail"
-    credentialRef: "vault://test/mail_qq"
+    credential: vault://test/mail_qq
   mysql_local:
-    endpoint: "127.0.0.1"
-    port: 3306
-    driver: "database-driver"
-    systemType: "mysql"
-    credentialRef: "vault://test/mysql_local"
+    credential: vault://test/mysql_local
   ssh_local:
-    endpoint: "127.0.0.1"
-    port: 22
-    driver: "ssh-driver"
-    systemType: "ssh"
-    credentialRef: "vault://test/ssh_local"
+    credential: vault://test/ssh_local
 
+# 凭证只在一处声明，端点只引用；绝不进入代码库或日志。
 credentials:
   github:
     type: "TOKEN"

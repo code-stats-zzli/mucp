@@ -16,12 +16,20 @@ spring:
   sql:
     init:
       mode: always
-      # 按 platform 选择 schema-{platform}.sql / data-{platform}.sql；离线的 h2 profile 会覆盖为 h2
       platform: ${MUCP_DB_PLATFORM:mysql}
 
-# ============ MUCP 配置 ============
-# 覆盖优先级：classpath:mucp-default.yml < application.yml < profile/环境变量 < MucpDriverCustomizer < 自定义 @Bean
-# 两条独立配置线：connectors（统一能力层，内置四个由 ServiceLoader 发现）与 drivers（JDBC 式实现，className@version）
+# ============================================================================
+# MUCP 覆盖配置（相对 classpath:mucp-default.yml 只写差异）
+#
+# 覆盖优先级：内置档案 < mucp-default.yml < application.yml < profile/环境变量
+#             < MucpDriverCustomizer < 自定义 @Bean
+#
+# 三条配置线（不要混淆）：
+#   family-drivers : 大类驱动，靠 id/class 匹配、无版本、内建兜底（一般无需写）
+#   driver-configs : 公共小类驱动配置，className@version，按 id 定义一次供端点引用
+#   endpoints      : 极简配置——名字/URL + 凭证 + 可选公共配置引用
+# 连接器的能力清单位于 manifests/*.json，由 ServiceLoader 发现，不在这里配置。
+# ============================================================================
 mucp:
   base-config: classpath:mucp-default.yml
 
@@ -50,10 +58,17 @@ mucp:
       confidence: 95
       priority: 50
 
-  # 2) 驱动四种来源中的两种写在这里；另两种见 SampleDriverConfiguration
-  # 每个驱动都是 className + version 身份，通过 connectorType 关联统一连接器
-  drivers:
-    # 来源二：classpath 反射加载（无需 META-INF/services）
+  # 2) 大类驱动：这里不写则用四大内建驱动兜底。
+  #    只有要替换"取连接行为"时才声明 className（反射加载），无版本概念。
+  # family-drivers:
+  #   - id: web
+  #     class-name: com.example.CustomWebFamilyDriver
+  #     connector-type: web-connector
+
+  # 3) 公共驱动配置：className@version 定义一次，端点用 driver-config 引用，避免重复。
+  #    四种来源 builtin/classpath/download/database；此处演示 classpath 与 database，
+  #    download 见 SampleDriverConfiguration，spring-bean 见 MucpAutoConfiguration。
+  driver-configs:
     - id: sample-web-driver
       source: classpath
       class-name: com.omni.framework.mucp.sample.driver.SampleWebDriver
@@ -62,9 +77,8 @@ mucp:
       system-types: [web]
       protocols: [https, http]
       priority: 100
-      auth-strategy: oauth2-demo
+      auth-strategy: bean-token
 
-    # 来源四：database 读取驱动表后再反射加载（默认 MySQL，复用 spring.datasource 连接参数）
     - id: db-registry
       source: database
       location: ${spring.datasource.url}
@@ -74,42 +88,30 @@ mucp:
       query: "SELECT id, class_name, version, connector_type, system_types, protocols, priority, auth_strategy FROM mucp_driver WHERE enabled = TRUE"
       priority: 80
 
-  # 3) 授权策略：className 反射加载，驱动描述用 auth-strategy 绑定
+  # 4) 授权策略：className 反射加载，驱动配置用 auth-strategy 绑定 id
   auth-strategies:
     - id: oauth2-demo
       class-name: com.omni.framework.mucp.sample.auth.OAuth2DemoStrategy
       description: 配置声明的 OAuth2 演示策略
 
-  # 4) 端点：选择具体 driver（逻辑 id 或 className@version）
+  # 5) 端点：只需名字/URL + 凭证；driver-config 引用公共配置覆盖内置档案。
+  #    github 演示"公共配置引用"，其余端点演示各种来源的显式覆盖。
   endpoints:
     github:
-      endpoint: github.com
-      port: 443
-      driver: sample-web-driver
-      credential-ref: vault://sample/github
-      system-type: web
-      home-url: https://github.com/login
+      credential: vault://sample/github
+      driver-config: sample-web-driver
     gitee:
-      endpoint: gitee.com
-      port: 443
+      credential: vault://sample/gitee
       driver: web-driver
-      credential-ref: vault://sample/gitee
-      system-type: web
-      home-url: https://gitee.com/login
     demo-db-web:
-      endpoint: demo.internal
-      port: 8088
+      url: jdbc:mysql://demo.internal:3306/orders
+      credential: vault://sample/demo
       driver: db-web-driver
-      credential-ref: vault://sample/demo
-      system-type: mysql
-      home-url: http://demo.internal:8088
     spring-bean-demo:
       endpoint: bean.internal
-      port: 443
-      driver: spring-bean-web-driver
-      credential-ref: vault://sample/bean
       system-type: web
-      home-url: https://bean.internal/login
+      credential: vault://sample/bean
+      driver: spring-bean-web-driver
 
   credentials:
     github:

@@ -100,11 +100,29 @@ public abstract class AbstractDriver implements MucpDriver {
                                                  com.omni.framework.mucp.connector.ConnectorConfig config)
             throws MucpException;
 
-    /** 遵循统一流程：先加载驱动类，再获取连接。 */
+    /**
+     * 遵循统一流程：先加载小类驱动类，再获取连接。
+     *
+     * <p>大类驱动只定义"取连接行为"，被加载的是小类驱动类。类名来源优先级：
+     * 运行时 ConnectorConfig.option("driverClass")（端点小类档案注入） &gt;
+     * 驱动自身配置 &gt; databaseType 映射 &gt; 子类默认。这样同一大类驱动
+     * 在不同小类端点上能加载不同的底层类，而用户无需重复写类名。</p>
+     */
     @Override
     public Connection getConnection(com.omni.framework.mucp.message.Endpoint endpoint,
                                     com.omni.framework.mucp.connector.ConnectorConfig config) throws MucpException {
         Class<?> driverClass = load();
+        String runtimeClass = config == null ? null : config.option("driverClass");
+        if (runtimeClass != null && !runtimeClass.trim().isEmpty()
+                && (driverClass == null || !driverClass.getName().equals(runtimeClass.trim()))) {
+            try {
+                driverClass = Class.forName(runtimeClass.trim(), true,
+                        Thread.currentThread().getContextClassLoader());
+            } catch (ClassNotFoundException | LinkageError e) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "小类驱动类加载失败: " + runtimeClass + "（大类驱动 " + id() + "）", e);
+            }
+        }
         return openConnection(driverClass, endpoint, config);
     }
 

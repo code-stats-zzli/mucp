@@ -271,8 +271,29 @@ public class DefaultMucpRuntime implements MucpRuntime {
         if (driver.getDriverClass() != null) {
             options.put("driverClass", driver.getDriverClass());
         }
+        // 大类驱动加载的是小类驱动类：按端点小类从内置档案补齐 className@version / databaseType。
+        // 就近覆盖：驱动描述符已显式声明的优先，否则取档案默认。
+        String systemType = endpointConfig == null ? null : endpointConfig.getSystemType();
+        com.omni.framework.mucp.profile.BuiltinProfiles.Profile profile =
+                com.omni.framework.mucp.profile.BuiltinProfiles.of(systemType);
+        if (profile != null) {
+            if (options.get("driverClass") == null && profile.getDriverClass() != null) {
+                options.put("driverClass", profile.getDriverClass());
+            }
+            if (options.get("databaseType") == null && "database".equals(profile.getFamily())) {
+                options.put("databaseType", systemType);
+            }
+            if (options.get("driverVersion") == null && profile.getDriverVersion() != null) {
+                options.put("driverVersion", profile.getDriverVersion());
+            }
+        }
         ConnectorConfig connectorConfig = new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
-        String strategyId = driver.getAuthStrategy();
+        // 授权策略就近覆盖：端点显式覆盖 > 驱动描述符 > 内置小类档案默认
+        String strategyId = endpointConfig != null && endpointConfig.getAuthStrategy() != null
+                ? endpointConfig.getAuthStrategy() : driver.getAuthStrategy();
+        if (strategyId == null && profile != null) {
+            strategyId = profile.getAuthStrategy();
+        }
         if (strategyId != null) {
             AuthStrategy strategy = authStrategyRegistry.get(strategyId);
             if (strategy != null) {

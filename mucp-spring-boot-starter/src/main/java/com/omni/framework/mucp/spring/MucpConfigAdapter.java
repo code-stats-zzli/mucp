@@ -54,41 +54,37 @@ public final class MucpConfigAdapter {
         }
 
         for (MucpProperties.Driver item : properties.getDrivers()) {
+            RuntimeConfig.DriverConfig driver = toDriverConfig(item);
+            if (driver != null) {
+                config.driversForWrite().put(driver.getId(), driver);
+            }
+        }
+
+        // 公共驱动配置：按 id 定义一次，端点引用
+        for (MucpProperties.Driver item : properties.getDriverConfigs()) {
+            RuntimeConfig.DriverConfig driver = toDriverConfig(item);
+            if (driver != null) {
+                config.driverConfigsForWrite().put(driver.getId(), driver);
+            }
+        }
+
+        // 大类驱动：id/class 匹配、无版本、内建兜底
+        for (MucpProperties.FamilyDriver item : properties.getFamilyDrivers()) {
             if (item.getId() == null) {
                 continue;
             }
-            RuntimeConfig.DriverConfig driver = new RuntimeConfig.DriverConfig();
-            driver.setId(item.getId());
-            if (item.getClassName() != null) {
-                driver.setClassName(item.getClassName());
-            }
-            if (item.getVersion() != null) {
-                driver.setVersion(item.getVersion());
-            }
-            driver.setDriverClass(item.getDriverClass());
-            driver.setDatabaseType(item.getDatabaseType());
-            driver.setConnectorType(item.getConnectorType());
-            if (item.getSource() != null) {
-                driver.setSource(item.getSource());
-            }
-            driver.setLocation(item.getLocation());
-            driver.setSha256(item.getSha256());
-            driver.setSignature(item.getSignature());
-            driver.setJdbcDriver(item.getJdbcDriver());
-            driver.setUsername(item.getUsername());
-            driver.setPassword(item.getPassword());
-            driver.setSystemTypes(item.getSystemTypes());
-            driver.setProtocols(item.getProtocols());
+            RuntimeConfig.FamilyDriverConfig family = new RuntimeConfig.FamilyDriverConfig();
+            family.setId(item.getId());
+            family.setClassName(item.getClassName());
+            family.setConnectorType(item.getConnectorType());
+            family.setAuthStrategy(item.getAuthStrategy());
             if (item.getPriority() != null) {
-                driver.setPriority(item.getPriority());
+                family.setPriority(item.getPriority());
             }
             if (item.getEnabled() != null) {
-                driver.setEnabled(item.getEnabled());
+                family.setEnabled(item.getEnabled());
             }
-            driver.setAuthStrategy(item.getAuthStrategy());
-            driver.setQuery(item.getQuery());
-            driver.setOptions(item.getOptions());
-            config.driversForWrite().put(driver.getId(), driver);
+            config.familyDriversForWrite().put(family.getId(), family);
         }
 
         for (MucpProperties.AuthStrategy item : properties.getAuthStrategies()) {
@@ -110,11 +106,16 @@ public final class MucpConfigAdapter {
             RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
             endpoint.setEndpoint(item.getEndpoint());
             endpoint.setPort(item.getPort());
+            endpoint.setUrl(item.getUrl());
             endpoint.setDriver(item.getDriver());
             endpoint.setConnector(item.getConnector());
+            // credentialRef 优先；credential 在 ref 为空时补位（凭证只写一次）
             endpoint.setCredentialRef(item.getCredentialRef());
+            endpoint.setCredential(item.getCredential());
             endpoint.setSystemType(item.getSystemType());
             endpoint.setHomeUrl(item.getHomeUrl());
+            endpoint.setAuthStrategy(item.getAuthStrategy());
+            endpoint.setDriverConfig(item.getDriverConfig());
             config.endpointsForWrite().put(entry.getKey(), endpoint);
         }
 
@@ -133,8 +134,48 @@ public final class MucpConfigAdapter {
         }
 
         config.setConfigPath("spring-boot:" + (properties.getBaseConfig() == null ? "none" : properties.getBaseConfig()));
+        // 三层合并 + 端点推断：内置档案 < 公共配置 < 端点
+        com.omni.framework.mucp.resolver.ConfigMerger.merge(config);
         config.validate();
         return config;
+    }
+
+    private static RuntimeConfig.DriverConfig toDriverConfig(MucpProperties.Driver item) {
+        if (item == null || item.getId() == null) {
+            return null;
+        }
+        RuntimeConfig.DriverConfig driver = new RuntimeConfig.DriverConfig();
+        driver.setId(item.getId());
+        if (item.getClassName() != null) {
+            driver.setClassName(item.getClassName());
+        }
+        if (item.getVersion() != null) {
+            driver.setVersion(item.getVersion());
+        }
+        driver.setDriverClass(item.getDriverClass());
+        driver.setDatabaseType(item.getDatabaseType());
+        driver.setConnectorType(item.getConnectorType());
+        if (item.getSource() != null) {
+            driver.setSource(item.getSource());
+        }
+        driver.setLocation(item.getLocation());
+        driver.setSha256(item.getSha256());
+        driver.setSignature(item.getSignature());
+        driver.setJdbcDriver(item.getJdbcDriver());
+        driver.setUsername(item.getUsername());
+        driver.setPassword(item.getPassword());
+        driver.setSystemTypes(item.getSystemTypes());
+        driver.setProtocols(item.getProtocols());
+        if (item.getPriority() != null) {
+            driver.setPriority(item.getPriority());
+        }
+        if (item.getEnabled() != null) {
+            driver.setEnabled(item.getEnabled());
+        }
+        driver.setAuthStrategy(item.getAuthStrategy());
+        driver.setQuery(item.getQuery());
+        driver.setOptions(item.getOptions());
+        return driver;
     }
 
     private static RuntimeConfig loadBase(String source) {

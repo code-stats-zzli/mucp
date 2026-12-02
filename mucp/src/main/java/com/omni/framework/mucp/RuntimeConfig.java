@@ -27,6 +27,10 @@ public class RuntimeConfig {
     private Map<String, CredentialConfig> credentials = new LinkedHashMap<String, CredentialConfig>();
     private final Map<String, FingerprintRule> fingerprints = new LinkedHashMap<String, FingerprintRule>();
     private final Map<String, DriverConfig> drivers = new LinkedHashMap<String, DriverConfig>();
+    /** 公共驱动配置：按 id 定义一次，端点用 driverConfig 引用，避免重复输入。 */
+    private final Map<String, DriverConfig> driverConfigs = new LinkedHashMap<String, DriverConfig>();
+    /** 大类驱动配置：id/class 匹配、无版本概念，未配置时用内建兜底。 */
+    private final Map<String, FamilyDriverConfig> familyDrivers = new LinkedHashMap<String, FamilyDriverConfig>();
     private final Map<String, AuthStrategyConfig> authStrategies = new LinkedHashMap<String, AuthStrategyConfig>();
 
     /** 启动校验：所有关键配置在此集中校验。 */
@@ -49,14 +53,18 @@ public class RuntimeConfig {
         }
         for (Map.Entry<String, EndpointConfig> entry : endpoints.entrySet()) {
             EndpointConfig ec = entry.getValue();
-            if (ec == null || ec.getEndpoint() == null || ec.getPort() == null) {
+            if (ec == null) {
                 throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                        "endpoints." + entry.getKey() + " 缺少 endpoint/port");
+                        "endpoints." + entry.getKey() + " 配置为空");
             }
-            // 驱动与系统类型二选一：只写小类 systemType 时自动关联大类驱动与连接器
-            if (ec.driverRef() == null && isBlank(ec.getSystemType())) {
+            // 极简配置：端点可以只写名字/URL/凭证，由 EndpointResolver 从内置档案补全。
+            // 这里只要求"能推断"的最小信息：地址、URL 或已知小类 systemType 至少其一。
+            boolean hasAddress = !isBlank(ec.getEndpoint()) || !isBlank(ec.getUrl());
+            boolean hasKnownType = !isBlank(ec.getSystemType())
+                    && com.omni.framework.mucp.profile.BuiltinProfiles.of(ec.getSystemType()) != null;
+            if (!hasAddress && !hasKnownType) {
                 throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                        "endpoints." + entry.getKey() + " 缺少 driver(或 connector) 与 systemType");
+                        "endpoints." + entry.getKey() + " 至少需要 endpoint/url 或已知 systemType");
             }
         }
         // 数据库驱动必须指定底层驱动类名或数据库类型（四类驱动中仅数据库无全局默认）
@@ -79,15 +87,27 @@ public class RuntimeConfig {
     }
 
     public static class EndpointConfig {
+        /** 主机地址；极简配置可省略，由内置档案按 systemType 补全。 */
         private String endpoint;
         private Integer port;
-        /** 用户选择的驱动（逻辑 id 或 className@version）。 */
+        /**
+         * URL 形式的地址（如 https://github.com 或 jdbc:mysql://host:3306/db）。
+         * 写 URL 时可省略 endpoint/port/systemType，由推断链自动解析。
+         */
+        private String url;
+        /** 用户选择的驱动（逻辑 id 或 className@version）；极简配置不需要写。 */
         private String driver;
         /** 兼容旧字段：未显式指定 driver 时作为驱动引用。 */
         private String connector;
+        /** 凭证：vault:// 引用、credentials 段的 key、或 ${ENV} 占位符。 */
+        private String credential;
         private String credentialRef;
         private String systemType;
         private String homeUrl;
+        /** 认证方式覆盖；不写则取内置档案/驱动的默认策略。 */
+        private String authStrategy;
+        /** 引用的公共驱动配置 id（driver-configs 段的 id）；底层实现可覆盖内置档案。 */
+        private String driverConfig;
 
         public String getEndpoint() {
             return endpoint;
@@ -148,6 +168,47 @@ public class RuntimeConfig {
 
         public void setHomeUrl(String homeUrl) {
             this.homeUrl = homeUrl;
+        }
+
+        public String getUrl() {
+            return url;
+        }
+
+        public void setUrl(String url) {
+            this.url = url;
+        }
+
+        public String getCredential() {
+            return credential;
+        }
+
+        public void setCredential(String credential) {
+            this.credential = credential;
+            // 凭证只在一处声明：credential 同步到 credentialRef，避免重复配置
+            if (this.credentialRef == null && credential != null) {
+                this.credentialRef = credential;
+            }
+        }
+
+        public String getAuthStrategy() {
+            return authStrategy;
+        }
+
+        public void setAuthStrategy(String authStrategy) {
+            this.authStrategy = authStrategy;
+        }
+
+        public String getDriverConfig() {
+            return driverConfig;
+        }
+
+        public void setDriverConfig(String driverConfig) {
+            this.driverConfig = driverConfig;
+        }
+
+        /** 凭证引用：显式 credentialRef 优先，否则取 credential。 */
+        public String credentialRef() {
+            return credentialRef == null || credentialRef.trim().isEmpty() ? credential : credentialRef;
         }
     }
 
@@ -260,6 +321,24 @@ public class RuntimeConfig {
 
     public Map<String, DriverConfig> getDrivers() {
         return Collections.unmodifiableMap(drivers);
+    }
+
+    /** 仅供配置加载阶段写入：公共驱动配置按 id 定义一次。 */
+    public Map<String, DriverConfig> driverConfigsForWrite() {
+        return driverConfigs;
+    }
+
+    public Map<String, DriverConfig> getDriverConfigs() {
+        return Collections.unmodifiableMap(driverConfigs);
+    }
+
+    /** 仅供配置加载阶段写入：大类驱动按 id/class 匹配，无版本。 */
+    public Map<String, FamilyDriverConfig> familyDriversForWrite() {
+        return familyDrivers;
+    }
+
+    public Map<String, FamilyDriverConfig> getFamilyDrivers() {
+        return Collections.unmodifiableMap(familyDrivers);
     }
 
     /** 仅供配置加载阶段写入：授权策略按 id 覆盖。 */
@@ -467,6 +546,35 @@ public class RuntimeConfig {
         public void setOptions(Map<String, String> options) {
             this.options = options == null ? new LinkedHashMap<String, String>() : options;
         }
+    }
+
+    /**
+     * 大类驱动：定义"取连接的行为"，靠 id 或 class 匹配，没有版本概念。
+     * 未配置时由四大内建驱动（BuiltinWeb/Database/Ssh/MailDriver）兜底。
+     * 大类驱动加载的是小类驱动类（className），再完成连接与授权。
+     */
+    public static class FamilyDriverConfig {
+        /** 大类 id：web / database / ssh / mail，对应 <family>-connector。 */
+        private String id;
+        /** 驱动实现类类名；留空用内建兜底类。 */
+        private String className;
+        private String connectorType;
+        private String authStrategy;
+        private int priority = 0;
+        private boolean enabled = true;
+
+        public String getId() { return id; }
+        public void setId(String id) { this.id = id; }
+        public String getClassName() { return className; }
+        public void setClassName(String className) { this.className = className; }
+        public String getConnectorType() { return connectorType; }
+        public void setConnectorType(String connectorType) { this.connectorType = connectorType; }
+        public String getAuthStrategy() { return authStrategy; }
+        public void setAuthStrategy(String authStrategy) { this.authStrategy = authStrategy; }
+        public int getPriority() { return priority; }
+        public void setPriority(int priority) { this.priority = priority; }
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
     }
 
     /** 授权策略描述：className 缺省时使用内置兜底策略。 */

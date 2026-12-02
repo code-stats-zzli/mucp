@@ -38,6 +38,7 @@ public final class YamlConfigLoader {
             }
         }
         applyOverrides(config);
+        com.omni.framework.mucp.resolver.ConfigMerger.merge(config);
         config.validate();
         return config;
     }
@@ -45,6 +46,7 @@ public final class YamlConfigLoader {
     /** 加载 classpath 内置默认配置（无本地文件时的开箱即用方案）。 */
     public static RuntimeConfig loadFromClasspath(String resource) {
         RuntimeConfig config = loadFromClasspath(resource, true);
+        com.omni.framework.mucp.resolver.ConfigMerger.merge(config);
         config.validate();
         return config;
     }
@@ -120,11 +122,16 @@ public final class YamlConfigLoader {
             RuntimeConfig.EndpointConfig ec = new RuntimeConfig.EndpointConfig();
             ec.setEndpoint(str(values.get("endpoint")));
             ec.setPort(integer(values.get("port")));
+            ec.setUrl(str(values.get("url")));
             ec.setDriver(str(values.get("driver")));
             ec.setConnector(str(values.get("connector")));
+            // 凭证只写一次：credentialRef 优先；credential 在 credentialRef 为空时补位
             ec.setCredentialRef(str(values.get("credentialRef")));
+            ec.setCredential(str(values.get("credential")));
             ec.setSystemType(str(values.get("systemType")));
             ec.setHomeUrl(str(values.get("homeUrl")));
+            ec.setAuthStrategy(str(values.get("authStrategy")));
+            ec.setDriverConfig(str(values.get("driverConfig")));
             config.endpointsForWrite().put(entry.getKey(), ec);
         }
 
@@ -138,6 +145,18 @@ public final class YamlConfigLoader {
         Object driversRaw = root.get("drivers");
         if (driversRaw instanceof List) {
             applyDrivers(config, (List<?>) driversRaw);
+        }
+
+        // 公共驱动配置：按 id 定义一次，端点引用（driver-configs）
+        Object sharedRaw = root.get("driverConfigs");
+        if (sharedRaw instanceof List) {
+            applyDriverConfigs(config, (List<?>) sharedRaw);
+        }
+
+        // 大类驱动：id/class 匹配、无版本、内建兜底（family-drivers）
+        Object familyRaw = root.get("familyDrivers");
+        if (familyRaw instanceof List) {
+            applyFamilyDrivers(config, (List<?>) familyRaw);
         }
 
         // 授权策略：内置 + 用户配置按 id 覆盖
@@ -182,41 +201,78 @@ public final class YamlConfigLoader {
 
     private static void applyDrivers(RuntimeConfig config, List<?> items) {
         for (Object item : items) {
-            Map<String, Object> values = asMap(item);
-            RuntimeConfig.DriverConfig driver = new RuntimeConfig.DriverConfig();
-            driver.setId(str(values.get("id")));
-            driver.setClassName(str(values.get("className")));
-            driver.setVersion(str(values.get("version")) == null ? "1.0.0" : str(values.get("version")));
-            driver.setDriverClass(str(values.get("driverClass")));
-            driver.setDatabaseType(str(values.get("databaseType")));
-            driver.setConnectorType(str(values.get("connectorType")));
-            String source = str(values.get("source"));
-            if (source != null) {
-                driver.setSource(source);
-            }
-            driver.setLocation(str(values.get("location")));
-            driver.setSha256(str(values.get("sha256")));
-            driver.setSignature(str(values.get("signature")));
-            driver.setSystemTypes(strList(values.get("systemTypes")));
-            driver.setProtocols(strList(values.get("protocols")));
-            Integer priority = integer(values.get("priority"));
-            if (priority != null) {
-                driver.setPriority(priority);
-            }
-            Boolean enabled = bool(values.get("enabled"));
-            if (enabled != null) {
-                driver.setEnabled(enabled);
-            }
-            driver.setAuthStrategy(str(values.get("authStrategy")));
-            driver.setQuery(str(values.get("query")));
-            driver.setJdbcDriver(str(values.get("jdbcDriver")));
-            driver.setUsername(str(values.get("username")));
-            driver.setPassword(str(values.get("password")));
-            driver.setOptions(strMap(values.get("options")));
+            RuntimeConfig.DriverConfig driver = parseDriver(asMap(item));
             if (driver.getId() != null) {
                 config.driversForWrite().put(driver.getId(), driver);
             }
         }
+    }
+
+    private static void applyDriverConfigs(RuntimeConfig config, List<?> items) {
+        for (Object item : items) {
+            Map<String, Object> values = asMap(item);
+            RuntimeConfig.DriverConfig driver = parseDriver(values);
+            if (driver.getId() != null) {
+                config.driverConfigsForWrite().put(driver.getId(), driver);
+            }
+        }
+    }
+
+    private static void applyFamilyDrivers(RuntimeConfig config, List<?> items) {
+        for (Object item : items) {
+            Map<String, Object> values = asMap(item);
+            RuntimeConfig.FamilyDriverConfig family = new RuntimeConfig.FamilyDriverConfig();
+            family.setId(str(values.get("id")));
+            family.setClassName(str(values.get("className")));
+            family.setConnectorType(str(values.get("connectorType")));
+            family.setAuthStrategy(str(values.get("authStrategy")));
+            Integer priority = integer(values.get("priority"));
+            if (priority != null) {
+                family.setPriority(priority);
+            }
+            Boolean enabled = bool(values.get("enabled"));
+            if (enabled != null) {
+                family.setEnabled(enabled);
+            }
+            if (family.getId() != null) {
+                config.familyDriversForWrite().put(family.getId(), family);
+            }
+        }
+    }
+
+    /** 复用驱动解析：driver-configs 与 drivers 共用同一套字段。 */
+    private static RuntimeConfig.DriverConfig parseDriver(Map<String, Object> values) {
+        RuntimeConfig.DriverConfig driver = new RuntimeConfig.DriverConfig();
+        driver.setId(str(values.get("id")));
+        driver.setClassName(str(values.get("className")));
+        driver.setVersion(str(values.get("version")) == null ? "1.0.0" : str(values.get("version")));
+        driver.setDriverClass(str(values.get("driverClass")));
+        driver.setDatabaseType(str(values.get("databaseType")));
+        driver.setConnectorType(str(values.get("connectorType")));
+        String source = str(values.get("source"));
+        if (source != null) {
+            driver.setSource(source);
+        }
+        driver.setLocation(str(values.get("location")));
+        driver.setSha256(str(values.get("sha256")));
+        driver.setSignature(str(values.get("signature")));
+        driver.setSystemTypes(strList(values.get("systemTypes")));
+        driver.setProtocols(strList(values.get("protocols")));
+        Integer priority = integer(values.get("priority"));
+        if (priority != null) {
+            driver.setPriority(priority);
+        }
+        Boolean enabled = bool(values.get("enabled"));
+        if (enabled != null) {
+            driver.setEnabled(enabled);
+        }
+        driver.setAuthStrategy(str(values.get("authStrategy")));
+        driver.setQuery(str(values.get("query")));
+        driver.setJdbcDriver(str(values.get("jdbcDriver")));
+        driver.setUsername(str(values.get("username")));
+        driver.setPassword(str(values.get("password")));
+        driver.setOptions(strMap(values.get("options")));
+        return driver;
     }
 
     private static void applyAuthStrategies(RuntimeConfig config, List<?> items) {

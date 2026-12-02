@@ -25,6 +25,10 @@ public class MucpProperties {
     private Registry registry = new Registry();
     private List<Fingerprint> fingerprints = new ArrayList<Fingerprint>();
     private List<Driver> drivers = new ArrayList<Driver>();
+    /** 公共驱动配置：按 id 定义一次，端点引用。 */
+    private List<Driver> driverConfigs = new ArrayList<Driver>();
+    /** 大类驱动：id/class 匹配、无版本、内建兜底。 */
+    private List<FamilyDriver> familyDrivers = new ArrayList<FamilyDriver>();
     private List<AuthStrategy> authStrategies = new ArrayList<AuthStrategy>();
     private Map<String, Endpoint> endpoints = new LinkedHashMap<String, Endpoint>();
     private Map<String, Credential> credentials = new LinkedHashMap<String, Credential>();
@@ -147,6 +151,29 @@ public class MucpProperties {
         public void setOptions(java.util.Map<String, String> options) { this.options = options; }
     }
 
+    /** 大类驱动：靠 id 或 class 匹配，没有版本概念。 */
+    public static class FamilyDriver {
+        private String id;
+        private String className;
+        private String connectorType;
+        private String authStrategy;
+        private Integer priority;
+        private Boolean enabled;
+
+        public String getId() { return id; }
+        public void setId(String id) { this.id = id; }
+        public String getClassName() { return className; }
+        public void setClassName(String className) { this.className = className; }
+        public String getConnectorType() { return connectorType; }
+        public void setConnectorType(String connectorType) { this.connectorType = connectorType; }
+        public String getAuthStrategy() { return authStrategy; }
+        public void setAuthStrategy(String authStrategy) { this.authStrategy = authStrategy; }
+        public Integer getPriority() { return priority; }
+        public void setPriority(Integer priority) { this.priority = priority; }
+        public Boolean getEnabled() { return enabled; }
+        public void setEnabled(Boolean enabled) { this.enabled = enabled; }
+    }
+
     public static class AuthStrategy {
         private String id;
         private String className;
@@ -163,26 +190,38 @@ public class MucpProperties {
     public static class Endpoint {
         private String endpoint;
         private Integer port;
+        private String url;
         private String driver;
         private String connector;
+        private String credential;
         private String credentialRef;
         private String systemType;
         private String homeUrl;
+        private String authStrategy;
+        private String driverConfig;
 
         public String getEndpoint() { return endpoint; }
         public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
         public Integer getPort() { return port; }
         public void setPort(Integer port) { this.port = port; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
         public String getDriver() { return driver; }
         public void setDriver(String driver) { this.driver = driver; }
         public String getConnector() { return connector; }
         public void setConnector(String connector) { this.connector = connector; }
+        public String getCredential() { return credential; }
+        public void setCredential(String credential) { this.credential = credential; }
         public String getCredentialRef() { return credentialRef; }
         public void setCredentialRef(String credentialRef) { this.credentialRef = credentialRef; }
         public String getSystemType() { return systemType; }
         public void setSystemType(String systemType) { this.systemType = systemType; }
         public String getHomeUrl() { return homeUrl; }
         public void setHomeUrl(String homeUrl) { this.homeUrl = homeUrl; }
+        public String getAuthStrategy() { return authStrategy; }
+        public void setAuthStrategy(String authStrategy) { this.authStrategy = authStrategy; }
+        public String getDriverConfig() { return driverConfig; }
+        public void setDriverConfig(String driverConfig) { this.driverConfig = driverConfig; }
     }
 
     public static class Credential {
@@ -208,6 +247,10 @@ public class MucpProperties {
     public void setFingerprints(List<Fingerprint> fingerprints) { this.fingerprints = fingerprints; }
     public List<Driver> getDrivers() { return drivers; }
     public void setDrivers(List<Driver> drivers) { this.drivers = drivers; }
+    public List<Driver> getDriverConfigs() { return driverConfigs; }
+    public void setDriverConfigs(List<Driver> driverConfigs) { this.driverConfigs = driverConfigs; }
+    public List<FamilyDriver> getFamilyDrivers() { return familyDrivers; }
+    public void setFamilyDrivers(List<FamilyDriver> familyDrivers) { this.familyDrivers = familyDrivers; }
     public List<AuthStrategy> getAuthStrategies() { return authStrategies; }
     public void setAuthStrategies(List<AuthStrategy> authStrategies) { this.authStrategies = authStrategies; }
     public Map<String, Endpoint> getEndpoints() { return endpoints; }

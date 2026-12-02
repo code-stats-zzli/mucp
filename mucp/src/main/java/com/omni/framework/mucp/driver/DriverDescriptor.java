@@ -83,13 +83,26 @@ public class DriverDescriptor {
         return new DriverDescriptor(config, driver);
     }
 
-    /** 驱动唯一身份：类名 + 版本。 */
+    /**
+     * 驱动物理身份：类名 + 版本（小类驱动）。
+     * 大类驱动不需要版本概念，靠 {@link #getId()} 或类名匹配，见 {@link #familyKey()}。
+     */
     public String key() {
         return className + "@" + version;
     }
 
     public String getKey() {
         return key();
+    }
+
+    /** 大类驱动身份：只有 id/类名，无版本；小类驱动仍用 {@link #key()}。 */
+    public String familyKey() {
+        return id != null && !id.trim().isEmpty() ? id : className;
+    }
+
+    /** 是否为大类驱动（内建四类行为驱动）。 */
+    public boolean isFamilyDriver() {
+        return builtin && (id != null && (id.endsWith("-driver")));
     }
 
     /** 选择顺序：priority 高 &gt; 内置兜底最后；同分由版本字符串决定。 */
