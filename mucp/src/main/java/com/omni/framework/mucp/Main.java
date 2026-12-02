@@ -92,10 +92,11 @@ public final class Main {
             out("");
             line('-');
             out("[" + index + "/" + total + "] " + entry.getKey() + "  "
-                    + ec.getEndpoint() + ":" + ec.getPort() + "  connector=" + ec.getConnector());
+                    + ec.getEndpoint() + ":" + ec.getPort() + "  systemType=" + ec.getSystemType()
+                    + "  driver=" + ec.driverRef());
             try {
                 ConnectRequest request = new ConnectRequest(
-                        ec.getEndpoint(), ec.getPort(), ec.getCredentialRef(), ec.getConnector());
+                        ec.getEndpoint(), ec.getPort(), ec.credentialRef(), ec.driverRef());
                 MucpResult result = runtime.connect(request);
 
                 SystemDescriptor descriptor = result.getDescriptor();
