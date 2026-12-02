@@ -87,6 +87,8 @@ public class MucpProperties {
         private String id;
         private String className;
         private String version;
+        private String driverClass;
+        private String databaseType;
         private String connectorType;
         private String source;
         private String location;
@@ -109,6 +111,10 @@ public class MucpProperties {
         public void setClassName(String className) { this.className = className; }
         public String getVersion() { return version; }
         public void setVersion(String version) { this.version = version; }
+        public String getDriverClass() { return driverClass; }
+        public void setDriverClass(String driverClass) { this.driverClass = driverClass; }
+        public String getDatabaseType() { return databaseType; }
+        public void setDatabaseType(String databaseType) { this.databaseType = databaseType; }
         public String getConnectorType() { return connectorType; }
         public void setConnectorType(String connectorType) { this.connectorType = connectorType; }
         public String getSource() { return source; }

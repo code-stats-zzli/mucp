@@ -46,16 +46,17 @@ public class BuiltinMailDriver extends AbstractDriver {
         return Arrays.asList("imap", "imaps", "smtp", "pop3");
     }
 
+    /** 邮件默认驱动类：Jakarta Mail Session。 */
     @Override
-    public Connection connect(Endpoint endpoint, ConnectorConfig config) throws MucpException {
+    protected String defaultDriverClass() {
+        return "jakarta.mail.Session";
+    }
+
+    @Override
+    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+            throws MucpException {
         if (config.isMock()) {
             return new ManagedConnection(connectorType(), endpoint, "mock-imap-store");
-        }
-        try {
-            Class.forName("jakarta.mail.Session");
-        } catch (ClassNotFoundException | NoClassDefFoundError e) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "Jakarta Mail 依赖缺失，请为真实模式引入 com.sun.mail:jakarta.mail", e);
         }
         Properties properties = new Properties();
         properties.put("mail.imaps.ssl.enable", "true");

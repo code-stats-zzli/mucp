@@ -187,6 +187,8 @@ public final class YamlConfigLoader {
             driver.setId(str(values.get("id")));
             driver.setClassName(str(values.get("className")));
             driver.setVersion(str(values.get("version")) == null ? "1.0.0" : str(values.get("version")));
+            driver.setDriverClass(str(values.get("driverClass")));
+            driver.setDatabaseType(str(values.get("databaseType")));
             driver.setConnectorType(str(values.get("connectorType")));
             String source = str(values.get("source"));
             if (source != null) {

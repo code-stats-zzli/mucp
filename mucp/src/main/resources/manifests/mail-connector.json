@@ -15,12 +15,6 @@
     "exchange"
   ],
   "entry": "com.omni.framework.mucp.connector.mail.MailConnector",
-  "dependencies": [
-    {
-      "name": "com.sun.mail:jakarta.mail",
-      "version": "2.0.1"
-    }
-  ],
   "sha256": "7283deaafbcad7b040b60442d0aaa2dc243068e7928d81a37b47dc2882681d03",
   "signature": "vV6d/sq7A7fD8SFSHSid47XkeS61n98gs2eyHm+9+fY=",
   "signer": "registry.omni.framework",

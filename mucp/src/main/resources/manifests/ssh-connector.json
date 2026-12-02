@@ -12,12 +12,6 @@
     "unix"
   ],
   "entry": "com.omni.framework.mucp.connector.ssh.SshConnector",
-  "dependencies": [
-    {
-      "name": "com.github.mwiede:jsch",
-      "version": "0.2.0"
-    }
-  ],
   "sha256": "fa02af10ec998cf0dcece04fb184ca4a7d0b71a91211db8c49bfa7b811d3dc49",
   "signature": "m9pasoCq23A0GAAhz32ADGwzIb9H0dSRQ5jDORjzzAk=",
   "signer": "registry.omni.framework",

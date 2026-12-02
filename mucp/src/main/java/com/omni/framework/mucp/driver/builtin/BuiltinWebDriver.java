@@ -49,8 +49,15 @@ public class BuiltinWebDriver extends AbstractDriver {
         return Arrays.asList("http", "https");
     }
 
+    /** Web 默认驱动类：JDK 内置 HttpURLConnection，无需外部依赖。 */
     @Override
-    public Connection connect(Endpoint endpoint, ConnectorConfig config) throws MucpException {
+    protected String defaultDriverClass() {
+        return "java.net.HttpURLConnection";
+    }
+
+    @Override
+    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+            throws MucpException {
         if (config.isMock()) {
             return new ManagedConnection(connectorType(), endpoint, "mock-web-cookie-session");
         }

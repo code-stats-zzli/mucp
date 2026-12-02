@@ -151,8 +151,8 @@ public class DefaultMucpRuntime implements MucpRuntime {
                     "连接器未加载: " + connectorType, request.getRequestId());
         }
 
-        // 5) CONNECT + AUTH：由驱动建立连接并执行授权
-        Connection connection = driver.connect(endpoint, connectorConfig);
+        // 5) CONNECT + AUTH：由驱动 load() → getConnection() → authenticate()
+        Connection connection = driver.getConnection(endpoint, connectorConfig);
         if (connection instanceof ManagedConnection) {
             ((ManagedConnection) connection).setDriverKey(driverDescriptor.key());
         }
@@ -249,8 +249,14 @@ public class DefaultMucpRuntime implements MucpRuntime {
                 options.put("systemType", endpointConfig.getSystemType());
             }
         }
-        // 驱动自身的选项（jdbcDriver / jdbcUrlTemplate / ssh.user 等），使同一连接器下多驱动差异配置
+        // 驱动自身的选项（jdbcUrlTemplate / ssh.user 等），使同一连接器下多驱动差异配置
         options.putAll(driver.getOptions());
+        if (driver.getDatabaseType() != null) {
+            options.put("databaseType", driver.getDatabaseType());
+        }
+        if (driver.getDriverClass() != null) {
+            options.put("driverClass", driver.getDriverClass());
+        }
         ConnectorConfig connectorConfig = new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
         String strategyId = driver.getAuthStrategy();
         if (strategyId != null) {

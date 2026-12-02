@@ -54,6 +54,23 @@ public class RuntimeConfig {
                         "endpoints." + entry.getKey() + " 缺少 endpoint/port/driver(或 connector)");
             }
         }
+        // 数据库驱动必须指定底层驱动类名或数据库类型（四类驱动中仅数据库无全局默认）
+        for (DriverConfig driver : drivers.values()) {
+            if (driver == null || !driver.isEnabled()) {
+                continue;
+            }
+            String type = driver.getConnectorType();
+            if ("database-connector".equals(type)
+                    && isBlank(driver.getDriverClass()) && isBlank(driver.getDatabaseType())
+                    && isBlank(driver.getJdbcDriver())) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "数据库驱动 " + driver.getId() + " 必须指定 driverClass 或 databaseType");
+            }
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     public static class EndpointConfig {
@@ -257,6 +274,13 @@ public class RuntimeConfig {
         private String id;
         private String className;
         private String version = "1.0.0";
+        /**
+         * 底层驱动类名（Class.forName 加载）：如 com.mysql.cj.jdbc.Driver / com.jcraft.jsch.JSch。
+         * 没写则按 databaseType 映射，再没写取驱动实现类的默认；数据库必须指定类名或 databaseType。
+         */
+        private String driverClass;
+        /** 数据库类型（mysql/oracle/postgresql/sqlserver），映射默认 JDBC 驱动类名与 URL 模板。 */
+        private String databaseType;
         /** 该驱动关联的统一连接器类型 id；不填则取 MucpDriver.connectorType()。 */
         private String connectorType;
         private String source = "builtin";
@@ -301,6 +325,22 @@ public class RuntimeConfig {
 
         public void setVersion(String version) {
             this.version = version;
+        }
+
+        public String getDriverClass() {
+            return driverClass;
+        }
+
+        public void setDriverClass(String driverClass) {
+            this.driverClass = driverClass;
+        }
+
+        public String getDatabaseType() {
+            return databaseType;
+        }
+
+        public void setDatabaseType(String databaseType) {
+            this.databaseType = databaseType;
         }
 
         public String getConnectorType() {

@@ -327,6 +327,53 @@ class MucpRuntimeTest {
     }
 
     @Test
+    void abstractDriverHasThreeUnifiedBaseMethods() throws Exception {
+        RuntimeConfig config = config();
+        DriverRegistry registry = new DefaultDriverRegistry(config);
+
+        // 四类驱动都走 load() → getConnection() → authenticate() 同一流程，只变驱动类名
+        com.omni.framework.mucp.driver.MucpDriver web = registry.resolveDriver("web-driver");
+        Class<?> webClass = web.load();
+        assertEquals("java.net.HttpURLConnection", webClass.getName());
+
+        com.omni.framework.mucp.driver.MucpDriver db = registry.resolveDriver("database-driver");
+        Class<?> dbClass = db.load();
+        assertEquals("com.mysql.cj.jdbc.Driver", dbClass.getName(), "databaseType=mysql 映射默认驱动类名");
+
+        com.omni.framework.mucp.driver.MucpDriver ssh = registry.resolveDriver("ssh-driver");
+        assertEquals("com.jcraft.jsch.JSch", ssh.load().getName());
+
+        com.omni.framework.mucp.driver.MucpDriver mail = registry.resolveDriver("mail-driver");
+        assertEquals("jakarta.mail.Session", mail.load().getName());
+    }
+
+    @Test
+    void databaseDriverMustDeclareClassOrDatabaseType() {
+        RuntimeConfig config = config();
+        RuntimeConfig.DriverConfig bad = new RuntimeConfig.DriverConfig();
+        bad.setId("no-class-db");
+        bad.setConnectorType("database-connector");
+        bad.setClassName("com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver");
+        bad.setSource("classpath");
+        config.driversForWrite().put(bad.getId(), bad);
+
+        MucpException exception = assertThrows(MucpException.class, config::validate);
+        assertEquals(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, exception.getCode());
+        assertTrue(exception.getMessage().contains("driverClass"));
+    }
+
+    @Test
+    void connectorManifestsCarryNoDriverPackageInfo() {
+        for (String id : new String[]{"web-connector", "database-connector", "ssh-connector", "mail-connector"}) {
+            String json = readResource("/manifests/" + id + ".json");
+            assertFalse(json.contains("dependencies"), id + " manifest 不应携带驱动包/版本信息");
+            assertFalse(json.contains("mysql-connector"), id + " manifest 不应写死厂商驱动");
+            ConnectorManifest manifest = JsonUtil.read(json, ConnectorManifest.class);
+            assertNotNull(manifest.getId());
+        }
+    }
+
+    @Test
     void authStrategyCanBeLoadedByClassName() {
         RuntimeConfig config = config();
         RuntimeConfig.AuthStrategyConfig custom = new RuntimeConfig.AuthStrategyConfig();

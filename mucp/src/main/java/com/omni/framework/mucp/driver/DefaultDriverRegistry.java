@@ -73,6 +73,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
                         "内置驱动不存在: " + driverConfig.getId());
             }
             RuntimeConfig.DriverConfig merged = mergeForOverride(driverConfig, existing);
+            configureDriver(existing.getDriver(), merged);
             register(new DriverDescriptor(merged, existing.getDriver()));
             LOG.info("driver builtin override id={} connectorType={} version={} priority={}",
                     driverConfig.getId(), merged.getConnectorType(), merged.getVersion(), merged.getPriority());
@@ -80,6 +81,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
         }
         if ("classpath".equals(source)) {
             MucpDriver driver = instantiate(Class.forName(driverConfig.getClassName()));
+            configureDriver(driver, driverConfig);
             register(new DriverDescriptor(driverConfig, driver));
             LOG.info("driver loaded from classpath id={} className={} connectorType={} version={}",
                     driverConfig.getId(), driverConfig.getClassName(), driverConfig.getConnectorType(),
@@ -90,6 +92,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
             verify(config, driverConfig);
             Class<?> clazz = loadFromDownload(driverConfig);
             MucpDriver driver = instantiate(clazz);
+            configureDriver(driver, driverConfig);
             register(new DriverDescriptor(driverConfig, driver));
             LOG.info("driver loaded from download id={} location={} version={}",
                     driverConfig.getId(), driverConfig.getLocation(), driverConfig.getVersion());
@@ -103,12 +106,27 @@ public class DefaultDriverRegistry implements DriverRegistry {
                 "未知驱动来源: " + source + "（支持 builtin/classpath/download/database）");
     }
 
+    /** 把驱动自身配置注入驱动实例；只有 AbstractDriver 实现 configure，其余忽略。 */
+    private void configureDriver(MucpDriver driver, RuntimeConfig.DriverConfig config) {
+        if (driver == null || config == null) {
+            return;
+        }
+        try {
+            driver.configure(config);
+        } catch (RuntimeException e) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "驱动配置注入失败: " + config.getId(), e);
+        }
+    }
+
     /** builtin 覆盖时保留内置驱动的 connectorType / systemTypes / protocols，除非配置显式给出。 */
     private RuntimeConfig.DriverConfig mergeForOverride(RuntimeConfig.DriverConfig config, DriverDescriptor existing) {
         RuntimeConfig.DriverConfig merged = new RuntimeConfig.DriverConfig();
         merged.setId(config.getId());
         merged.setClassName(config.getClassName() == null ? existing.getClassName() : config.getClassName());
         merged.setVersion(config.getVersion() == null ? existing.getVersion() : config.getVersion());
+        merged.setDriverClass(config.getDriverClass() == null ? existing.getDriverClass() : config.getDriverClass());
+        merged.setDatabaseType(config.getDatabaseType() == null ? existing.getDatabaseType() : config.getDatabaseType());
         merged.setSource("builtin");
         merged.setConnectorType(config.getConnectorType() == null
                 ? existing.getConnectorType() : config.getConnectorType());
@@ -201,7 +219,10 @@ public class DefaultDriverRegistry implements DriverRegistry {
                     int p = rs.getInt("priority");
                     row.setPriority(rs.wasNull() ? 0 : p);
                     row.setAuthStrategy(column(rs, "auth_strategy"));
+                    row.setDriverClass(column(rs, "driver_class"));
+                    row.setDatabaseType(column(rs, "database_type"));
                     MucpDriver driver = instantiate(Class.forName(row.getClassName()));
+                    configureDriver(driver, row);
                     register(new DriverDescriptor(row, driver));
                     LOG.info("driver loaded from database id={} className={} connectorType={} version={}",
                             row.getId(), row.getClassName(), row.getConnectorType(), row.getVersion());

@@ -12,7 +12,6 @@
     "http-service"
   ],
   "entry": "com.omni.framework.mucp.connector.web.WebConnector",
-  "dependencies": [],
   "sha256": "88f0c702ddddb129f4281157310163988c7a28d081c969ed3ac8ce479fd3349c",
   "signature": "GwmImcYqq2rx4CG7VKxDjPkGZBQ18LjPQtkhbJDYQ1s=",
   "signer": "registry.omni.framework",

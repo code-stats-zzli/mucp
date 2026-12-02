@@ -21,6 +21,8 @@ public class DriverDescriptor {
     private final String id;
     private final String className;
     private final String version;
+    private final String driverClass;
+    private final String databaseType;
     private final String connectorType;
     private final String source;
     private final String location;
@@ -42,6 +44,8 @@ public class DriverDescriptor {
                 ? config.getClassName()
                 : (driver == null ? null : driver.getClass().getName());
         this.version = config.getVersion() == null ? "1.0.0" : config.getVersion();
+        this.driverClass = config.getDriverClass();
+        this.databaseType = config.getDatabaseType();
         this.source = config.getSource() == null ? "builtin" : config.getSource();
         this.location = config.getLocation();
         this.sha256 = config.getSha256();
@@ -107,6 +111,14 @@ public class DriverDescriptor {
 
     public String getVersion() {
         return version;
+    }
+
+    public String getDriverClass() {
+        return driverClass;
+    }
+
+    public String getDatabaseType() {
+        return databaseType;
     }
 
     public String getConnectorType() {

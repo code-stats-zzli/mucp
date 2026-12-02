@@ -24,7 +24,6 @@ public class ConnectorManifest {
     private List<String> protocols = new ArrayList<String>();
     private List<String> systemTypes = new ArrayList<String>();
     private String entry;
-    private List<Dependency> dependencies = new ArrayList<Dependency>();
     private String sha256;
     private String signature;
     private String signer;
@@ -81,27 +80,6 @@ public class ConnectorManifest {
         return values == null ? "" : String.join(",", values);
     }
 
-    public static class Dependency {
-        private String name;
-        private String version;
-
-        public String getName() {
-            return name;
-        }
-
-        public void setName(String name) {
-            this.name = name;
-        }
-
-        public String getVersion() {
-            return version;
-        }
-
-        public void setVersion(String version) {
-            this.version = version;
-        }
-    }
-
     public String getId() {
         return id;
     }
@@ -156,14 +134,6 @@ public class ConnectorManifest {
 
     public void setEntry(String entry) {
         this.entry = entry;
-    }
-
-    public List<Dependency> getDependencies() {
-        return dependencies;
-    }
-
-    public void setDependencies(List<Dependency> dependencies) {
-        this.dependencies = dependencies;
     }
 
     public String getSha256() {

@@ -17,11 +17,12 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * 数据库内置驱动：JDBC 通用实现。
+ * 数据库统一驱动：JDBC 通用实现。
  *
- * <p>同一 database 连接器下可配置多个本驱动实例（mysql/oracle/postgresql），
- * 各自用 {@code jdbcDriver} + {@code jdbcUrlTemplate} 区分厂商；
- * 这正是"一个数据库连接对应所有数据库驱动类型与类名版本"的落点。</p>
+ * <p>同一个 database-connector 下可挂多个本驱动实例（mysql/oracle/postgresql…），
+ * 各自用 driverClass + version 区分身份、用 databaseType 决定默认类名与 URL 模板。
+ * 流程与 web/ssh/mail 驱动完全一致：load() → getConnection() → authenticate()，
+ * 只有驱动类名不同，能力（query 等）由连接器统一提供。</p>
  */
 public class BuiltinDatabaseDriver extends AbstractDriver {
 
@@ -42,42 +43,33 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
 
     @Override
     public List<String> systemTypes() {
-        return Arrays.asList("mysql", "mariadb", "postgresql", "oracle", "database");
+        return Arrays.asList("mysql", "mariadb", "postgresql", "oracle", "sqlserver", "database");
     }
 
     @Override
     public List<String> protocols() {
-        return Arrays.asList("mysql-wire", "postgresql-wire", "oracle-wire");
+        return Arrays.asList("jdbc", "mysql-wire", "postgresql-wire", "oracle-wire");
     }
 
     @Override
-    public Connection connect(Endpoint endpoint, ConnectorConfig config) throws MucpException {
+    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+            throws MucpException {
         if (config.isMock()) {
             return new ManagedConnection(connectorType(), endpoint, "mock-jdbc-handle");
         }
-        // JDBC 认证发生在建立连接时，此处先返回句柄，凭证在 authenticate 注入
+        // 真实模式：驱动类已由 load() 通过 Class.forName 加载注册，此处建立空柄，凭证在 authenticate 注入
         return new ManagedConnection(connectorType(), endpoint, null);
     }
 
     @Override
-    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config) throws MucpException {
+    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config)
+            throws MucpException {
         if (config.isMock()) {
             return AuthResult.success("password", "tokenref://database/" + connection.id(),
                     Instant.now().plusSeconds(3600).toString());
         }
-        String jdbcDriver = config.option("jdbcDriver", "com.mysql.cj.jdbc.Driver");
-        try {
-            Class.forName(jdbcDriver);
-        } catch (ClassNotFoundException | NoClassDefFoundError e) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "JDBC 驱动缺失: " + jdbcDriver, e);
-        }
         Endpoint endpoint = connection.endpoint();
-        String template = config.option("jdbcUrlTemplate",
-                "jdbc:mysql://" + endpoint.getHost() + ":" + endpoint.getPort()
-                        + "/?connectTimeout=" + config.getTimeoutMs() + "&useSSL=false");
-        String url = template.replace("{host}", endpoint.getHost())
-                .replace("{port}", String.valueOf(endpoint.getPort()));
+        String url = config.option("jdbcUrlTemplate", defaultJdbcUrl(config, endpoint));
         try {
             java.sql.Connection jdbc = DriverManager.getConnection(url,
                     credential.getUsername(), credential.getSecret());
@@ -88,6 +80,28 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "数据库认证失败: " + endpoint, e);
         }
+    }
+
+    /** 依据 databaseType 生成默认 JDBC URL；未指定时按 mysql 兼容。 */
+    private String defaultJdbcUrl(ConnectorConfig config, Endpoint endpoint) {
+        String type = config.getOptions().get("databaseType");
+        if (type == null || type.trim().isEmpty()) {
+            type = config.option("systemType", "mysql");
+        }
+        String host = endpoint.getHost();
+        int port = endpoint.getPort();
+        String normalized = type.toLowerCase();
+        if ("postgresql".equals(normalized) || "pg".equals(normalized)) {
+            return "jdbc:postgresql://" + host + ":" + port + "/mucp";
+        }
+        if ("oracle".equals(normalized)) {
+            return "jdbc:oracle:thin:@" + host + ":" + port + ":orcl";
+        }
+        if ("sqlserver".equals(normalized) || "mssql".equals(normalized)) {
+            return "jdbc:sqlserver://" + host + ":" + port + ";databaseName=mucp";
+        }
+        return "jdbc:mysql://" + host + ":" + port
+                + "/?connectTimeout=" + config.getTimeoutMs() + "&useSSL=false";
     }
 
     @Override

@@ -65,6 +65,8 @@ public final class MucpConfigAdapter {
             if (item.getVersion() != null) {
                 driver.setVersion(item.getVersion());
             }
+            driver.setDriverClass(item.getDriverClass());
+            driver.setDatabaseType(item.getDatabaseType());
             driver.setConnectorType(item.getConnectorType());
             if (item.getSource() != null) {
                 driver.setSource(item.getSource());

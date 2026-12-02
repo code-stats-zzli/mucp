@@ -43,7 +43,7 @@ public class TestDriver extends AbstractDriver {
     }
 
     @Override
-    public Connection connect(Endpoint endpoint, ConnectorConfig config) {
+    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config) {
         return new ManagedConnection(connectorType(), endpoint, "test-handle");
     }
 

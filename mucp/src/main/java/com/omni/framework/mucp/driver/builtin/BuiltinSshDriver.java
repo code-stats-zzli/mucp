@@ -45,22 +45,25 @@ public class BuiltinSshDriver extends AbstractDriver {
         return Arrays.asList("ssh");
     }
 
+    /** SSH 默认驱动类：JSch。 */
     @Override
-    public Connection connect(Endpoint endpoint, ConnectorConfig config) throws MucpException {
+    protected String defaultDriverClass() {
+        return "com.jcraft.jsch.JSch";
+    }
+
+    @Override
+    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+            throws MucpException {
         if (config.isMock()) {
             return new ManagedConnection(connectorType(), endpoint, "mock-ssh-handle");
         }
         try {
-            Class.forName("com.jcraft.jsch.JSch");
             JSch jsch = new JSch();
             Session session = jsch.getSession(config.option("ssh.user", "root"),
                     endpoint.getHost(), endpoint.getPort());
             session.setConfig("StrictHostKeyChecking", "no");
             session.setTimeout(config.getTimeoutMs());
             return new ManagedConnection(connectorType(), endpoint, session);
-        } catch (ClassNotFoundException | NoClassDefFoundError e) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "JSch 依赖缺失，请为真实模式引入 com.github.mwiede:jsch", e);
         } catch (JSchException e) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
                     "SSH 会话初始化失败: " + endpoint, e);
