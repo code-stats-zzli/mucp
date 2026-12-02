@@ -9,7 +9,6 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
-import com.omni.framework.mucp.probe.PortFingerprint;
 import jakarta.mail.Folder;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Message;
@@ -38,7 +37,7 @@ public class MailConnector extends AbstractConnector {
     public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
         if (config.isMock()) {
             return mockDescriptor("mail", "imap", "IMAP4rev1 MUCP Mock",
-                    PortFingerprint.confidence(endpoint.getPort()));
+                    AbstractConnector.MOCK_CONFIDENCE);
         }
         Socket socket = new Socket();
         try {

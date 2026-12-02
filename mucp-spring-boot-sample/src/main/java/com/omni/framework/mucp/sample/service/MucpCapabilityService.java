@@ -36,12 +36,12 @@ public class MucpCapabilityService {
 
     /** 显式连接：业务可在启动或调度时预热会话。 */
     public synchronized String connect(String key) {
-        RuntimeConfig.EndpointConfig endpoint = config.getEndpoints().get(key);
-        if (endpoint == null) {
+        if (config.resolved(key) == null) {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
-        ConnectRequest request = new ConnectRequest(endpoint.getEndpoint(), endpoint.getPort(),
-                endpoint.getCredentialRef(), endpoint.driverRef());
+        // 只传 key：host/port/驱动/授权全部用启动时解析并校验过的结果
+        ConnectRequest request = new ConnectRequest();
+        request.setEndpointKey(key);
         MucpResult result = runtime.connect(request);
         sessionsByKey.put(key, result.getSession().getSessionId());
         return result.getSession().getSessionId();

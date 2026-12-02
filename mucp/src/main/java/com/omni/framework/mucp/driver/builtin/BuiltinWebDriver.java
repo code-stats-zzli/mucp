@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.ManagedConnection;
@@ -18,10 +19,9 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.List;
 
 /** Web 内置驱动：建立 Cookie 会话 + 表单登录授权。 */
+@MucpDriverBinding(id = "web-driver", connector = "web-connector", defaultDriver = true)
 public class BuiltinWebDriver extends AbstractDriver {
 
     @Override
@@ -32,22 +32,6 @@ public class BuiltinWebDriver extends AbstractDriver {
     @Override
     public String connectorType() {
         return "web-connector";
-    }
-
-    @Override
-    public String version() {
-        return "1.0.0";
-    }
-
-    @Override
-    public List<String> systemTypes() {
-        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
-                com.omni.framework.mucp.probe.SystemTypeFamily.WEB);
-    }
-
-    @Override
-    public List<String> protocols() {
-        return Arrays.asList("http", "https");
     }
 
     /** Web 默认驱动类：JDK 内置 HttpURLConnection，无需外部依赖。 */

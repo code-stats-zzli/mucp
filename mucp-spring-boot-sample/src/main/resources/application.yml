@@ -4,129 +4,265 @@ server:
 spring:
   profiles:
     active: h2
-    #active: mysql
+    # active: mysql
   application:
     name: mucp-spring-boot-sample
   datasource:
-    # 默认 MySQL；可用 MUCP_DB_URL / MUCP_DB_USER / MUCP_DB_PASSWORD 覆盖
-    url: ${MUCP_DB_URL:jdbc:mysql://localhost:3306/mucp_sample?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
-    username: ${MUCP_DB_USER:root}
-    password: ${MUCP_DB_PASSWORD:123456}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    # 示例业务库（与 MUCP 无关，只用来演示 starter 与真实数据源共存）
+    url: ${MUCP_DB_URL:jdbc:h2:mem:mucp_sample;DB_CLOSE_DELAY=-1}
+    username: ${MUCP_DB_USER:sa}
+    password: ${MUCP_DB_PASSWORD:}
+    driver-class-name: ${MUCP_DB_DRIVER:org.h2.Driver}
   sql:
     init:
       mode: always
-      platform: ${MUCP_DB_PLATFORM:mysql}
+      platform: ${MUCP_DB_PLATFORM:h2}
 
 # ============================================================================
-# MUCP 覆盖配置（相对 classpath:mucp-default.yml 只写差异）
+# MUCP 上层配置（v1）
 #
-# 覆盖优先级：内置档案 < mucp-default.yml < application.yml < profile/环境变量
-#             < MucpDriverCustomizer < 自定义 @Bean
+# 和 mucp-default.yml 是同一份 schema，写法一模一样，只是优先级更高：
+#   端点显式 > 指纹识别 > 这里 > classpath:mucp-default.yml > 连接器默认型号
 #
-# 三条配置线（不要混淆）：
-#   family-drivers : 大类驱动，靠 id/class 匹配、无版本、内建兜底（一般无需写）
-#   driver-configs : 公共小类驱动配置，className@version，按 id 定义一次供端点引用
-#   endpoints      : 极简配置——名字/URL + 凭证 + 可选公共配置引用
-# 连接器的能力清单位于 manifests/*.json，由 ServiceLoader 发现，不在这里配置。
+# 覆盖按 id/key 逐项进行，没写的字段继承下层：
+#   connectors[连接器].systems[型号]  → 加型号 / 改端口 / 改协议 / 改版本段
+#   mucpDrivers[].id                 → 换实现 / 换来源 / 设为默认
+#   fingerprints.ports|services[].name → 同名规则覆盖，新名字新增
+#   endpoints[key]                    → 每个端点只写差异
 # ============================================================================
 mucp:
   base-config: classpath:mucp-default.yml
+  # overlay-config: file:./config/mucp-extra.yml   # 可选：额外的目录文件
 
   runtime:
     mock: true
-    request-timeout-ms: 5000
-    session-ttl-minutes: 30
-    mcp-server: mcp://mucp/local
+    requestTimeoutMs: 5000
+    sessionTtlMinutes: 30
+    mcpServer: "mcp://mucp/local"
 
   registry:
-    # 生产用环境变量 MUCP_REGISTRY_SIGNING_SECRET 覆盖；示例驱动自签使用同一密钥
-    signing-secret: mucp-dev-signing-secret-change-me
+    # 生产用环境变量 MUCP_SIGNING_SECRET 覆盖
+    signingSecret: ${MUCP_SIGNING_SECRET:mucp-dev-signing-secret-change-me}
 
-  # 1) 指纹配置化：同名规则覆盖内置，新增 demo-web 规则
-  fingerprints:
-    - name: https
-      port: 443
-      system-type: web
-      protocol: https
-      confidence: 99
-      priority: 60
-    - name: demo-web
-      port: 8088
-      system-type: web
-      protocol: http
-      confidence: 95
-      priority: 50
-
-  # 2) 大类驱动：这里不写则用四大内建驱动兜底。
-  #    只有要替换"取连接行为"时才声明 className（反射加载），无版本概念。
-  # family-drivers:
-  #   - id: web
-  #     class-name: com.example.CustomWebFamilyDriver
-  #     connector-type: web-connector
-
-  # 3) 公共驱动配置：className@version 定义一次，端点用 driver-config 引用，避免重复。
-  #    四种来源 builtin/classpath/download/database；此处演示 classpath 与 database，
-  #    download 见 SampleDriverConfiguration，spring-bean 见 MucpAutoConfiguration。
-  driver-configs:
-    - id: sample-web-driver
+  # --------------------------------------------------------------------------
+  # 驱动示例：换实现（web-driver 用示例驱动）+ 加一个自定义数据库驱动
+  # id / connector 必须与代码侧 @MucpDriverBinding 一致，这里只能改 class/source/options
+  # --------------------------------------------------------------------------
+  mucpDrivers:
+    - id: web-driver
+      connector: web-connector
+      class: com.omni.framework.mucp.sample.driver.SampleWebDriver
       source: classpath
-      class-name: com.omni.framework.mucp.sample.driver.SampleWebDriver
-      version: 2.1.0
-      connector-type: web-connector
-      system-types: [web]
-      protocols: [https, http]
-      priority: 100
-      auth-strategy: bean-token
+      default: true
+      options:
+        remark: 用示例驱动替换内置 Web 驱动实现
 
-    - id: db-registry
-      source: database
-      location: ${spring.datasource.url}
-      jdbc-driver: ${spring.datasource.driver-class-name}
-      username: ${spring.datasource.username}
-      password: ${spring.datasource.password}
-      query: "SELECT id, class_name, version, connector_type, system_types, protocols, priority, auth_strategy FROM mucp_driver WHERE enabled = TRUE"
-      priority: 80
+  # --------------------------------------------------------------------------
+  # 连接器：四大类都写全，示例以"覆盖/新增"为主，未写的部分继承内置目录
+  # --------------------------------------------------------------------------
+  connectors:
+    # ---------------------------- Web ----------------------------
+    web-connector:
+      default: generic-http
+      systems:
+        # 覆盖：内网门户，端口与授权都改
+        internal-portal:
+          protocol: http
+          ports: [7001]
+          auth: form-cookie
+        # 覆盖：github 换授权方式（token-header → basic），其余字段继承
+        github:
+          auth: basic
+        # 新增：自建 GitLab
+        gitlab-selfhosted:
+          protocol: https
+          ports: [8443]
+          auth: token-header
 
-  # 4) 授权策略：className 反射加载，驱动配置用 auth-strategy 绑定 id
-  auth-strategies:
+    # ------------------------- 数据库 ----------------------------
+    database-connector:
+      default: mysql
+      systems:
+        # 三个主力库：版本段 → 底层 JDBC 驱动类名（Oracle / MySQL / PostgreSQL）
+        mysql:
+          protocol: mysql
+          ports: [3306]
+          versions:
+            - range: ">=8.0"
+              class: com.mysql.cj.jdbc.Driver
+            - range: "*"
+              class: com.mysql.jdbc.Driver
+        oracle:
+          protocol: oracle
+          ports: [1521]
+          versions:
+            - range: ">=12"
+              class: oracle.jdbc.OracleDriver
+            - range: "*"
+              class: oracle.jdbc.driver.OracleDriver
+        postgresql:
+          protocol: postgresql
+          ports: [5432]
+          versions:
+            - range: "*"
+              class: org.postgresql.Driver
+        # 新增：自建达梦
+        dameng-prod:
+          protocol: dm
+          ports: [5236]
+          auth: password
+          versions:
+            - range: "*"
+              class: dm.jdbc.driver.DmDriver
+
+    # ---------------------------- SSH ----------------------------
+    ssh-connector:
+      default: linux
+      systems:
+        linux:
+          protocol: ssh
+          ports: [22]
+          auth: password
+        # 新增：跳板机
+        bastion:
+          protocol: ssh
+          ports: [2222]
+          auth: password
+
+    # ---------------------------- 邮件 ---------------------------
+    mail-connector:
+      default: generic-imaps
+      systems:
+        # 覆盖：163 默认端口与发信服务器沿用内置，这里只改授权策略
+        mail-163:
+          auth: imap-password
+        # 新增：企业 Exchange
+        mail-corp:
+          protocol: imaps
+          ports: [993]
+          host: mail.corp.internal
+          auth: imap-password
+          send:
+            protocol: smtp
+            host: smtp.corp.internal
+            port: 587
+
+  # --------------------------------------------------------------------------
+  # 授权策略：配置一份自定义策略（反射加载），驱动/端点用 auth 引用
+  # --------------------------------------------------------------------------
+  authStrategies:
     - id: oauth2-demo
-      class-name: com.omni.framework.mucp.sample.auth.OAuth2DemoStrategy
+      class: com.omni.framework.mucp.sample.auth.OAuth2DemoStrategy
       description: 配置声明的 OAuth2 演示策略
 
-  # 5) 端点：只需名字/URL + 凭证；driver-config 引用公共配置覆盖内置档案。
-  #    github 演示"公共配置引用"，其余端点演示各种来源的显式覆盖。
+  # --------------------------------------------------------------------------
+  # 指纹覆盖：同名规则覆盖内置（https 置信度改 99），新名字新增（内网 8088）
+  # --------------------------------------------------------------------------
+  fingerprints:
+    ports:
+      - name: https
+        port: 443
+        connector: web-connector
+        system: generic-https
+        protocol: https
+        confidence: 99
+      - name: sample-intranet-web
+        portMin: 8100
+        portMax: 8199
+        connector: web-connector
+        protocol: http
+        confidence: 70
+    unsupported:
+      - port: 6379
+        hint: "示例：Redis 未建模，且此处覆盖了内置提示（上层同名端口覆盖）"
+
+  # --------------------------------------------------------------------------
+  # 端点：四类各给示例，每个只写差异
+  #   github          → 系统 + 凭证（host/port/驱动/授权全部来自目录）
+  #   internal-portal → 新增型号 + 显式 host
+  #   mysql_local     → 型号 + 版本（版本决定 JDBC 驱动类名）
+  #   oracle_erp      → 型号 + 版本 + 显式 mucpDriver
+  #   pg_report       → 只给 URL，host/port/方言自动拆解
+  #   ssh_local       → 型号 + host
+  #   mail_163        → 厂商型号，收件/发件地址由目录给出
+  # --------------------------------------------------------------------------
   endpoints:
     github:
+      system: github
       credential: vault://sample/github
-      driver-config: sample-web-driver
-    gitee:
-      credential: vault://sample/gitee
-      driver: web-driver
-    demo-db-web:
-      url: jdbc:mysql://demo.internal:3306/orders
-      credential: vault://sample/demo
-      driver: db-web-driver
-    spring-bean-demo:
-      endpoint: bean.internal
-      system-type: web
-      credential: vault://sample/bean
-      driver: spring-bean-web-driver
+      auth: oauth2-demo          # 端点级授权覆盖
 
+    internal-portal:
+      system: internal-portal
+      host: portal.corp.internal
+      credential: vault://sample/portal
+
+    mysql_local:
+      system: mysql
+      version: 8.0.36
+      host: 127.0.0.1
+      credential: vault://sample/mysql
+
+    oracle_erp:
+      system: oracle
+      version: 19.3.0
+      host: 10.0.0.21
+      mucpDriver: sample-db-driver
+      credential: vault://sample/oracle
+
+    pg_report:
+      url: jdbc:postgresql://10.0.0.22:5432/report
+      credential: vault://sample/pg
+
+    ssh_local:
+      system: linux
+      host: 127.0.0.1
+      credential: vault://sample/ssh
+
+    mail_163:
+      system: mail-163
+      credential: vault://sample/mail
+
+    spring-bean-demo:
+      connector: web-connector
+      host: bean.corp.internal
+      port: 8080
+      mucpDriver: spring-bean-web-driver
+      credential: vault://sample/portal
+
+  # --------------------------------------------------------------------------
+  # 凭证：只引用不回显；生产走环境变量或外部 Vault
+  # --------------------------------------------------------------------------
   credentials:
     github:
       type: TOKEN
       username: ${MUCP_GITHUB_USER:demo-user}
       secret: ${MUCP_GITHUB_TOKEN:}
-    gitee:
+    portal:
       type: PASSWORD
-      username: ${MUCP_GITEE_USER:demo-user}
-      secret: ${MUCP_GITEE_PASSWORD:}
-    demo:
-      type: TOKEN
-      username: demo-user
-      secret: ${MUCP_DEMO_TOKEN:}
-    bean:
-      type: TOKEN
-      username: demo-user
-      secret: ${MUCP_BEAN_TOKEN:}
+      username: ${MUCP_PORTAL_USER:demo-user}
+      secret: ${MUCP_PORTAL_PASSWORD:}
+    mysql:
+      type: PASSWORD
+      username: ${MUCP_MYSQL_USER:root}
+      secret: ${MUCP_MYSQL_PASSWORD:}
+    oracle:
+      type: PASSWORD
+      username: ${MUCP_ORACLE_USER:system}
+      secret: ${MUCP_ORACLE_PASSWORD:}
+    pg:
+      type: PASSWORD
+      username: ${MUCP_PG_USER:postgres}
+      secret: ${MUCP_PG_PASSWORD:}
+    ssh:
+      type: PASSWORD
+      username: ${MUCP_SSH_USER:root}
+      secret: ${MUCP_SSH_PASSWORD:}
+    mail:
+      type: PASSWORD
+      username: ${MUCP_MAIL_USER:demo@163.com}
+      secret: ${MUCP_MAIL_PASSWORD:}
+
+logging:
+  level:
+    com.omni.framework.mucp: info

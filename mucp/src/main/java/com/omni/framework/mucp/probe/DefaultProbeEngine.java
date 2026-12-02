@@ -12,48 +12,39 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
 
-/** 默认探测引擎：人工指定优先 → 端口指纹收窄候选 → 逐连接器 probe 取最高置信度。 */
+/**
+ * 默认探测引擎：连接器已由目录解析确定时直接探测；未确定时逐个探测取置信度最高。
+ *
+ * <p>系统类型不再由独立指纹表推断——那是 {@code EndpointResolver} 的职责，
+ * 本引擎只做"连上去确认协议"这一步。</p>
+ */
 public class DefaultProbeEngine implements ProbeEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultProbeEngine.class);
 
     private final ConnectorRegistry registry;
-    private final FingerprintTable fingerprints;
 
     public DefaultProbeEngine(ConnectorRegistry registry) {
-        this(registry, FingerprintTable.defaults());
-    }
-
-    public DefaultProbeEngine(ConnectorRegistry registry, FingerprintTable fingerprints) {
         this.registry = registry;
-        this.fingerprints = fingerprints == null ? FingerprintTable.defaults() : fingerprints;
-    }
-
-    /** 当前使用的指纹表，供诊断输出。 */
-    public FingerprintTable fingerprints() {
-        return fingerprints;
     }
 
     @Override
-    public SystemDescriptor probe(Endpoint endpoint, String preferredConnector, ConnectorConfig config) throws MucpException {
+    public SystemDescriptor probe(Endpoint endpoint, String preferredConnector, ConnectorConfig config)
+            throws MucpException {
         if (preferredConnector != null && !preferredConnector.trim().isEmpty()) {
             MucpConnector connector = registry.get(preferredConnector.trim());
             if (connector == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                        "人工指定的连接器不存在: " + preferredConnector);
+                        "指定的连接器不存在: " + preferredConnector);
             }
             return decorate(connector.probe(endpoint, config), connector);
         }
-
-        FingerprintRule matched = fingerprints.match(endpoint.getPort());
-        String guessed = matched == null ? null : matched.getSystemType();
-        Collection<MucpConnector> candidates = guessed == null
-                ? registry.all() : registry.findBySystemType(guessed);
 
         MucpConnector best = null;
         SystemDescriptor bestDescriptor = null;
         int bestConfidence = -1;
 
+        Collection<MucpConnector> candidates = registry.all();
         for (MucpConnector connector : candidates) {
             try {
                 SystemDescriptor descriptor = connector.probe(endpoint, config);
@@ -75,7 +66,6 @@ public class DefaultProbeEngine implements ProbeEngine {
             unknown.setNeedsCredential(true);
             return unknown;
         }
-
         LOG.info("probe done endpoint={} systemType={} confidence={} connector={}",
                 endpoint, bestDescriptor.getSystemType(), bestConfidence, best.id());
         return decorate(bestDescriptor, best);

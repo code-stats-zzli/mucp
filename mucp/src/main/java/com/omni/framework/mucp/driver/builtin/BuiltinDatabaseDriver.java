@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.ManagedConnection;
@@ -13,17 +14,14 @@ import com.omni.framework.mucp.message.Endpoint;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.List;
 
 /**
  * 数据库统一驱动：JDBC 通用实现。
  *
- * <p>同一个 database-connector 下可挂多个本驱动实例（mysql/oracle/postgresql…），
- * 各自用 driverClass + version 区分身份、用 databaseType 决定默认类名与 URL 模板。
- * 流程与 web/ssh/mail 驱动完全一致：load() → getConnection() → authenticate()，
- * 只有驱动类名不同，能力（query 等）由连接器统一提供。</p>
+ * <p>同一条驱动服务所有数据库型号：型号的版本段给出 JDBC 驱动类名，
+ * {@code databaseType} 决定默认 URL 模板；流程与 web/ssh/mail 完全一致。</p>
  */
+@MucpDriverBinding(id = "database-driver", connector = "database-connector", defaultDriver = true)
 public class BuiltinDatabaseDriver extends AbstractDriver {
 
     @Override
@@ -34,22 +32,6 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
     @Override
     public String connectorType() {
         return "database-connector";
-    }
-
-    @Override
-    public String version() {
-        return "1.0.0";
-    }
-
-    @Override
-    public List<String> systemTypes() {
-        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
-                com.omni.framework.mucp.probe.SystemTypeFamily.DATABASE);
-    }
-
-    @Override
-    public List<String> protocols() {
-        return Arrays.asList("jdbc", "mysql-wire", "postgresql-wire", "oracle-wire");
     }
 
     @Override

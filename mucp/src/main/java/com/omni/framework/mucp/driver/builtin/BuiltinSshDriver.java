@@ -4,6 +4,7 @@ import com.jcraft.jsch.JSch;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.ManagedConnection;
@@ -14,10 +15,9 @@ import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.Endpoint;
 
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.List;
 
 /** SSH 内置驱动：JSch 会话建立与密码授权。 */
+@MucpDriverBinding(id = "ssh-driver", connector = "ssh-connector", defaultDriver = true)
 public class BuiltinSshDriver extends AbstractDriver {
 
     @Override
@@ -28,22 +28,6 @@ public class BuiltinSshDriver extends AbstractDriver {
     @Override
     public String connectorType() {
         return "ssh-connector";
-    }
-
-    @Override
-    public String version() {
-        return "1.0.0";
-    }
-
-    @Override
-    public List<String> systemTypes() {
-        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
-                com.omni.framework.mucp.probe.SystemTypeFamily.SSH);
-    }
-
-    @Override
-    public List<String> protocols() {
-        return Arrays.asList("ssh");
     }
 
     /** SSH 默认驱动类：JSch。 */

@@ -5,30 +5,37 @@ import com.omni.framework.mucp.MucpRuntime;
 import com.omni.framework.mucp.RuntimeConfig;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.catalog.MucpCatalog;
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.driver.MucpDriver;
+import com.omni.framework.mucp.error.MucpErrorCode;
+import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
+import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration;
-import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.util.ClassUtils;
 
 /**
- * MUCP 自动装配：连接器注册表与驱动注册表作为两个独立 Bean。
+ * MUCP 自动装配：连接器注册表 + 驱动注册表 + 授权策略注册表 + 运行时。
  *
- * <p>ConnectorRegistry 持有统一能力层（web/database/ssh/mail），
- * DriverRegistry 持有 JDBC 式驱动（className@version + connectorType）。
- * 用户自定义同名类型 Bean 即可整体替换。</p>
+ * <p>装配顺序刻意写死：配置（含 customizer）→ 校验 → 驱动注册（会比对代码侧声明
+ * 与目录声明）→ 运行时。驱动 bean 与代码侧自声明同权，身份仍以 {@code @MucpDriverBinding}
+ * 为准，不允许"按类型猜"。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnClass(MucpRuntime.class)
@@ -39,11 +46,14 @@ public class MucpAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(RuntimeConfig.class)
     public RuntimeConfig mucpRuntimeConfig(MucpProperties properties,
+                                           Environment environment,
+                                           ObjectProvider<MucpDriver> drivers,
                                            ObjectProvider<MucpDriverCustomizer> customizers) {
-        RuntimeConfig config = MucpConfigAdapter.toRuntimeConfig(properties);
+        RuntimeConfig config = MucpConfigAdapter.toRuntimeConfig(properties, environment);
+        // Bean 驱动要先登记进目录，端点才能合法引用它（端点解析在下一步就做）
+        drivers.orderedStream().forEach(driver -> config.getCatalog().addDriver(specOf(driver)));
         customizers.orderedStream().forEach(customizer -> customizer.customize(config));
-        config.validate();
-        return config;
+        return YamlConfigLoader.finish(config);
     }
 
     @Bean
@@ -59,20 +69,10 @@ public class MucpAutoConfiguration {
     @DependsOnDatabaseInitialization
     public DriverRegistry mucpDriverRegistry(RuntimeConfig config,
                                              ObjectProvider<MucpDriver> drivers) {
-        DriverRegistry registry = new DefaultDriverRegistry(config);
-        // Spring Bean 形式的驱动：同 className@version 覆盖配置/内置驱动，优先级 500
-        drivers.orderedStream().forEach(driver -> {
-            RuntimeConfig.DriverConfig configBean = new RuntimeConfig.DriverConfig();
-            configBean.setId(driver.id());
-            configBean.setSource("spring-bean");
-            configBean.setClassName(driver.getClass().getName());
-            configBean.setVersion("bean");
-            configBean.setConnectorType(driver.connectorType());
-            configBean.setPriority(500);
-            configBean.setSystemTypes(driver.systemTypes());
-            configBean.setProtocols(driver.protocols());
-            registry.register(new DriverDescriptor(configBean, driver));
-        });
+        DefaultDriverRegistry registry = new DefaultDriverRegistry(config, false);
+        // Spring Bean 形式的驱动：身份仍取自 @MucpDriverBinding，与代码侧声明同权
+        drivers.orderedStream().forEach(driver -> registry.register(descriptor(driver)));
+        registry.validate(config.getCatalog());
         return registry;
     }
 
@@ -92,5 +92,27 @@ public class MucpAutoConfiguration {
                                    DriverRegistry driverRegistry,
                                    DefaultAuthStrategyRegistry strategyRegistry) {
         return new DefaultMucpRuntime(config, connectorRegistry, driverRegistry, strategyRegistry);
+    }
+
+    /** 驱动 Bean 必须显式声明 id 与 connector，否则启动失败。 */
+    private static DriverDescriptor descriptor(MucpDriver driver) {
+        return new DriverDescriptor(specOf(driver), driver);
+    }
+
+    private static MucpCatalog.Driver specOf(MucpDriver driver) {
+        Class<?> type = ClassUtils.getUserClass(driver);
+        MucpDriverBinding binding = type.getAnnotation(MucpDriverBinding.class);
+        if (binding == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "驱动 Bean " + type.getName()
+                            + " 未使用 @MucpDriverBinding 声明 id 与 connector");
+        }
+        MucpCatalog.Driver spec = new MucpCatalog.Driver();
+        spec.setId(binding.id());
+        spec.setConnectorId(binding.connector());
+        spec.setClassName(type.getName());
+        spec.setSource("spring-bean");
+        spec.setDefaultDriver(binding.defaultDriver());
+        return spec;
     }
 }

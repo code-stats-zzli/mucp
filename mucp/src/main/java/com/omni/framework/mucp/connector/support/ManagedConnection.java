@@ -70,7 +70,7 @@ public class ManagedConnection implements Connection {
         this.nativeHandle = nativeHandle;
     }
 
-    /** 运行时把驱动身份 className@version 注入连接，供关闭与审计使用。 */
+    /** 运行时把 MUCP 驱动 id 注入连接，供关闭与审计使用。 */
     public void setDriverKey(String driverKey) {
         this.driverKey = driverKey;
     }

@@ -11,7 +11,6 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
-import com.omni.framework.mucp.probe.PortFingerprint;
 
 import java.io.ByteArrayOutputStream;
 import java.util.LinkedHashMap;
@@ -33,7 +32,7 @@ public class SshConnector extends AbstractConnector {
     public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
         return mockDescriptor("ssh", "ssh",
                 config.isMock() ? "SSH-2.0-MUCP-Mock" : "SSH-2.0 (tcp probe)",
-                PortFingerprint.confidence(endpoint.getPort()));
+                AbstractConnector.MOCK_CONFIDENCE);
     }
 
     @Override

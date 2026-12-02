@@ -60,20 +60,26 @@ Target Systems   ── 原生应用层协议
 
 ```text
 docs/
-  SPEC-MUCP.md              # 正式规范（核心）
-  architecture.md           # 架构说明
-  connector-interface.md    # 连接器接口契约
-  security.md               # 安全与治理边界
-  code-stats-case.md        # CodeStats 实证映射
-schemas/
-  mucp-message.schema.json  # 消息信封
-  connector-manifest.schema.json
-examples/
-  mysql-connector/          # manifest + descriptor + 伪代码
-  ssh-connector/
-  web-connector/
-  mail-connector/
+  README.md                 # 本文件（规范总览）
+  csdn-ai-era-mucp.md       # 科普长文
+  docs/
+    SPEC-MUCP.md            # 正式规范（核心）
+    design-v1.md            # v1 配置与驱动模型（权威实现说明）
+    architecture.md         # 架构说明
+    connector-interface.md  # 连接器接口契约
+    security.md             # 安全与治理边界
+    code-stats-case.md      # CodeStats 实证映射
+  schemas/
+    mucp-message.schema.json        # 消息信封
+    connector-manifest.schema.json  # 连接器清单
+  examples/
+    mysql-connector/        # manifest + README
+    ssh-connector/
+    web-connector/
+    mail-connector/
 ```
+
+> 实现代码在仓库根目录：`mucp`（核心库）、`mucp-spring-boot-starter`（自动装配）、`mucp-spring-boot-sample`（可运行示例）。
 
 ## 与 JDBC 的类比
 

@@ -9,7 +9,6 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
-import com.omni.framework.mucp.probe.PortFingerprint;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -39,7 +38,7 @@ public class WebConnector extends AbstractConnector {
     public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
         if (config.isMock()) {
             return mockDescriptor("web", "https", "HTTP/1.1 200 OK (mock)",
-                    PortFingerprint.confidence(endpoint.getPort()));
+                    AbstractConnector.MOCK_CONFIDENCE);
         }
         HttpURLConnection connection = null;
         try {

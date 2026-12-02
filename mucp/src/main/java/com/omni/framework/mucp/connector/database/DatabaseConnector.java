@@ -8,7 +8,6 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
-import com.omni.framework.mucp.probe.PortFingerprint;
 
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -38,7 +37,7 @@ public class DatabaseConnector extends AbstractConnector {
     public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
         return mockDescriptor("mysql", "mysql-wire",
                 config.isMock() ? "MySQL 8.0.36 (mock)" : "MySQL wire handshake",
-                PortFingerprint.confidence(endpoint.getPort()));
+                AbstractConnector.MOCK_CONFIDENCE);
     }
 
     @Override

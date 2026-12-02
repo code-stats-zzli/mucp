@@ -1,255 +1,302 @@
 package com.omni.framework.mucp.resolver;
 
 import com.omni.framework.mucp.RuntimeConfig;
-import com.omni.framework.mucp.profile.BuiltinProfiles;
-import com.omni.framework.mucp.probe.FingerprintRule;
-import com.omni.framework.mucp.probe.FingerprintTable;
+import com.omni.framework.mucp.catalog.Fingerprints;
+import com.omni.framework.mucp.catalog.MucpCatalog;
+import com.omni.framework.mucp.error.MucpErrorCode;
+import com.omni.framework.mucp.error.MucpException;
 
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 端点推断引擎：把"用户少输入"落到配置合并上。
+ * 端点解析：逐字段取第一个非空值，并记录来源。
  *
- * <p>三层就近覆盖（低 → 高）：
- * <ol>
- *   <li>内置小类档案 {@link BuiltinProfiles}：常见系统的端口/协议/大类/小类驱动/认证；</li>
- *   <li>公共配置 driver-configs + 大类驱动 family-drivers：按 id 定义一次，端点引用；</li>
- *   <li>端点自身字段：只写差异项，显式值优先。</li>
- * </ol>
- * 推断链：名字/URL → 小类 systemType → 大类连接器 → 大类驱动（内建兜底）
- * → 小类驱动的 className@version → 认证方式。</p>
+ * <p>顺序固定为 {@code 端点显式 > 指纹识别 > 上层目录覆盖 > 内置目录 > 连接器默认型号}。
+ * 每个字段独立判定，某个字段缺失不会影响其他字段已经命中的结果。</p>
  *
- * <p>解析结果写回 EndpointConfig 的空字段（就地补全），使下游 connect 链路无需感知
- * "用户到底写了多少"，永远看到完整配置。</p>
+ * <p>解析结果在启动时算好，connect 直接消费；任何"无法判定"都在启动期报错，
+ * 不把歧义留到运行期。</p>
  */
 public final class EndpointResolver {
 
-    private static final Pattern JDBC_PATTERN =
+    private static final Pattern JDBC =
             Pattern.compile("^jdbc:([a-z0-9]+)://([^:/]+)(?::(\\d+))?(?:/.*)?$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern URL_PATTERN =
+    private static final Pattern HTTP =
             Pattern.compile("^(https?)://([^:/]+)(?::(\\d+))?(?:/.*)?$", Pattern.CASE_INSENSITIVE);
 
     private EndpointResolver() {
     }
 
-    /**
-     * 对每个端点做深度合并补全。就地写回空字段，返回同一份 config 便于链式调用。
-     */
     public static RuntimeConfig resolveAll(RuntimeConfig config) {
-        FingerprintTable fingerprints = FingerprintTable.defaults();
-        fingerprints.addAll(config.getFingerprints());
-        for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.endpointsForWrite().entrySet()) {
-            String key = entry.getKey();
-            RuntimeConfig.EndpointConfig ec = entry.getValue();
-            if (ec == null) {
-                continue;
-            }
-            resolveOne(key, ec, config, fingerprints);
+        Map<String, ResolvedEndpoint> resolved = config.resolvedForWrite();
+        resolved.clear();
+        for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
+            resolved.put(entry.getKey(), resolve(entry.getKey(), entry.getValue(), config.getCatalog()));
         }
         return config;
     }
 
-    private static void resolveOne(String key, RuntimeConfig.EndpointConfig ec,
-                                   RuntimeConfig config, FingerprintTable fingerprints) {
-        // 1) URL 解析：把 host/port/协议从 url 里拆出来（显式字段优先）
-        String urlHost = null;
-        Integer urlPort = null;
-        String urlProtocol = null;
-        String rawUrl = first(ec.getUrl(), resolveHomeUrl(ec));
-        if (rawUrl != null) {
-            Matcher jdbc = JDBC_PATTERN.matcher(rawUrl);
-            Matcher http = URL_PATTERN.matcher(rawUrl);
-            if (jdbc.matches()) {
-                urlProtocol = jdbc.group(1);
-                urlHost = jdbc.group(2);
-                urlPort = parseInt(jdbc.group(3));
-            } else if (http.matches()) {
-                urlProtocol = http.group(1);
-                urlHost = http.group(2);
-                urlPort = parseInt(http.group(3));
+    public static ResolvedEndpoint resolve(String key, RuntimeConfig.EndpointConfig endpoint,
+                                           MucpCatalog catalog) {
+        if (endpoint == null) {
+            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE, "端点 " + key + " 配置为空");
+        }
+        ResolvedEndpoint result = new ResolvedEndpoint();
+        result.setKey(key);
+
+        UrlParts url = UrlParts.parse(endpoint.getUrl());
+        Integer explicitPort = endpoint.getPort() != null ? endpoint.getPort() : url.port;
+        Fingerprints.PortRule rule = explicitPort == null ? null
+                : catalog.fingerprints().portRule(explicitPort);
+        Map<Integer, MucpCatalog.PortBinding> index = catalog.portIndex();
+        MucpCatalog.PortBinding binding = explicitPort == null ? null : index.get(explicitPort);
+
+        // 0) 认得出但没建模的服务：用户没显式声明型号时直接给明确提示，不要瞎猜
+        String hint = explicitPort == null ? null : catalog.fingerprints().unsupportedHint(explicitPort);
+        if (hint != null && !notBlank(endpoint.getSystem()) && !notBlank(endpoint.getConnector())) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "端点 " + key + " 的端口 " + explicitPort + " 识别为未支持服务：" + hint);
+        }
+
+        // 1) 连接器：显式 > 型号归属 > 指纹规则 > 端口索引
+        String connectorId = null;
+        String connectorOrigin = ResolvedEndpoint.USER;
+        if (notBlank(endpoint.getConnector())) {
+            connectorId = endpoint.getConnector().trim();
+        } else if (notBlank(endpoint.getSystem())) {
+            connectorId = catalog.connectorOfSystem(endpoint.getSystem().trim());
+            if (connectorId == null) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "端点 " + key + " 的型号 " + endpoint.getSystem() + " 不属于任何连接器");
             }
+            connectorOrigin = ResolvedEndpoint.CATALOG;
+        } else if (rule != null && notBlank(rule.getConnector())) {
+            connectorId = rule.getConnector().trim();
+            connectorOrigin = ResolvedEndpoint.PROBE;
+        } else if (rule != null && notBlank(rule.getSystem())) {
+            connectorId = catalog.connectorOfSystem(rule.getSystem().trim());
+            connectorOrigin = ResolvedEndpoint.PROBE;
+        } else if (binding != null) {
+            connectorId = binding.getConnectorId();
+            connectorOrigin = ResolvedEndpoint.PROBE;
+        }
+        if (connectorId == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "端点 " + key + " 无法判定连接器：请指定 connector 或 system，"
+                            + "或确认端口 " + explicitPort + " 在目录中");
+        }
+        if (catalog.connector(connectorId) == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "端点 " + key + " 指定的连接器不存在: " + connectorId);
+        }
+        result.setConnectorId(connectorId);
+        result.source("connector", connectorOrigin);
+
+        // 2) 型号：显式 > 指纹规则 > 端口索引 > 连接器默认
+        String systemKey = null;
+        String systemOrigin = ResolvedEndpoint.USER;
+        if (notBlank(endpoint.getSystem())) {
+            systemKey = endpoint.getSystem().trim();
+        } else if (rule != null && notBlank(rule.getSystem())
+                && connectorId.equals(catalog.connectorOfSystem(rule.getSystem().trim()))) {
+            systemKey = rule.getSystem().trim();
+            systemOrigin = ResolvedEndpoint.PROBE;
+        } else if (binding != null && connectorId.equals(binding.getConnectorId())) {
+            systemKey = binding.getSystemKey();
+            systemOrigin = ResolvedEndpoint.PROBE;
+        }
+        if (systemKey == null) {
+            systemKey = catalog.defaultSystem(connectorId);
+            systemOrigin = ResolvedEndpoint.CATALOG;
+        }
+        MucpCatalog.System system = catalog.system(connectorId, systemKey);
+        if (system == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "连接器 " + connectorId + " 下没有型号 " + systemKey
+                            + "，可用型号: " + keys(catalog.connector(connectorId)));
+        }
+        result.setSystemKey(systemKey);
+        result.source("system", systemOrigin);
+
+        if (hint != null && !ResolvedEndpoint.USER.equals(systemOrigin)) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "端点 " + key + " 的端口 " + explicitPort + " 识别为未支持服务：" + hint);
         }
 
-        // 2) 小类 systemType：显式 > URL 方言 > 端点名 > 端口指纹
-        String systemType = first(ec.getSystemType(), detectSystemType(rawUrl),
-                detectSystemTypeFromKey(key));
-        BuiltinProfiles.Profile profile = BuiltinProfiles.of(systemType);
-        if (profile == null) {
-            int port = ec.getPort() != null ? ec.getPort()
-                    : (urlPort != null ? urlPort : -1);
-            if (port > 0) {
-                profile = BuiltinProfiles.byPort(port);
-                if (profile != null) {
-                    systemType = profile.getSystemType();
-                }
+        // 3) 协议：显式 > URL 的 http(s) > 型号默认 > 指纹规则
+        String urlProtocol = "http".equalsIgnoreCase(url.protocol) || "https".equalsIgnoreCase(url.protocol)
+                ? url.protocol : null;
+        String protocol = first(endpoint.getProtocol(), urlProtocol,
+                system.getProtocol(), rule == null ? null : rule.getProtocol());
+        result.setProtocol(protocol);
+        result.source("protocol", firstOrigin(endpoint.getProtocol(), urlProtocol, ResolvedEndpoint.CATALOG));
+
+        // 4) 地址与端口
+        String host = first(endpoint.getEndpoint(), url.host, system.getHost());
+        if (host == null) {
+            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+                    "端点 " + key + " 缺少 host（型号 " + systemKey + " 没有默认地址）");
+        }
+        Integer port = explicitPort;
+        if (port == null && !system.getPorts().isEmpty()) {
+            port = system.getPorts().get(0);
+        }
+        if (port == null) {
+            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+                    "端点 " + key + " 缺少 port（型号 " + systemKey + " 没有默认端口）");
+        }
+        if (port < 1 || port > 65535) {
+            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+                    "端点 " + key + " 的端口越界: " + port);
+        }
+        result.setHost(host);
+        result.setPort(port);
+        result.source("host", firstOrigin(endpoint.getEndpoint(), url.host, ResolvedEndpoint.CATALOG));
+        result.source("port", explicitPort != null ? (endpoint.getPort() != null
+                ? ResolvedEndpoint.USER : ResolvedEndpoint.PROBE) : ResolvedEndpoint.CATALOG);
+
+        // 5) 版本段 → 底层驱动类名
+        MucpCatalog.Band band = system.band(endpoint.getVersion());
+        result.setVersion(endpoint.getVersion());
+        if (band != null) {
+            result.setDriverClassName(band.getClassName());
+            result.setDriverJar(band.getJar());
+        }
+
+        // 6) MUCP 驱动：显式必须属于该连接器；否则取默认
+        MucpCatalog.Driver driver;
+        if (notBlank(endpoint.getMucpDriver())) {
+            String ref = endpoint.getMucpDriver().trim();
+            driver = catalog.driver(ref);
+            if (driver == null) {
+                driver = catalog.driverByClass(ref);
             }
-        }
-        if (systemType != null && profile == null) {
-            profile = BuiltinProfiles.of(systemType);
-        }
-
-        // 3) 地址补全：显式 > URL > 档案默认域名 > 端口指纹
-        String host = first(ec.getEndpoint(), urlHost, profile == null ? null : profile.getDefaultHost());
-        Integer port = first(ec.getPort(), urlPort, profile == null ? null : Integer.valueOf(profile.getPort()));
-        if (host == null && port != null) {
-            FingerprintRule rule = fingerprints.match(port);
-            if (rule != null && rule.getSystemType() != null) {
-                BuiltinProfiles.Profile byFingerprint = BuiltinProfiles.of(rule.getSystemType());
-                if (byFingerprint != null) {
-                    profile = byFingerprint;
-                    systemType = byFingerprint.getSystemType();
-                    host = byFingerprint.getDefaultHost();
-                }
+            if (driver == null) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "端点 " + key + " 指定的 MUCP 驱动不存在: " + ref);
             }
-        }
-        ec.setSystemType(systemType);
-        if (host != null) {
-            ec.setEndpoint(host);
-        }
-        if (port != null) {
-            ec.setPort(port);
-        }
-        if (ec.getHomeUrl() == null) {
-            ec.setHomeUrl(first(rawUrl, profile == null ? null : profile.getHomeUrl()));
-        }
-
-        // 4) 公共驱动配置引用：端点 driverConfig → 应用共享的 className@version/驱动类/认证
-        RuntimeConfig.DriverConfig shared = ec.getDriverConfig() == null ? null
-                : config.getDriverConfigs().get(ec.getDriverConfig());
-        if (shared != null) {
-            applySharedConfig(ec, shared);
-        }
-
-        // 5) 大类驱动：端点未显式指定 driver 时，取"小类 → 大类 → 大类驱动 id"
-        //    大类驱动靠 id/class 匹配、无版本；没配则用内建兜底（id 即内建驱动 id）。
-        if (ec.driverRef() == null) {
-            String familyDriverId = resolveFamilyDriverId(profile, systemType, config);
-            if (familyDriverId != null) {
-                ec.setDriver(familyDriverId);
+            if (!connectorId.equals(driver.getConnectorId())) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "MUCP 驱动 " + driver.getId() + " 绑定的是 " + driver.getConnectorId()
+                                + "，不能用于 " + connectorId);
             }
+            result.source("mucpDriver", ResolvedEndpoint.USER);
+        } else {
+            driver = catalog.defaultDriver(connectorId);
+            if (driver == null) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "连接器 " + connectorId + " 没有默认驱动");
+            }
+            result.source("mucpDriver", ResolvedEndpoint.CATALOG);
         }
+        result.setMucpDriverId(driver.getId());
 
-        // 6) 认证方式：endpoint.authStrategy 只承载"用户显式覆盖"。
-        //    默认策略由驱动描述符携带（可被编程式自定义覆盖）；档案默认在
-        //    DefaultMucpRuntime.buildConnectorConfig 里作为最后兜底，避免
-        //    配置补全把驱动侧的策略覆盖掉。
+        // 7) 授权类型与凭证
+        String auth = first(endpoint.getAuth(), system.getAuth());
+        result.setAuth(auth);
+        result.source("auth", firstOrigin(endpoint.getAuth(), null, ResolvedEndpoint.CATALOG));
+        result.setCredentialRef(endpoint.credentialRef());
+
+        // 8) 首页地址（Web 登录用）
+        result.setHomeUrl(first(endpoint.getHomeUrl(), url.raw, defaultHome(protocol, host, port)));
+        result.setSubsystem(system.getSubsystem());
+
+        // 9) 邮件发信端点
+        RuntimeConfig.SendRef send = endpoint.getSend();
+        if (send != null) {
+            result.setSendProtocol(send.getProtocol());
+            result.setSendHost(send.getHost());
+            result.setSendPort(send.getPort());
+        } else if (system.getSend() != null) {
+            result.setSendProtocol(system.getSend().getProtocol());
+            result.setSendHost(system.getSend().getHost());
+            result.setSendPort(system.getSend().getPort());
+        }
+        return result;
     }
 
-    /** 小类 → 大类 → 大类驱动 id。配置里若有 family-drivers 覆盖则用它，否则用档案内置 id。 */
-    private static String resolveFamilyDriverId(BuiltinProfiles.Profile profile, String systemType,
-                                                RuntimeConfig config) {
-        String family = profile == null
-                ? com.omni.framework.mucp.probe.SystemTypeFamily.familyOf(systemType)
-                : profile.getFamily();
-        if (family == null && profile != null) {
-            family = profile.getFamily();
-        }
-        if (family == null) {
+    private static String defaultHome(String protocol, String host, Integer port) {
+        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
             return null;
         }
-        RuntimeConfig.FamilyDriverConfig override = config.getFamilyDrivers().get(family);
-        if (override != null && override.isEnabled() && override.getId() != null) {
-            return override.getId();
-        }
-        return profile == null ? family + "-driver" : profile.getFamilyDriverId();
+        boolean standard = ("http".equalsIgnoreCase(protocol) && port == 80)
+                || ("https".equalsIgnoreCase(protocol) && port == 443);
+        return protocol.toLowerCase() + "://" + host + (standard ? "" : ":" + port);
     }
 
-    /** 公共配置覆盖内置档案：端点引用公共配置 id 时只覆盖 driver 引用；认证等由驱动侧承载。 */
-    private static void applySharedConfig(RuntimeConfig.EndpointConfig ec, RuntimeConfig.DriverConfig shared) {
-        if (ec.driverRef() == null && shared.getId() != null) {
-            ec.setDriver(shared.getId());
+    private static String keys(MucpCatalog.Connector connector) {
+        if (connector == null) {
+            return "[]";
         }
-    }
-
-    /** 端点 key 即小类名：mail_163 / mysql_local / ssh_local / github 等都能推断。 */
-    private static String detectSystemTypeFromKey(String key) {
-        if (key == null) {
-            return null;
-        }
-        String lower = key.toLowerCase(Locale.ROOT);
-        if (BuiltinProfiles.of(lower) != null) {
-            return lower;
-        }
-        if (lower.contains("github")) return "github";
-        if (lower.contains("gitee")) return "gitee";
-        if (lower.contains("gitlab")) return "gitlab";
-        if (lower.contains("163")) return "163";
-        if (lower.contains("qq")) return "qq-mail";
-        if (lower.contains("gmail")) return "gmail";
-        if (lower.contains("outlook") || lower.contains("exchange")) return "outlook";
-        if (lower.contains("mysql") || lower.contains("mariadb")) return "mysql";
-        if (lower.contains("postgres") || lower.contains("_pg")) return "postgresql";
-        if (lower.contains("oracle")) return "oracle";
-        if (lower.contains("sqlserver") || lower.contains("mssql")) return "sqlserver";
-        if (lower.contains("ssh") || lower.contains("linux") || lower.contains("unix")) return "ssh";
-        if (lower.contains("mail") || lower.contains("smtp") || lower.contains("imap")) return "mail";
-        // 去掉常见后缀后再查档案，如 "github-prod" → "github"
-        int dash = lower.lastIndexOf('_');
-        if (dash > 0 && BuiltinProfiles.of(lower.substring(0, dash)) != null) {
-            return lower.substring(0, dash);
-        }
-        return null;
-    }
-
-    private static String detectSystemType(String rawUrl) {
-        if (rawUrl == null) {
-            return null;
-        }
-        String lower = rawUrl.toLowerCase(Locale.ROOT);
-        if (lower.contains("github")) return "github";
-        if (lower.contains("gitee")) return "gitee";
-        if (lower.contains("gitlab")) return "gitlab";
-        if (lower.contains("163")) return "163";
-        if (lower.contains("qq.com")) return "qq-mail";
-        if (lower.contains("gmail")) return "gmail";
-        if (lower.contains("outlook") || lower.contains("office365")) return "outlook";
-        if (lower.startsWith("jdbc:mysql") || lower.startsWith("jdbc:mariadb")) return "mysql";
-        if (lower.startsWith("jdbc:postgresql")) return "postgresql";
-        if (lower.startsWith("jdbc:oracle")) return "oracle";
-        if (lower.startsWith("jdbc:sqlserver")) return "sqlserver";
-        return null;
-    }
-
-    private static String resolveHomeUrl(RuntimeConfig.EndpointConfig ec) {
-        // 兼容旧字段：endpoint + port 拼出 homeUrl 候选，帮助推断协议
-        if (ec.getHomeUrl() != null || ec.getEndpoint() == null) {
-            return ec.getHomeUrl();
-        }
-        if (ec.getPort() != null && (ec.getPort() == 80 || ec.getPort() == 443
-                || ec.getPort() == 8080 || ec.getPort() == 8088)) {
-            String scheme = ec.getPort() == 443 ? "https" : "http";
-            return scheme + "://" + ec.getEndpoint();
-        }
-        return null;
+        List<String> keys = new ArrayList<String>(connector.getSystems().keySet());
+        return keys.toString();
     }
 
     private static String first(String... values) {
         for (String value : values) {
-            if (value != null && !value.trim().isEmpty()) {
+            if (notBlank(value)) {
                 return value;
             }
         }
         return null;
     }
 
-    @SuppressWarnings("unchecked")
-    private static <T> T first(T a, T b, T c) {
-        if (a != null) return a;
-        if (b != null) return b;
-        return c;
+    private static String firstOrigin(String explicit, String second, String catalogOrigin) {
+        if (notBlank(explicit)) {
+            return ResolvedEndpoint.USER;
+        }
+        if (notBlank(second)) {
+            return ResolvedEndpoint.PROBE;
+        }
+        return catalogOrigin;
     }
 
-    private static Integer parseInt(String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return null;
+    private static boolean notBlank(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    /** URL 拆解：jdbc:mysql://host:3306/db 或 https://host。 */
+    private static final class UrlParts {
+        private String raw;
+        private String protocol;
+        private String host;
+        private Integer port;
+
+        static UrlParts parse(String url) {
+            UrlParts parts = new UrlParts();
+            if (url == null || url.trim().isEmpty()) {
+                return parts;
+            }
+            parts.raw = url.trim();
+            Matcher jdbc = JDBC.matcher(parts.raw);
+            if (jdbc.matches()) {
+                parts.protocol = jdbc.group(1);
+                parts.host = jdbc.group(2);
+                parts.port = parseInt(jdbc.group(3));
+                return parts;
+            }
+            Matcher http = HTTP.matcher(parts.raw);
+            if (http.matches()) {
+                parts.protocol = http.group(1);
+                parts.host = http.group(2);
+                parts.port = parseInt(http.group(3));
+            }
+            return parts;
         }
-        try {
-            return Integer.valueOf(value.trim());
-        } catch (NumberFormatException e) {
-            return null;
+
+        private static Integer parseInt(String value) {
+            if (value == null || value.trim().isEmpty()) {
+                return null;
+            }
+            try {
+                return Integer.valueOf(value.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
         }
     }
 }

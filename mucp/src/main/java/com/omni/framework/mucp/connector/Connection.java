@@ -7,7 +7,7 @@ public interface Connection {
 
     String id();
 
-    /** 建立该连接的驱动物理身份 className@version。 */
+    /** 建立该连接的 MUCP 驱动 id（全局唯一，无版本概念）。 */
     String driverKey();
 
     /** 该连接归属的连接器类型 id（如 web-connector / database-connector）。 */

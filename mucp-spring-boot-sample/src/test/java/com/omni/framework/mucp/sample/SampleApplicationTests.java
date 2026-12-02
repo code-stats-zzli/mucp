@@ -1,17 +1,15 @@
 package com.omni.framework.mucp.sample;
 
 import com.omni.framework.mucp.RuntimeConfig;
-import com.omni.framework.mucp.driver.DefaultDriverRegistry;
-import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
-import com.omni.framework.mucp.util.YamlConfigLoader;
+import com.omni.framework.mucp.catalog.MucpCatalog;
+import com.omni.framework.mucp.driver.DriverRegistry;
+import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,10 +17,9 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 端到端验证：四种来源、配置覆盖、REST connect + invoke。 */
+/** 端到端验证：上层覆盖、五种驱动来源、REST connect + invoke + 审计落库。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("h2")
 class SampleApplicationTests {
@@ -33,169 +30,159 @@ class SampleApplicationTests {
     @Autowired
     private RuntimeConfig config;
 
-    @SuppressWarnings("unchecked")
+    @Autowired
+    private DriverRegistry driverRegistry;
+
     @Test
-    void fourDriverSourcesAreRegistered() {
-        Map<String, Object> body = rest.getForObject("/mucp/drivers", Map.class);
-        List<Map<String, Object>> drivers = (List<Map<String, Object>>) body.get("drivers");
+    void upperConfigOverridesCatalogFieldByField() {
+        MucpCatalog catalog = config.getCatalog();
+        // 覆盖：github 授权改成 basic（其余字段继承内置）
+        assertEquals("basic", catalog.system("web-connector", "github").getAuth());
+        assertEquals("github.com", catalog.system("web-connector", "github").getHost());
+        // 新增型号：内网门户（端口被 customizer 改成 7001）
+        assertEquals(Integer.valueOf(7001), catalog.system("web-connector", "internal-portal")
+                .getPorts().get(0));
+        // 覆盖：数据库增删版本段后仍是两段
+        assertEquals(2, catalog.system("database-connector", "mysql").getVersions().size());
+        // 新增型号：达梦
+        assertNotNull(catalog.system("database-connector", "dameng-prod"));
+        // 四大类都有自定义型号
+        assertNotNull(catalog.system("ssh-connector", "bastion"));
+        assertNotNull(catalog.system("mail-connector", "mail-corp"));
+        // 内置型号没有被上层冲掉
+        assertNotNull(catalog.system("web-connector", "gitlab"));
+        assertNotNull(catalog.system("mail-connector", "mail-qq"));
+    }
+
+    @Test
+    void driverSourcesAreRegisteredWithStableIdentity() {
         Set<String> sources = new HashSet<String>();
-        for (Map<String, Object> driver : drivers) {
-            sources.add(String.valueOf(driver.get("source")));
+        for (com.omni.framework.mucp.driver.DriverDescriptor descriptor : driverRegistry.descriptors()) {
+            sources.add(descriptor.getSource());
+            assertNotNull(descriptor.getId());
+            assertEquals(descriptor.getId(), descriptor.key(), "驱动身份不允许带版本");
+            assertNotNull(descriptor.getConnectorId(), "驱动必须绑定连接器: " + descriptor.getId());
         }
-        assertTrue(sources.contains("builtin"), "内置兜底驱动应存在: " + sources);
-        assertTrue(sources.contains("classpath"), "反射驱动应存在: " + sources);
-        assertTrue(sources.contains("download"), "下载驱动应存在: " + sources);
-        assertTrue(sources.contains("database"), "数据库驱动应存在: " + sources);
+        assertTrue(sources.contains("builtin"), "内置驱动应存在: " + sources);
+        assertTrue(sources.contains("classpath"), "classpath 驱动应存在（配置 + 代码）: " + sources);
         assertTrue(sources.contains("spring-bean"), "Spring Bean 驱动应存在: " + sources);
-
-        assertTrue(driverPresent(drivers, "sample-web-driver", "classpath"));
-        assertTrue(driverPresent(drivers, "web-driver", "download"), "下载来源驱动应注册");
-        assertTrue(driverPresent(drivers, "db-web-driver", "database"), "数据库表驱动行应被反射加载");
-
-        // 驱动身份是 className@version；每个驱动都声明 connectorType 关联统一连接器
-        long webDrivers = drivers.stream()
-                .filter(d -> "web-connector".equals(d.get("connectorType")))
-                .count();
-        assertTrue(webDrivers >= 3, "web-connector 下应挂多个驱动，实际=" + webDrivers);
-        assertTrue(drivers.stream().anyMatch(d ->
-                "web-driver".equals(d.get("id"))
-                        && String.valueOf(d.get("key")).endsWith("@2.0.0")), "下载驱动身份应注册");
-        assertTrue(drivers.stream().anyMatch(d ->
-                "sample-web-driver".equals(d.get("id"))
-                        && "web-connector".equals(d.get("connectorType"))), "classpath 驱动应关联连接器");
-    }
-
-    @SuppressWarnings("unchecked")
-    private boolean driverPresent(List<Map<String, Object>> drivers, String id, String source) {
-        for (Map<String, Object> driver : drivers) {
-            if (id.equals(driver.get("id")) && source.equals(driver.get("source"))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** 四类语义能力接口：业务方法层把通用 invoke 封装后可直接调用。 */
-    @SuppressWarnings("unchecked")
-    @Test
-    void semanticCapabilityEndpointsCoverFourProtocols() {
-        // Web：fetchPage
-        Map<String, Object> web = rest.getForObject(
-                "/mucp/web/fetch?key=github&url=https%3A%2F%2Fgithub.com", Map.class);
-        assertEquals(Boolean.TRUE, web.get("success"), "Web 能力调用应成功");
-        Map<String, Object> webData = (Map<String, Object>) web.get("data");
-        assertEquals(200, ((Number) webData.get("status")).intValue());
-        assertNotNull(webData.get("bodyPreview"));
-
-        // Database：query
-        Map<String, Object> db = rest.getForObject(
-                "/mucp/db/query?key=mysql_local&sql=SELECT+1+AS+ok", Map.class);
-        assertEquals(Boolean.TRUE, db.get("success"), "Database 能力调用应成功");
-        Map<String, Object> dbData = (Map<String, Object>) db.get("data");
-        assertTrue(((Number) dbData.get("rowCount")).intValue() > 0, "查询应返回行数据");
-
-        // SSH：exec
-        Map<String, Object> ssh = rest.getForObject(
-                "/mucp/ssh/exec?key=ssh_local&command=echo+mucp-ok", Map.class);
-        assertEquals(Boolean.TRUE, ssh.get("success"), "SSH 能力调用应成功");
-        Map<String, Object> sshData = (Map<String, Object>) ssh.get("data");
-        assertEquals(0, ((Number) sshData.get("exitCode")).intValue());
-        assertTrue(String.valueOf(sshData.get("stdout")).contains("mucp-ok"));
-
-        // Mail：listMessages
-        Map<String, Object> mail = rest.getForObject(
-                "/mucp/mail/list?key=mail_163&folder=INBOX&limit=3", Map.class);
-        assertEquals(Boolean.TRUE, mail.get("success"), "Mail 能力调用应成功");
-        Map<String, Object> mailData = (Map<String, Object>) mail.get("data");
-        assertEquals("INBOX", mailData.get("folder"));
-        assertTrue(((Number) mailData.get("count")).intValue() > 0, "邮箱应返回邮件列表");
+        assertEquals("web-connector", driverRegistry.descriptor("spring-bean-web-driver").getConnectorId());
+        assertEquals("database-connector", driverRegistry.descriptor("sample-db-driver").getConnectorId());
     }
 
     @Test
-    void upperConfigOverridesBuiltinFingerprint() {
+    void endpointsAreResolvedAtStartup() {
+        Map<String, ResolvedEndpoint> resolved = config.getResolved();
+        assertTrue(resolved.size() >= 8, "端点应全部解析: " + resolved.keySet());
+
+        ResolvedEndpoint github = resolved.get("github");
+        assertEquals("web-connector", github.getConnectorId());
+        assertEquals("https", github.getProtocol());
+        assertEquals("github.com", github.getHost());
+        assertEquals("oauth2-demo", github.getAuth(), "端点级授权覆盖应生效");
+        assertEquals("web-driver", github.getMucpDriverId());
+        assertEquals(com.omni.framework.mucp.sample.driver.SampleWebDriver.class.getName(),
+                driverRegistry.descriptor("web-driver").getClassName(), "配置应换掉 web 驱动实现");
+
+        ResolvedEndpoint mysql = resolved.get("mysql_local");
+        assertEquals("com.mysql.cj.jdbc.Driver", mysql.getDriverClassName(), "版本 8.0.36 命中 >=8.0 版本段");
+        assertEquals(Integer.valueOf(3306), mysql.getPort());
+
+        ResolvedEndpoint oracle = resolved.get("oracle_erp");
+        assertEquals("oracle.jdbc.OracleDriver", oracle.getDriverClassName());
+        assertEquals("sample-db-driver", oracle.getMucpDriverId());
+
+        ResolvedEndpoint pg = resolved.get("pg_report");
+        assertEquals("postgresql", pg.getSystemKey(), "只给 URL 也要拆出方言");
+        assertEquals("10.0.0.22", pg.getHost());
+        assertEquals("org.postgresql.Driver", pg.getDriverClassName());
+
+        ResolvedEndpoint mail = resolved.get("mail_163");
+        assertEquals("imap.163.com", mail.getHost());
+        assertEquals("smtp.163.com", mail.getSendHost());
+    }
+
+    @Test
+    void fingerprintRulesCanBeOverridden() {
+        // 443 被多个 Web 型号共用 → 不进端口索引，由指纹规则给出大类
         Map<String, Object> https = rest.getForObject("/mucp/fingerprints?port=443", Map.class);
-        assertEquals("web", https.get("systemType"));
-        assertEquals(99, ((Number) https.get("confidence")).intValue(), "application.yml 应覆盖内置 https 规则");
-        assertEquals(60, ((Number) https.get("priority")).intValue());
+        assertEquals("rule", https.get("source"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> httpsRule = (Map<String, Object>) https.get("rule");
+        assertEquals("web-connector", httpsRule.get("connector"));
+        assertEquals(99, ((Number) httpsRule.get("confidence")).intValue(), "上层同名规则应覆盖内置");
 
-        Map<String, Object> demo = rest.getForObject("/mucp/fingerprints?port=8088", Map.class);
-        assertEquals("web", demo.get("systemType"), "新增指纹规则应生效");
-        assertEquals(95, ((Number) demo.get("confidence")).intValue());
+        Map<String, Object> intranet = rest.getForObject("/mucp/fingerprints?port=8150", Map.class);
+        assertEquals("rule", intranet.get("source"), "新增端口段规则应生效");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> rule = (Map<String, Object>) intranet.get("rule");
+        assertEquals("sample-intranet-web", rule.get("name"));
+
+        Map<String, Object> redis = rest.getForObject("/mucp/fingerprints?port=6379", Map.class);
+        assertEquals("示例：Redis 未建模，且此处覆盖了内置提示（上层同名端口覆盖）", redis.get("unsupported"));
     }
 
     @SuppressWarnings("unchecked")
     @Test
-    void connectThenInvokeForEachDriverSource() {
+    void connectAndInvokeForFourFamilies() {
         String[][] cases = {
-                {"github", "sample-web-driver", "bean-token", "fetchPage"},
-                {"gitee", "web-driver", "oauth2-demo", "fetchPage"},
-                {"demo-db-web", "db-web-driver", "oauth2-demo", "query"},
-                {"spring-bean-demo", "spring-bean-web-driver", "form-cookie", "fetchPage"}
+                {"github", "web-connector", "fetchPage"},
+                {"mysql_local", "database-connector", "query"},
+                {"ssh_local", "ssh-connector", "exec"},
+                {"mail_163", "mail-connector", "listMessages"}
         };
         for (String[] item : cases) {
-            String key = item[0];
-            Map<String, Object> connected = rest.postForObject("/mucp/connect?key=" + key, null, Map.class);
-            assertNotNull(connected, key);
-            assertEquals(item[1], connected.get("driverRef"), key);
-            assertNotNull(connected.get("connector"), key);
-            assertEquals(item[2], connected.get("authScheme"), key + " 应绑定指定授权策略");
-            assertEquals(5, ((Number) connected.get("traceSize")).intValue(), key);
-            assertTrue(String.valueOf(connected.get("mcpServer")).contains(String.valueOf(connected.get("sessionId"))));
+            Map<String, Object> connected = rest.postForObject("/mucp/connect?key=" + item[0], null, Map.class);
+            assertNotNull(connected, item[0]);
+            assertEquals(item[1], connected.get("connector"), item[0]);
+            assertNotNull(connected.get("sessionId"), item[0]);
+            assertTrue(String.valueOf(connected.get("mcpServer"))
+                    .contains(String.valueOf(connected.get("sessionId"))), item[0]);
 
-            String invokeUrl = "/mucp/invoke/" + key + "?capability=" + item[3];
-            if ("query".equals(item[3])) {
-                invokeUrl += "&sql=SELECT%201%20AS%20ok";
+            String url = "/mucp/invoke/" + item[0] + "?capability=" + item[2];
+            if ("query".equals(item[2])) {
+                url += "&sql=SELECT%201%20AS%20ok";
+            } else if ("exec".equals(item[2])) {
+                url += "&command=echo+mucp-ok";
             }
-            Map<String, Object> invoked = rest.postForObject(invokeUrl, null, Map.class);
-            assertNotNull(invoked, key);
-            assertEquals(Boolean.TRUE, invoked.get("success"), key + " 能力调用失败: " + invoked.get("error"));
-            assertEquals(item[3], invoked.get("capability"));
+            Map<String, Object> invoked = rest.postForObject(url, null, Map.class);
+            assertEquals(Boolean.TRUE, invoked.get("success"), item[0] + " 能力失败: " + invoked.get("error"));
+            assertEquals(item[2], invoked.get("capability"));
             assertEquals(Boolean.TRUE, ((Map<String, Object>) invoked.get("data")).get("mock"));
 
-            Map<String, Object> closed = rest.exchange(
-                    "/mucp/session/" + key,
-                    org.springframework.http.HttpMethod.DELETE,
-                    null,
-                    Map.class).getBody();
+            Map<String, Object> closed = rest.exchange("/mucp/session/" + item[0],
+                    org.springframework.http.HttpMethod.DELETE, null, Map.class).getBody();
             assertEquals(Boolean.TRUE, closed.get("closed"));
         }
     }
 
+    @SuppressWarnings("unchecked")
     @Test
-    void coreConfigIsOverlayedFromApplicationYml() {
-        assertTrue(config.isMock());
-        assertEquals("github.com", config.getEndpoints().get("github").getEndpoint());
-        assertEquals("sample-web-driver", config.getEndpoints().get("github").getDriver());
-        assertEquals("oauth2-demo", config.getAuthStrategies().get("oauth2-demo").getId());
-        assertNotNull(config.getAuthStrategies().get("oauth2-demo").getClassName());
-        assertTrue(config.getDrivers().containsKey("sample-web-driver"));
-        assertTrue(config.getDrivers().containsKey("db-registry"));
+    void semanticEndpointsWorkAndAuditIsWritten() {
+        Map<String, Object> web = rest.getForObject(
+                "/mucp/web/fetch?key=github&url=https%3A%2F%2Fgithub.com", Map.class);
+        assertEquals(Boolean.TRUE, web.get("success"));
+
+        Map<String, Object> db = rest.getForObject(
+                "/mucp/db/query?key=mysql_local&sql=SELECT+1+AS+ok", Map.class);
+        assertEquals(Boolean.TRUE, db.get("success"));
+
+        Map<String, Object> audit = rest.getForObject("/mucp/audit", Map.class);
+        assertTrue(((List<Map<String, Object>>) audit.get("rows")).size() >= 2,
+                "每次 connect 都应写一条审计（证明数据源初始化顺序正确）");
     }
 
     @Test
-    void tamperedDownloadDriverIsRejected() {
-        RuntimeConfig config = YamlConfigLoader.loadFromClasspath("mucp-default.yml");
-        RuntimeConfig.DriverConfig bad = new RuntimeConfig.DriverConfig();
-        bad.setId("tampered-download");
-        bad.setSource("download");
-        bad.setClassName("com.omni.framework.mucp.connector.web.WebConnector");
-        bad.setLocation("file:///tmp/driver.jar");
-        bad.setSha256("0000000000000000000000000000000000000000000000000000000000000000");
-        bad.setSignature("not-a-valid-signature");
-        config.driversForWrite().put(bad.getId(), bad);
+    void catalogAndDriversEndpointsAreDiagnosable() {
+        Map<String, Object> catalog = rest.getForObject("/mucp/catalog", Map.class);
+        assertEquals(4, ((List<?>) catalog.get("connectors")).size());
 
-        MucpException exception = assertThrows(MucpException.class,
-                () -> new DefaultDriverRegistry(config));
-        assertEquals("MUCP_CONNECTOR_INTEGRITY_FAILED", exception.getCode().name());
-    }
+        Map<String, Object> endpoints = rest.getForObject("/mucp/endpoints", Map.class);
+        assertEquals(Boolean.TRUE, endpoints.get("mock"));
+        Map<String, Object> resolved = (Map<String, Object>) endpoints.get("endpoints");
+        assertTrue(resolved.containsKey("github"));
 
-    @Test
-    void builtinMailAndSshDriversStillWork() {
-        String[][] cases = {{"mail_163", "mail-connector"}, {"ssh_local", "ssh-connector"}};
-        for (String[] item : cases) {
-            Map<String, Object> connected = rest.postForObject("/mucp/connect?key=" + item[0], null, Map.class);
-            assertEquals(item[1], connected.get("connector"), "内置连接器兜底失败: " + item[0]);
-            assertNotNull(connected.get("sessionId"));
-        }
+        Map<String, Object> drivers = rest.getForObject("/mucp/drivers", Map.class);
+        assertTrue(((List<?>) drivers.get("drivers")).size() >= 6);
     }
 }

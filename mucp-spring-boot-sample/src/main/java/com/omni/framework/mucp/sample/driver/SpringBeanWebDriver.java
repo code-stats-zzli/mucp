@@ -1,11 +1,13 @@
 package com.omni.framework.mucp.sample.driver;
 
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.driver.builtin.BuiltinWebDriver;
 
 /**
- * Spring Bean 来源示例：由 @Bean 直接实例化并注入 DriverRegistry，
- * 不需要写 META-INF/services，也不需要 className 反射配置。
+ * Spring Bean 来源示例：由 {@code @Bean} 直接注入注册表，不写 META-INF/services，
+ * 也不写 className 反射配置；身份同样来自 {@link MucpDriverBinding}。
  */
+@MucpDriverBinding(id = SpringBeanWebDriver.ID, connector = "web-connector")
 public class SpringBeanWebDriver extends BuiltinWebDriver {
 
     public static final String ID = "spring-bean-web-driver";
@@ -13,10 +15,5 @@ public class SpringBeanWebDriver extends BuiltinWebDriver {
     @Override
     public String id() {
         return ID;
-    }
-
-    @Override
-    public String version() {
-        return "1.2.0";
     }
 }

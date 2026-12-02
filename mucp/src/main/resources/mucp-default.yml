@@ -1,13 +1,19 @@
 # ============================================================================
-# MUCP 内置默认配置：开箱即用（mock 模式，占位凭证）
+# MUCP v1 内置默认目录（builtin）
 #
-# 设计原则（用户少输入 / 不重复配置 / 系统内置常见信息）：
-#   1. 常见系统在代码里的 BuiltinProfiles 内置了端口/协议/大类/小类驱动/认证，
-#      端点只写"名字 + 凭证"，其余自动推断补全。
-#   2. 大类（web/database/ssh/mail）无版本概念，靠 id/class 匹配，内建兜底；
-#      只有小类驱动才带 className@version。
-#   3. 凭证只在一处声明（credentials），端点只引用，不重复。
-#   4. 就近覆盖：内置档案 < family-drivers < driver-configs < 端点显式字段。
+# 这一份文件回答三件事，别再问第四件：
+#   1. connectors  —— "能连什么"：连接器（大类）→ 型号（小类）→ 版本段 → 底层驱动类名
+#   2. mucpDrivers —— "谁来开连接"：MUCP 驱动，定义时就绑死所属连接器，无版本
+#   3. fingerprints—— "猜到是什么"：例外端口、服务特征、认得出但没建模的服务
+#
+# 覆盖规则（上层永远赢，逐字段生效）：
+#   端点显式 > 指纹识别 > 上层配置（application.yml）> 本文件 > 连接器默认型号
+#
+# 注意：
+#   · 型号的 versions[].class 是"底层驱动类名"（JDBC 驱动 / 协议实现），不是 MUCP 驱动；
+#   · MUCP 驱动没有版本概念，id 与 class 都必须全局唯一，connector 必须显式声明；
+#   · 端口归属索引由 connectors.*.systems[].ports 自动生成，同一端口被多个型号占用时
+#     该端口不进索引（必须显式写 system），需要用 fingerprints.ports 规则消歧。
 # ============================================================================
 
 runtime:
@@ -19,109 +25,487 @@ runtime:
 registry:
   signingSecret: "mucp-dev-signing-secret-change-me"
 
-# 端口指纹：可按 name 覆盖内置规则，也可新增多条（同名规则上层覆盖）。
-fingerprints:
-  - {name: ssh, port: 22, systemType: ssh, protocol: ssh, confidence: 95, priority: 10}
-  - {name: mysql, port: 3306, systemType: mysql, protocol: mysql-wire, confidence: 95}
-  - {name: mysql-alt, port: 3307, systemType: mysql, protocol: mysql-wire, confidence: 85}
-  - {name: postgres, port: 5432, systemType: postgresql, protocol: postgresql-wire, confidence: 90}
-  - {name: http, port: 80, systemType: web, protocol: http, confidence: 80}
-  - {name: https, port: 443, systemType: web, protocol: https, confidence: 85}
-  - {name: http-alt, port: 8080, systemType: web, protocol: http, confidence: 75}
-  - {name: https-alt, port: 8443, systemType: web, protocol: https, confidence: 75}
-  - {name: smtp, port: 25, systemType: mail, protocol: smtp, confidence: 80}
-  - {name: smtps, port: 465, systemType: mail, protocol: smtps, confidence: 85}
-  - {name: smtp-submission, port: 587, systemType: mail, protocol: smtp, confidence: 80}
-  - {name: pop3, port: 110, systemType: mail, protocol: pop3, confidence: 80}
-  - {name: imap, port: 143, systemType: mail, protocol: imap, confidence: 80}
-  - {name: imaps-163-qq, port: 993, systemType: mail, protocol: imaps, confidence: 90}
-  - {name: pop3s, port: 995, systemType: mail, protocol: pop3s, confidence: 85}
-  # 内网自定义端口区间示例（用户配置可用同名规则覆盖）
-  - {name: internal-web-range, portMin: 9000, portMax: 9100, systemType: web, protocol: http, confidence: 70, priority: 5}
+# ----------------------------------------------------------------------------
+# MUCP 驱动：与代码侧 @MucpDriverBinding 必须一致（id / connector / class 三项）。
+# 代码里已声明的那份是"自注册"，这里是"目录登记"；两边不一致启动即报错。
+# 上层可覆盖 className / source / location / options，但 id 与 connector 不可改。
+# ----------------------------------------------------------------------------
+mucpDrivers:
+  - id: web-driver
+    connector: web-connector
+    class: com.omni.framework.mucp.driver.builtin.BuiltinWebDriver
+    source: builtin
+    default: true
+
+  - id: database-driver
+    connector: database-connector
+    class: com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver
+    source: builtin
+    default: true
+
+  - id: ssh-driver
+    connector: ssh-connector
+    class: com.omni.framework.mucp.driver.builtin.BuiltinSshDriver
+    source: builtin
+    default: true
+
+  - id: mail-driver
+    connector: mail-connector
+    class: com.omni.framework.mucp.driver.builtin.BuiltinMailDriver
+    source: builtin
+    default: true
+
+  # 上层覆盖示例（不要在这里启用）：换驱动实现 / 换成下载的驱动
+  # - id: database-driver
+  #   connector: database-connector
+  #   class: com.example.CustomDatabaseDriver
+  #   source: download
+  #   location: "https://example.com/mucp/custom-db-driver-1.0.0.jar"
+  #   sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  #   signature: "hmac-sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 # ----------------------------------------------------------------------------
-# family-drivers：大类驱动，靠 id/class 匹配、无版本概念、内建兜底。
-# 这里不写即由四大内建驱动（BuiltinWeb/Database/Ssh/MailDriver）兜底；
-# 只有要替换"取连接行为"时才配 className（反射加载自定义大类驱动）。
+# 连接器：四大类 + 型号全量。protocol 是线路协议；ports 是该型号的标准端口；
+# host 给"开箱即用"的默认地址；auth 是默认授权类型；send 只给邮件发信侧。
 # ----------------------------------------------------------------------------
-# family-drivers:
-#   - {id: web, className: "com.example.CustomWebFamilyDriver", connectorType: web-connector}
+connectors:
+
+  # =========================== Web（默认 HTTP，不是 HTTPS）===================
+  web-connector:
+    default: generic-http
+    systems:
+      generic-http:
+        protocol: http
+        ports: [80]
+        auth: form-cookie
+      generic-https:
+        protocol: https
+        ports: [443]
+        auth: form-cookie
+
+      # SaaS / 代码托管：站点身份即型号，默认地址写死，端点只需 system + 凭证
+      github:
+        protocol: https
+        ports: [443]
+        host: github.com
+        auth: token-header
+      gitlab:
+        protocol: https
+        ports: [443]
+        host: gitlab.com
+        auth: token-header
+      gitee:
+        protocol: https
+        ports: [443]
+        host: gitee.com
+        auth: token-header
+      jenkins:
+        protocol: http
+        ports: [8080]
+        auth: form-cookie
+      jira:
+        protocol: https
+        ports: [443]
+        auth: form-cookie
+      confluence:
+        protocol: https
+        ports: [443]
+        auth: form-cookie
+      nexus:
+        protocol: http
+        ports: [8081]
+        auth: basic
+      grafana:
+        protocol: http
+        ports: [3000]
+        auth: token-header
+      kibana:
+        protocol: http
+        ports: [5601]
+        auth: basic
+      zabbix:
+        protocol: http
+        ports: [8082]
+        auth: form-cookie
+      sonarqube:
+        protocol: http
+        ports: [9000]
+        auth: token-header
+      nacos:
+        protocol: http
+        ports: [8848]
+        auth: token-header
+      apollo:
+        protocol: http
+        ports: [8070]
+        auth: token-header
+      prometheus:
+        protocol: http
+        ports: [9090]
+        auth: basic
+      nextcloud:
+        protocol: https
+        ports: [443]
+        auth: form-cookie
+
+  # =========================== 数据库（JDBC）=================================
+  # versions[].class = 底层 JDBC 驱动类名；版本段按点分段比较，缺失回落第一段。
+  database-connector:
+    default: mysql
+    systems:
+      mysql:
+        protocol: mysql
+        ports: [3306]
+        auth: password
+        versions:
+          - range: ">=8.0"
+            class: com.mysql.cj.jdbc.Driver
+            jar: mysql-connector-j
+          - range: "*"
+            class: com.mysql.jdbc.Driver
+            jar: mysql-connector-java
+      oracle:
+        protocol: oracle
+        ports: [1521]
+        auth: password
+        versions:
+          - range: ">=12"
+            class: oracle.jdbc.OracleDriver
+          - range: "*"
+            class: oracle.jdbc.driver.OracleDriver
+      postgresql:
+        protocol: postgresql
+        ports: [5432]
+        auth: password
+        versions:
+          - range: "*"
+            class: org.postgresql.Driver
+            jar: postgresql
+      sqlserver:
+        protocol: sqlserver
+        ports: [1433]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.microsoft.sqlserver.jdbc.SQLServerDriver
+            jar: mssql-jdbc
+      mariadb:
+        protocol: mariadb
+        ports: [3307]
+        auth: password
+        versions:
+          - range: "*"
+            class: org.mariadb.jdbc.Driver
+            jar: mariadb-java-client
+      tidb:
+        protocol: mysql
+        ports: [4000]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.mysql.cj.jdbc.Driver
+            jar: mysql-connector-j
+      oceanbase:
+        protocol: oceanbase
+        ports: [2881]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.oceanbase.jdbc.Driver
+            jar: oceanbase-client
+      starrocks:
+        protocol: mysql
+        ports: [9030]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.mysql.cj.jdbc.Driver
+            jar: mysql-connector-j
+      dameng:
+        protocol: dm
+        ports: [5236]
+        auth: password
+        versions:
+          - range: "*"
+            class: dm.jdbc.driver.DmDriver
+            jar: DmJdbcDriver18
+      kingbase:
+        protocol: kingbase
+        ports: [54321]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.kingbase8.Driver
+            jar: kingbase8
+      gaussdb:
+        protocol: gaussdb
+        ports: [8000]
+        auth: password
+        versions:
+          - range: "*"
+            class: org.postgresql.Driver
+            jar: opengauss-jdbc
+      db2:
+        protocol: db2
+        ports: [50000]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.ibm.db2.jcc.DB2Driver
+            jar: db2jcc4
+      clickhouse:
+        protocol: clickhouse
+        ports: [8123]
+        auth: password
+        versions:
+          - range: "*"
+            class: com.clickhouse.jdbc.ClickHouseDriver
+            jar: clickhouse-jdbc
+
+  # =========================== SSH ===========================================
+  ssh-connector:
+    default: linux
+    systems:
+      linux:
+        protocol: ssh
+        ports: [22]
+        auth: password
+      windows:
+        protocol: ssh
+        ports: [22]
+        auth: password
+      network-device:
+        protocol: ssh
+        ports: [22]
+        auth: password
+      jump-host:
+        protocol: ssh
+        ports: [2222]
+        auth: password
+      linux-key:
+        protocol: ssh
+        ports: [22]
+        auth: password
+        subsystem: sftp
+
+  # =========================== 邮件 ==========================================
+  # host 是收信服务器默认地址；send 是发信侧（SMTP），缺省沿用协议默认端口。
+  mail-connector:
+    default: generic-imaps
+    systems:
+      generic-imaps:
+        protocol: imaps
+        ports: [993]
+        auth: imap-password
+        send:
+          protocol: smtps
+          port: 465
+      generic-imap:
+        protocol: imap
+        ports: [143]
+        auth: imap-password
+        send:
+          protocol: smtp
+          port: 25
+      mail-163:
+        protocol: imaps
+        ports: [993]
+        host: imap.163.com
+        auth: imap-password
+        send:
+          protocol: smtps
+          host: smtp.163.com
+          port: 465
+      mail-126:
+        protocol: imaps
+        ports: [993]
+        host: imap.126.com
+        auth: imap-password
+        send:
+          protocol: smtps
+          host: smtp.126.com
+          port: 465
+      mail-qq:
+        protocol: imaps
+        ports: [993]
+        host: imap.qq.com
+        auth: imap-password
+        send:
+          protocol: smtps
+          host: smtp.qq.com
+          port: 465
+      mail-gmail:
+        protocol: imaps
+        ports: [993]
+        host: imap.gmail.com
+        auth: imap-password
+        send:
+          protocol: smtps
+          host: smtp.gmail.com
+          port: 465
+      mail-outlook:
+        protocol: imaps
+        ports: [993]
+        host: outlook.office365.com
+        auth: imap-password
+        send:
+          protocol: smtp
+          host: smtp.office365.com
+          port: 587
+      mail-aliyun:
+        protocol: imaps
+        ports: [993]
+        host: imap.aliyun.com
+        auth: imap-password
+        send:
+          protocol: smtps
+          host: smtp.aliyun.com
+          port: 465
+      mail-sina:
+        protocol: imaps
+        ports: [993]
+        host: imap.sina.com
+        auth: imap-password
+        send:
+          protocol: smtps
+          host: smtp.sina.com
+          port: 465
+      mail-exchange:
+        protocol: imaps
+        ports: [993]
+        auth: imap-password
+        send:
+          protocol: smtp
+          port: 587
 
 # ----------------------------------------------------------------------------
-# driver-configs：公共驱动配置，按 id 定义一次，端点用 driverConfig 引用。
-# 只有小类驱动才需要 className@version；四种来源 builtin/classpath/download/database。
+# 授权策略：内置 5 种（form-cookie / token-header / basic / password / imap-password）。
+# 自定义只需给 id + class，同 id 覆盖内置。
 # ----------------------------------------------------------------------------
-# driver-configs:
-#   - {id: mysql-8, className: "com.omni...BuiltinDatabaseDriver", version: "8.0.36",
-#      source: classpath, driverClass: "com.mysql.cj.jdbc.Driver", databaseType: mysql,
-#      systemTypes: [mysql], connectorType: database-connector, priority: 100}
-#   - {id: remote-web, source: download, className: "com.example.RemoteWebDriver", version: "2.0.0",
-#      connectorType: web-connector, location: "https://example.com/driver.jar",
-#      sha256: "...", signature: "...", priority: 200}
-#   - {id: db-registry, source: database, location: "jdbc:mysql://host:3306/mucp",
-#      query: "SELECT id, class_name, version, connector_type, system_types FROM drivers WHERE enabled=1"}
-
-# ----------------------------------------------------------------------------
-# drivers：与 driver-configs 等价的旧写法（source 驱动声明），保留以兼容四种来源。
-# 四大内置驱动带最小必要参数；数据库无全局默认类名，需给 databaseType。
-# ----------------------------------------------------------------------------
-drivers:
-  - {id: web-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver", connectorType: web-connector, priority: 10, authStrategy: form-cookie}
-  - {id: database-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver", databaseType: mysql, connectorType: database-connector, priority: 10}
-  - {id: ssh-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinSshDriver", connectorType: ssh-connector, priority: 10}
-  - {id: mail-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinMailDriver", connectorType: mail-connector, priority: 10}
-
-# 授权策略：内置 5 种兜底；自定义用 className 反射加载并按 id 覆盖。
 authStrategies:
-  - {id: form-cookie, description: "表单登录 + Cookie（Web 默认兜底）"}
-  - {id: token-header, description: "Authorization 请求头令牌"}
-  - {id: basic, description: "Basic 认证（高风险）"}
-  - {id: password, description: "密码认证（数据库/SSH 默认兜底）"}
-  - {id: imap-password, description: "IMAP 密码（邮件默认兜底）"}
-  # - {id: oauth2, className: "com.example.OAuth2Strategy", description: "自定义 OAuth2 授权"}
+  - id: form-cookie
+    description: 表单登录 + Cookie（Web 默认）
+  - id: token-header
+    description: Authorization / X-Token 请求头令牌
+  - id: basic
+    description: HTTP Basic（明文口令，风险标记）
+  - id: password
+    description: 用户名口令（数据库 / SSH 默认）
+  - id: imap-password
+    description: 邮箱口令 / 授权码（邮件默认）
+  # - id: oauth2
+  #   class: com.example.OAuth2AuthStrategy
+  #   description: 自定义 OAuth2
 
 # ----------------------------------------------------------------------------
-# endpoints：极简配置——只写"名字 + 凭证"。
-# 名字即小类（github / gitee / mail_163 / mysql_local / ssh_local），
-# 地址/端口/大类/连接器/驱动/认证全部由内置档案自动推断补全。
+# 识别规则：只补三类信息（标准端口归属由 connectors 的 ports 自动生成，不必重复写）
+#   1. ports      —— 例外端口 / 端口段 / 冲突端口消歧
+#   2. services   —— 非端口证据：协议横幅、响应头、版本抽取
+#   3. unsupported—— 认得出但没建模的服务，直接给明确提示而不是乱猜
+# 上层同 name 覆盖。
 # ----------------------------------------------------------------------------
-endpoints:
-  github:
-    credential: vault://test/github
-  gitee:
-    credential: vault://test/gitee
-  mail_163:
-    credential: vault://test/mail_163
-  mail_qq:
-    credential: vault://test/mail_qq
-  mysql_local:
-    credential: vault://test/mysql_local
-  ssh_local:
-    credential: vault://test/ssh_local
+fingerprints:
+  ports:
+    # 冲突端口消歧：22 被多个 SSH 型号占用，默认判给 linux
+    - {name: ssh, port: 22, connector: ssh-connector, system: linux, protocol: ssh, confidence: 95}
+    - {name: ssh-alt, port: 2222, connector: ssh-connector, system: jump-host, protocol: ssh, confidence: 90}
+    # 3306 被 mysql / 部分云数据库共用，默认判给 mysql
+    - {name: mysql, port: 3306, connector: database-connector, system: mysql, protocol: mysql, confidence: 95}
+    - {name: postgresql, port: 5432, connector: database-connector, system: postgresql, protocol: postgresql, confidence: 90}
+    - {name: oracle, port: 1521, connector: database-connector, system: oracle, protocol: oracle, confidence: 90}
+    - {name: sqlserver, port: 1433, connector: database-connector, system: sqlserver, protocol: sqlserver, confidence: 90}
+    # Web：80 默认 HTTP，443 默认 HTTPS（宁可按 http，不要默认 https）
+    - {name: http, port: 80, connector: web-connector, system: generic-http, protocol: http, confidence: 85}
+    - {name: https, port: 443, connector: web-connector, system: generic-https, protocol: https, confidence: 85}
+    # 内网 Web 端口段：只判大类，型号交给显式配置或端口索引
+    - {name: intranet-web, portMin: 9000, portMax: 9100, connector: web-connector, protocol: http, confidence: 60}
+    # 邮件：993 在多个厂商型号间共用，统一按 imaps 处理
+    - {name: imaps, port: 993, connector: mail-connector, system: generic-imaps, protocol: imaps, confidence: 90}
+    - {name: imap, port: 143, connector: mail-connector, system: generic-imap, protocol: imap, confidence: 85}
+    - {name: smtp, port: 25, connector: mail-connector, protocol: smtp, confidence: 80}
+    - {name: smtps, port: 465, connector: mail-connector, protocol: smtps, confidence: 85}
+    - {name: submission, port: 587, connector: mail-connector, protocol: smtp, confidence: 80}
+    - {name: pop3, port: 110, connector: mail-connector, protocol: pop3, confidence: 80}
+    - {name: pop3s, port: 995, connector: mail-connector, protocol: pop3s, confidence: 85}
 
-# 凭证只在一处声明，端点只引用；绝不进入代码库或日志。
-credentials:
-  github:
-    type: "TOKEN"
-    username: "<YOUR_GITHUB_USERNAME>"
-    secret: "<YOUR_GITHUB_PERSONAL_ACCESS_TOKEN>"
-  gitee:
-    type: "PASSWORD"
-    username: "<YOUR_GITEE_USERNAME>"
-    secret: "<YOUR_GITEE_PASSWORD>"
-  mail_163:
-    type: "PASSWORD"
-    username: "<YOUR_163_EMAIL>@163.com"
-    secret: "<YOUR_163_APP_PASSWORD>"
-  mail_qq:
-    type: "PASSWORD"
-    username: "<YOUR_QQ_NUMBER>@qq.com"
-    secret: "<YOUR_QQ_APP_PASSWORD>"
-  mysql_local:
-    type: "PASSWORD"
-    username: "<YOUR_MYSQL_USER>"
-    secret: "<YOUR_MYSQL_PASSWORD>"
-  ssh_local:
-    type: "PASSWORD"
-    username: "<YOUR_SSH_USER>"
-    secret: "<YOUR_SSH_PASSWORD>"
+  services:
+    - name: ssh-banner
+      banner: "^SSH-2\\.0"
+      connector: ssh-connector
+      system: linux
+      protocol: ssh
+      versionRegex: "SSH-2\\.0-([A-Za-z0-9\\._]+)"
+      confidence: 95
+    - name: mysql-banner
+      banner: "(?i)mysql_native_password|mariadb|tidb"
+      connector: database-connector
+      system: mysql
+      protocol: mysql
+      versionRegex: "([0-9]+\\.[0-9]+\\.[0-9]+)"
+      confidence: 95
+    - name: postgresql-banner
+      banner: "(?i)postgresql"
+      connector: database-connector
+      system: postgresql
+      protocol: postgresql
+      versionRegex: "PostgreSQL\\s+([0-9]+\\.[0-9]+)"
+      confidence: 90
+    - name: oracle-banner
+      banner: "(?i)oracle"
+      connector: database-connector
+      system: oracle
+      protocol: oracle
+      versionRegex: "([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)"
+      confidence: 90
+    - name: jenkins-header
+      header:
+        X-Jenkins: ".+"
+      connector: web-connector
+      system: jenkins
+      protocol: http
+      versionRegex: "([0-9]+\\.[0-9]+)"
+      confidence: 95
+    - name: gitlab-header
+      header:
+        x-gitlab-meta: ".+"
+      connector: web-connector
+      system: gitlab
+      protocol: https
+      confidence: 90
+    - name: kibana-header
+      header:
+        kbn-name: "(?i)kibana"
+      connector: web-connector
+      system: kibana
+      protocol: http
+      versionRegex: "([0-9]+\\.[0-9]+\\.[0-9]+)"
+      confidence: 90
+    - name: grafana-banner
+      banner: "(?i)grafana"
+      connector: web-connector
+      system: grafana
+      protocol: http
+      confidence: 85
+    - name: nacos-banner
+      banner: "(?i)nacos"
+      connector: web-connector
+      system: nacos
+      protocol: http
+      confidence: 85
+    - name: exchange-header
+      header:
+        x-owa-version: ".+"
+      connector: mail-connector
+      system: mail-exchange
+      protocol: imaps
+      confidence: 85
+
+  unsupported:
+    - {port: 6379, hint: "Redis（MUCP v1 未建模，请用 SDK 或自行扩展连接器）"}
+    - {port: 27017, hint: "MongoDB（MUCP v1 未建模）"}
+    - {port: 5672, hint: "RabbitMQ AMQP（MUCP v1 未建模）"}
+    - {port: 9092, hint: "Kafka（MUCP v1 未建模）"}
+    - {port: 2181, hint: "ZooKeeper（MUCP v1 未建模）"}
+    - {port: 9200, hint: "Elasticsearch（MUCP v1 未建模）"}
+    - {port: 11211, hint: "Memcached（MUCP v1 未建模）"}
+    - {port: 3389, hint: "RDP（MUCP v1 只做 SSH，不做远程桌面）"}

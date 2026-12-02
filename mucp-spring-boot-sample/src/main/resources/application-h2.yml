@@ -2,7 +2,7 @@
 # 集成测试固定使用该 profile，不依赖本机 MySQL。
 spring:
   datasource:
-    url: "jdbc:h2:mem:mucp_driver_db;DB_CLOSE_DELAY=-1"
+    url: "jdbc:h2:mem:mucp_sample;DB_CLOSE_DELAY=-1"
     username: sa
     password: ""
     driver-class-name: org.h2.Driver

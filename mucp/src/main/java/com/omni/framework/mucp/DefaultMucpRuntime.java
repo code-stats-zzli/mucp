@@ -27,12 +27,13 @@ import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.probe.DefaultProbeEngine;
-import com.omni.framework.mucp.probe.FingerprintTable;
 import com.omni.framework.mucp.probe.ProbeEngine;
 import com.omni.framework.mucp.resolver.ConnectorDownloader;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ConnectorResolver;
+import com.omni.framework.mucp.resolver.EndpointResolver;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
+import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import com.omni.framework.mucp.session.DefaultSessionManager;
 import com.omni.framework.mucp.session.SessionManager;
@@ -46,11 +47,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 默认编排：连接器（统一能力层）与驱动（类名+版本的连接/授权实现）两条独立注册表。
+ * 默认编排：端点解析结果 → 该连接器的驱动 → 连接 → 授权 → 会话 → 能力移交。
  *
- * <p>connect 链路：endpoint → 选择驱动 → 由驱动的 connectorType 找到连接器 →
- * PROBE → RESOLVE → VERIFY → DRIVER.connect + AUTH → SESSION → HANDOFF。
- * invoke 只走连接器；close 只走驱动。</p>
+ * <p>连接器负责探测与能力，驱动负责类加载/取连接/授权；两者通过端点解析结果里的
+ * connector 与 mucpDriver 绑定，运行期不再做任何"按类型选举"。</p>
  */
 public class DefaultMucpRuntime implements MucpRuntime {
 
@@ -84,9 +84,7 @@ public class DefaultMucpRuntime implements MucpRuntime {
         this.driverRegistry = driverRegistry == null
                 ? new DefaultDriverRegistry(config) : driverRegistry;
         ConnectorDownloader downloader = new ConnectorDownloader(this.connectorRegistry);
-        FingerprintTable fingerprintTable = FingerprintTable.defaults();
-        fingerprintTable.addAll(config.getFingerprints());
-        this.probeEngine = new DefaultProbeEngine(this.connectorRegistry, fingerprintTable);
+        this.probeEngine = new DefaultProbeEngine(this.connectorRegistry);
         this.connectorResolver = new ConnectorResolver(this.connectorRegistry, downloader);
         this.authStrategyRegistry = authStrategyRegistry == null
                 ? new DefaultAuthStrategyRegistry(config) : authStrategyRegistry;
@@ -108,43 +106,17 @@ public class DefaultMucpRuntime implements MucpRuntime {
         result.setRequestId(request.getRequestId());
         result.getTrace().add(request.toJson());
 
-        Endpoint endpoint = Endpoint.of(request.getEndpoint(), request.getPort());
-        RuntimeConfig.EndpointConfig endpointConfig = findEndpointConfig(endpoint, request);
+        ResolvedEndpoint resolved = resolveTarget(request);
+        Endpoint endpoint = Endpoint.of(resolved.getHost(), resolved.getPort());
 
-        // 1) 选择驱动：端点显式指定优先；否则按系统类型/连接器类型选举最优
-        String driverRef = resolveDriverRef(request, endpointConfig);
-        DriverDescriptor driverDescriptor = selectDriver(driverRef, endpointConfig, request);
+        // 1) 驱动：解析阶段已确认属于该连接器，这里只按 id 取实例
+        DriverDescriptor driverDescriptor = driverRegistry.descriptor(resolved.getMucpDriverId());
         if (driverDescriptor == null || driverDescriptor.getDriver() == null) {
             throw MucpException.of(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "无法选择驱动: " + driverRef, request.getRequestId());
+                    "驱动未注册: " + resolved.getMucpDriverId(), request.getRequestId());
         }
         MucpDriver driver = driverDescriptor.getDriver();
-        String connectorType = driverDescriptor.getConnectorType();
-
-        ConnectorConfig connectorConfig = buildConnectorConfig(endpoint, driverDescriptor, endpointConfig);
-
-        // 2) PROBE：系统信息交流与协议识别（走统一连接器）
-        SystemDescriptor descriptor = probeEngine.probe(endpoint, connectorType, connectorConfig);
-        result.setDescriptor(descriptor);
-        result.getTrace().add(descriptor.toJson());
-        if ("unknown".equalsIgnoreCase(descriptor.getSystemType())) {
-            // 驱动已显式选中时允许继续，避免指纹表未覆盖的新类型被卡死
-            if (driverRef == null) {
-                throw MucpException.of(MucpErrorCode.MUCP_PROTOCOL_UNKNOWN,
-                        "无法识别端点协议，请指定驱动", request.getRequestId());
-            }
-            descriptor.setSystemType(driverDescriptor.getSystemTypes().isEmpty()
-                    ? "unknown" : driverDescriptor.getSystemTypes().get(0));
-        }
-
-        // 3) RESOLVE：连接器能力清单解析（纯能力描述，无驱动分发信息）
-        ConnectorManifest manifest = connectorResolver.resolve(descriptor);
-        result.setManifest(manifest);
-        result.getTrace().add(JsonUtil.write(resolveMessage(request, manifest)));
-
-        // 4) VERIFY：校验对象是驱动描述符（下载/签名信息归驱动配置），失败即拒绝加载
-        IntegrityVerifier.validate(manifest);
-        IntegrityVerifier.verify(driverDescriptor, config.getSigningSecret());
+        String connectorType = resolved.getConnectorId();
 
         MucpConnector connector = connectorRegistry.get(connectorType);
         if (connector == null) {
@@ -152,156 +124,122 @@ public class DefaultMucpRuntime implements MucpRuntime {
                     "连接器未加载: " + connectorType, request.getRequestId());
         }
 
-        // 5) CONNECT + AUTH：由驱动 load() → getConnection() → authenticate()
+        ConnectorConfig connectorConfig = buildConnectorConfig(resolved);
+        result.getTrace().add(JsonUtil.write(resolved.toMap()));
+
+        // 2) PROBE：连上去确认协议；探测不出时回落到解析结果
+        SystemDescriptor descriptor = probeEngine.probe(endpoint, connectorType, connectorConfig);
+        if ("unknown".equalsIgnoreCase(descriptor.getSystemType())) {
+            descriptor = new SystemDescriptor(resolved.getSystemKey(), resolved.getProtocol(),
+                    resolved.getVersion(), 100);
+            descriptor.setConnector(connectorType);
+            descriptor.setConnectorVersion(connector.manifest().getVersion());
+        }
+        result.setDescriptor(descriptor);
+        result.getTrace().add(descriptor.toJson());
+
+        // 3) RESOLVE：连接器能力清单
+        ConnectorManifest manifest = connectorResolver.resolve(descriptor);
+        result.setManifest(manifest);
+        result.getTrace().add(JsonUtil.write(resolveMessage(request, manifest)));
+        IntegrityVerifier.validate(manifest);
+        IntegrityVerifier.verify(driverDescriptor, config.getSigningSecret());
+
+        // 4) CONNECT + AUTH
         Connection connection = driver.getConnection(endpoint, connectorConfig);
         if (connection instanceof ManagedConnection) {
-            ((ManagedConnection) connection).setDriverKey(driverDescriptor.key());
+            ((ManagedConnection) connection).setDriverKey(driverDescriptor.getId());
         }
         AuthResult authResult = authBroker.authenticate(driver, connection,
-                request.getCredentialRef(), connectorConfig);
+                resolved.getCredentialRef(), connectorConfig);
         result.setAuthResult(authResult);
 
-        // 6) CAPABILITIES：由统一连接器描述能力
+        // 5) 能力与会话
         CapabilityHint hint = connector.describeCapabilities(connection);
         result.setCapabilityHint(hint);
 
-        // 7) SESSION：托管会话，绑定连接器类型与驱动身份
         MucpSession session = sessionManager.create(descriptor, authResult, endpoint,
-                request.getCredentialRef(), connection.id());
+                resolved.getCredentialRef(), connection.id());
         session.setConnector(connectorType);
         result.setSession(session);
         connections.put(session.getSessionId(), connection);
-        driverBySession.put(session.getSessionId(), driverDescriptor.key());
+        driverBySession.put(session.getSessionId(), driverDescriptor.getId());
         result.getTrace().add(JsonUtil.write(sessionMessage(session)));
 
-        // 8) HANDOFF：移交能力入口给 MCP
         CapabilityHandoff handoff = handoffBridge.handoff(session, hint);
         result.setHandoff(handoff);
         result.getTrace().add(handoff.toJson());
 
         result.setElapsedMs(System.currentTimeMillis() - started);
-        LOG.info("mucp connect done requestId={} sessionId={} connector={} driver={} elapsedMs={}",
+        LOG.info("mucp connect done requestId={} sessionId={} connector={} driver={} system={} elapsedMs={}",
                 request.getRequestId(), session.getSessionId(), connectorType,
-                driverDescriptor.key(), result.getElapsedMs());
+                driverDescriptor.getId(), resolved.getSystemKey(), result.getElapsedMs());
         return result;
     }
 
-    private RuntimeConfig.EndpointConfig findEndpointConfig(Endpoint endpoint, ConnectRequest request) {
-        for (RuntimeConfig.EndpointConfig ec : config.getEndpoints().values()) {
-            if (ec.getEndpoint() != null && ec.getEndpoint().equalsIgnoreCase(endpoint.getHost())
-                    && ec.getPort() != null && ec.getPort() == endpoint.getPort()) {
-                return ec;
+    /** 有 key 用解析结果；没有 key 就地把请求当临时端点解析一遍。 */
+    private ResolvedEndpoint resolveTarget(ConnectRequest request) {
+        String key = request.getEndpointKey();
+        if (key != null && !key.trim().isEmpty()) {
+            ResolvedEndpoint resolved = config.resolved(key);
+            if (resolved == null) {
+                throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+                        "未配置的端点: " + key);
+            }
+            return resolved;
+        }
+        RuntimeConfig.EndpointConfig adhoc = new RuntimeConfig.EndpointConfig();
+        adhoc.setEndpoint(request.getEndpoint());
+        adhoc.setPort(request.getPort());
+        adhoc.setCredentialRef(request.getCredentialRef());
+        String preferred = request.getPreferredConnector();
+        if (preferred != null && !preferred.trim().isEmpty()) {
+            if (config.getCatalog().driver(preferred) != null) {
+                adhoc.setMucpDriver(preferred);
+            } else {
+                adhoc.setConnector(preferred);
             }
         }
-        return null;
+        return EndpointResolver.resolve("adhoc", adhoc, config.getCatalog());
     }
 
-    /** 端点配置优先，其次请求里的 preferredConnector 字段（兼容旧语义）。 */
-    private String resolveDriverRef(ConnectRequest request, RuntimeConfig.EndpointConfig endpointConfig) {
-        if (endpointConfig != null && endpointConfig.driverRef() != null) {
-            return endpointConfig.driverRef();
-        }
-        return request.getPreferredConnector();
-    }
-
-    /**
-     * 驱动选择：显式引用 → 小类 systemType → 大类连接器默认驱动 → 指纹推断。
-     *
-     * <p>小类（github / mysql / 163 / linux）先按精确 systemType 命中；未命中时
-     * 映射到大类连接器（web/database/ssh/mail-connector）取默认驱动，实现"配置小类
-     * 自动关联大类驱动与连接"。四大类默认驱动由 ServiceLoader 发现的 builtin 提供。</p>
-     */
-    private DriverDescriptor selectDriver(String driverRef, RuntimeConfig.EndpointConfig endpointConfig,
-                                          ConnectRequest request) throws MucpException {
-        if (driverRef != null && !driverRef.trim().isEmpty()) {
-            DriverDescriptor descriptor = driverRegistry.resolve(driverRef.trim());
-            if (descriptor == null) {
-                throw MucpException.of(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                        "指定的驱动不存在: " + driverRef, request.getRequestId());
-            }
-            return descriptor;
-        }
-        String systemType = endpointConfig == null ? null : endpointConfig.getSystemType();
-        DriverDescriptor bySystem = selectBySystemType(systemType);
-        if (bySystem != null) {
-            return bySystem;
-        }
-        // 无端点配置时靠指纹表推断系统类型，再走同一套小类→大类关联
-        return selectBySystemType(inferSystemType(request));
-    }
-
-    /** 小类 systemType → 精确驱动 → 大类连接器默认驱动。 */
-    private DriverDescriptor selectBySystemType(String systemType) {
-        if (systemType == null || systemType.trim().isEmpty()) {
-            return null;
-        }
-        DriverDescriptor bySystem = driverRegistry.bestForSystemType(systemType);
-        if (bySystem != null) {
-            return bySystem;
-        }
-        String connectorType = com.omni.framework.mucp.probe.SystemTypeFamily.connectorTypeOf(systemType);
-        if (connectorType == null) {
-            return null;
-        }
-        return driverRegistry.bestForConnector(connectorType);
-    }
-
-    private String inferSystemType(ConnectRequest request) {
-        FingerprintTable table = FingerprintTable.defaults();
-        table.addAll(config.getFingerprints());
-        return table.systemType(request.getPort());
-    }
-
-    private ConnectorConfig buildConnectorConfig(Endpoint endpoint, DriverDescriptor driver,
-                                                 RuntimeConfig.EndpointConfig endpointConfig) {
+    private ConnectorConfig buildConnectorConfig(ResolvedEndpoint resolved) {
         Map<String, String> options = new LinkedHashMap<String, String>();
-        if (endpointConfig != null) {
-            if (endpointConfig.getHomeUrl() != null) {
-                options.put("homeUrl", endpointConfig.getHomeUrl());
-            }
-            if (endpointConfig.getSystemType() != null) {
-                options.put("systemType", endpointConfig.getSystemType());
-            }
+        put(options, "systemType", resolved.getSystemKey());
+        put(options, "protocol", resolved.getProtocol());
+        put(options, "homeUrl", resolved.getHomeUrl());
+        put(options, "subsystem", resolved.getSubsystem());
+        put(options, "driverClass", resolved.getDriverClassName());
+        if ("database-connector".equals(resolved.getConnectorId())) {
+            put(options, "databaseType", resolved.getSystemKey());
         }
-        // 驱动自身的选项（jdbcUrlTemplate / ssh.user 等），使同一连接器下多驱动差异配置
-        options.putAll(driver.getOptions());
-        if (driver.getDatabaseType() != null) {
-            options.put("databaseType", driver.getDatabaseType());
-        }
-        if (driver.getDriverClass() != null) {
-            options.put("driverClass", driver.getDriverClass());
-        }
-        // 大类驱动加载的是小类驱动类：按端点小类从内置档案补齐 className@version / databaseType。
-        // 就近覆盖：驱动描述符已显式声明的优先，否则取档案默认。
-        String systemType = endpointConfig == null ? null : endpointConfig.getSystemType();
-        com.omni.framework.mucp.profile.BuiltinProfiles.Profile profile =
-                com.omni.framework.mucp.profile.BuiltinProfiles.of(systemType);
-        if (profile != null) {
-            if (options.get("driverClass") == null && profile.getDriverClass() != null) {
-                options.put("driverClass", profile.getDriverClass());
-            }
-            if (options.get("databaseType") == null && "database".equals(profile.getFamily())) {
-                options.put("databaseType", systemType);
-            }
-            if (options.get("driverVersion") == null && profile.getDriverVersion() != null) {
-                options.put("driverVersion", profile.getDriverVersion());
+        if (resolved.getSendHost() != null) {
+            put(options, "send.host", resolved.getSendHost());
+            put(options, "send.protocol", resolved.getSendProtocol());
+            if (resolved.getSendPort() != null) {
+                put(options, "send.port", String.valueOf(resolved.getSendPort()));
             }
         }
-        ConnectorConfig connectorConfig = new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
-        // 授权策略就近覆盖：端点显式覆盖 > 驱动描述符 > 内置小类档案默认
-        String strategyId = endpointConfig != null && endpointConfig.getAuthStrategy() != null
-                ? endpointConfig.getAuthStrategy() : driver.getAuthStrategy();
-        if (strategyId == null && profile != null) {
-            strategyId = profile.getAuthStrategy();
-        }
+        ConnectorConfig connectorConfig =
+                new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
+        String strategyId = resolved.getAuth();
         if (strategyId != null) {
             AuthStrategy strategy = authStrategyRegistry.get(strategyId);
-            if (strategy != null) {
-                connectorConfig.setAuthStrategy(strategy);
-                LOG.info("auth strategy bound driver={} strategy={}", driver.getId(), strategy.id());
+            if (strategy == null) {
+                throw new MucpException(MucpErrorCode.MUCP_AUTH_REQUIRED,
+                        "授权策略未注册: " + strategyId);
             }
+            connectorConfig.setAuthStrategy(strategy);
+            LOG.info("auth strategy bound driver={} strategy={}",
+                    resolved.getMucpDriverId(), strategy.id());
         }
         return connectorConfig;
+    }
+
+    private static void put(Map<String, String> options, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            options.put(key, value);
+        }
     }
 
     @Override
@@ -345,9 +283,9 @@ public class DefaultMucpRuntime implements MucpRuntime {
     @Override
     public void close(String sessionId) {
         Connection connection = connections.remove(sessionId);
-        String driverKey = driverBySession.remove(sessionId);
-        if (connection != null && driverKey != null) {
-            MucpDriver driver = driverRegistry.getByKey(driverKey);
+        String driverId = driverBySession.remove(sessionId);
+        if (connection != null && driverId != null) {
+            MucpDriver driver = driverRegistry.driver(driverId);
             if (driver != null) {
                 driver.close(connection);
             }

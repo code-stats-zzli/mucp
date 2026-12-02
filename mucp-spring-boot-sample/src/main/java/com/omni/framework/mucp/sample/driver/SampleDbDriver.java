@@ -1,27 +1,18 @@
 package com.omni.framework.mucp.sample.driver;
 
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver;
 
 /**
- * database 来源示例：驱动行从 mucp_driver 表读出后按 class_name 反射实例化。
- * 关联 database-connector 连接器，负责连接与授权，与能力层彻底分离。
+ * 自定义数据库驱动示例：一个驱动服务所有数据库型号，具体 JDBC 类名由型号的版本段给出。
  */
+@MucpDriverBinding(id = SampleDbDriver.ID, connector = "database-connector")
 public class SampleDbDriver extends BuiltinDatabaseDriver {
 
-    public static final String ID = "db-web-driver";
+    public static final String ID = "sample-db-driver";
 
     @Override
     public String id() {
         return ID;
-    }
-
-    @Override
-    public String version() {
-        return "3.0.0";
-    }
-
-    @Override
-    public String connectorType() {
-        return "database-connector";
     }
 }

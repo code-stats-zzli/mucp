@@ -9,6 +9,9 @@ import java.util.List;
 /** 连接器通用基类：清单加载、能力线索、mock 探测描述。 */
 public abstract class AbstractConnector implements MucpConnector {
 
+    /** 连接器自身协议级探测的置信度：端口归属由目录指纹判定，连接器只确认"协议对了"。 */
+    public static final int MOCK_CONFIDENCE = 90;
+
     private final ConnectorManifest manifest;
 
     protected AbstractConnector(String manifestId) {

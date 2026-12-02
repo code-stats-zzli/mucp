@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.ManagedConnection;
@@ -14,11 +15,10 @@ import jakarta.mail.Session;
 import jakarta.mail.Store;
 
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Properties;
 
 /** 邮件内置驱动：IMAP/IMAPS 会话建立与授权。 */
+@MucpDriverBinding(id = "mail-driver", connector = "mail-connector", defaultDriver = true)
 public class BuiltinMailDriver extends AbstractDriver {
 
     @Override
@@ -29,22 +29,6 @@ public class BuiltinMailDriver extends AbstractDriver {
     @Override
     public String connectorType() {
         return "mail-connector";
-    }
-
-    @Override
-    public String version() {
-        return "1.0.0";
-    }
-
-    @Override
-    public List<String> systemTypes() {
-        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
-                com.omni.framework.mucp.probe.SystemTypeFamily.MAIL);
-    }
-
-    @Override
-    public List<String> protocols() {
-        return Arrays.asList("imap", "imaps", "smtp", "pop3");
     }
 
     /** 邮件默认驱动类：Jakarta Mail Session。 */

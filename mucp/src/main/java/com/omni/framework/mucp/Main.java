@@ -9,6 +9,7 @@ import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
+import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import com.omni.framework.mucp.util.JsonUtil;
 import com.omni.framework.mucp.util.YamlConfigLoader;
@@ -25,9 +26,9 @@ import java.util.Map;
  * MUCP 测试入口：跑通 Probe → Resolve → Verify → Auth → Session → Handoff 全链路。
  *
  * <pre>
- * java -jar target/mucp-1.0.0-exec.jar                 # mock 全流程
- * java -jar target/mucp-1.0.0-exec.jar --brief         # 只打印阶段摘要
- * java -jar target/mucp-1.0.0-exec.jar config/mucp-test.yml  # 真实账号模式
+ * java -jar target/mucp-1.0.0-exec.jar                       # 内置目录 + 内置演示端点（mock）
+ * java -jar target/mucp-1.0.0-exec.jar --brief                # 只打印阶段摘要
+ * java -jar target/mucp-1.0.0-exec.jar config/mucp-test.yml   # 用自己的端点覆盖内置目录
  * </pre>
  */
 public final class Main {
@@ -61,42 +62,52 @@ public final class Main {
         out(" 统一接入控制面 · Probe / Resolve / Verify / Auth / Session / Handoff");
         line('=');
 
-        RuntimeConfig config;
+        RuntimeConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
         if (new File(configPath).isFile()) {
             config = YamlConfigLoader.load(configPath);
-            out(" 配置来源: " + configPath);
+            out(" 配置来源: " + configPath + "（覆盖内置目录）");
         } else {
-            config = YamlConfigLoader.loadFromClasspath("mucp-default.yml");
-            out(" 配置来源: classpath:mucp-default.yml (内置真实端点 + 占位凭证)");
+            YamlConfigLoader.applyRaw(config, demoOverlay());
+            YamlConfigLoader.finish(config);
+            out(" 配置来源: classpath:mucp-default.yml + 内置演示端点（占位凭证）");
         }
         out(" 运行模式: " + (config.isMock() ? "MOCK 全流程模拟（不联网）" : "LIVE 真实目标连接"));
+        out(" 目录规模: 连接器 " + config.getCatalog().connectors().size()
+                + " 个 / 驱动 " + config.getCatalog().drivers().size()
+                + " 个 / 端口冲突 " + config.getCatalog().ambiguousPorts().size() + " 处（需显式指定 system）");
 
         ConnectorRegistry registry = new ServiceLoaderConnectorRegistry();
         out("");
         out("[连接器] ServiceLoader 发现 " + registry.all().size()
                 + " 个（新增实现类 + SPI 注册即可扩展）:");
         for (MucpConnector connector : registry.all()) {
-            out("  - " + connector.id() + "  protocols=" + connector.protocols()
-                    + "  systemTypes=" + connector.systemTypes());
+            out("  - " + connector.id() + "  protocols=" + connector.protocols());
         }
 
         MucpRuntime runtime = MucpRuntime.create(config);
-        int total = config.getEndpoints().size();
+        int total = config.getResolved().size();
         int success = 0;
         int failed = 0;
         int index = 0;
 
-        for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
+        for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
             index++;
-            RuntimeConfig.EndpointConfig ec = entry.getValue();
+            ResolvedEndpoint resolved = entry.getValue();
             out("");
             line('-');
             out("[" + index + "/" + total + "] " + entry.getKey() + "  "
-                    + ec.getEndpoint() + ":" + ec.getPort() + "  systemType=" + ec.getSystemType()
-                    + "  driver=" + ec.driverRef());
+                    + resolved.getConnectorId() + "/" + resolved.getSystemKey()
+                    + "  " + resolved.getHost() + ":" + resolved.getPort()
+                    + "  protocol=" + resolved.getProtocol()
+                    + "  driver=" + resolved.getMucpDriverId());
+            out("  RESOLVED  driverClass=" + (resolved.getDriverClassName() == null
+                            ? "(驱动内置默认)" : resolved.getDriverClassName())
+                    + "  auth=" + resolved.getAuth()
+                    + "  sources=" + resolved.getSources());
             try {
-                ConnectRequest request = new ConnectRequest(
-                        ec.getEndpoint(), ec.getPort(), ec.credentialRef(), ec.driverRef());
+                ConnectRequest request = new ConnectRequest();
+                request.setEndpointKey(entry.getKey());
+                request.setCredentialRef(resolved.getCredentialRef());
                 MucpResult result = runtime.connect(request);
 
                 SystemDescriptor descriptor = result.getDescriptor();
@@ -106,8 +117,7 @@ public final class Main {
                         + "  banner=" + descriptor.getBanner());
                 ConnectorManifest manifest = result.getManifest();
                 out("  RESOLVE   connector=" + manifest.getId() + "@" + manifest.getVersion()
-                        + "  protocols=" + manifest.getProtocols()
-                        + "  systemTypes=" + manifest.getSystemTypes());
+                        + "  protocols=" + manifest.getProtocols());
                 out("  VERIFY    manifest OK | driver signature OK | permissions=" + manifest.getPermissions());
                 out("  AUTH      scheme=" + result.getAuthResult().getAuthScheme()
                         + "  tokenRef=" + result.getAuthResult().getTokenRef() + "（凭证已脱敏）");
@@ -121,7 +131,7 @@ public final class Main {
                 String capability = capabilityFor(manifest.getId());
                 if (capability != null) {
                     CapabilityInvocation invocation = runtime.invoke(session.getSessionId(),
-                            capability, paramsFor(manifest.getId(), ec));
+                            capability, paramsFor(manifest.getId(), resolved));
                     out("  INVOKE    " + capability + "  success=" + invocation.isSuccess()
                             + "  elapsedMs=" + invocation.getElapsedMs()
                             + "  data=" + shortJson(JsonUtil.write(invocation.getData())));
@@ -149,6 +159,45 @@ public final class Main {
         line('=');
         out(" 汇总: 成功 " + success + " / " + total + "，失败 " + failed + "，活动会话已全部回收");
         line('=');
+    }
+
+    /** 内置演示端点：四类各一个，只写 system + 凭证引用，其余由目录补齐。 */
+    private static Map<String, Object> demoOverlay() {
+        Map<String, Object> root = new LinkedHashMap<String, Object>();
+
+        Map<String, Object> endpoints = new LinkedHashMap<String, Object>();
+        endpoints.put("github", endpoint("web-connector", "github", null, "vault://demo/github"));
+        endpoints.put("mysql_demo", endpoint("database-connector", "mysql", "127.0.0.1", "vault://demo/mysql"));
+        endpoints.put("ssh_demo", endpoint("ssh-connector", "linux", "127.0.0.1", "vault://demo/ssh"));
+        endpoints.put("mail_demo", endpoint("mail-connector", "mail-163", null, "vault://demo/mail"));
+        root.put("endpoints", endpoints);
+
+        Map<String, Object> credentials = new LinkedHashMap<String, Object>();
+        for (String key : new String[]{"github", "mysql", "ssh", "mail"}) {
+            credentials.put(key, credentials());
+        }
+        root.put("credentials", credentials);
+        return root;
+    }
+
+    private static Map<String, Object> endpoint(String connector, String system, String host,
+                                               String credential) {
+        Map<String, Object> values = new LinkedHashMap<String, Object>();
+        values.put("connector", connector);
+        values.put("system", system);
+        if (host != null) {
+            values.put("host", host);
+        }
+        values.put("credential", credential);
+        return values;
+    }
+
+    private static Map<String, Object> credentials() {
+        Map<String, Object> values = new LinkedHashMap<String, Object>();
+        values.put("type", "PASSWORD");
+        values.put("username", "<YOUR_USER>");
+        values.put("secret", "<YOUR_SECRET>");
+        return values;
     }
 
     private static void line(char c) {
@@ -179,15 +228,10 @@ public final class Main {
         return null;
     }
 
-    private static Map<String, String> paramsFor(String connectorId, RuntimeConfig.EndpointConfig ec) {
+    private static Map<String, String> paramsFor(String connectorId, ResolvedEndpoint resolved) {
         Map<String, String> params = new LinkedHashMap<String, String>();
         if ("web-connector".equals(connectorId)) {
-            String url = ec.getHomeUrl();
-            if (url == null || url.isEmpty()) {
-                String protocol = ec.getPort() == 443 ? "https" : "http";
-                url = protocol + "://" + ec.getEndpoint() + ":" + ec.getPort();
-            }
-            params.put("url", url);
+            params.put("url", resolved.getHomeUrl());
         } else if ("database-connector".equals(connectorId)) {
             params.put("sql", "SELECT 1 AS ok");
         } else if ("ssh-connector".equals(connectorId)) {
@@ -201,12 +245,5 @@ public final class Main {
 
     private static String shortJson(String json) {
         return json == null ? "" : (json.length() <= 160 ? json : json.substring(0, 160) + "...");
-    }
-
-    private static String abbreviate(String value) {
-        if (value == null || value.length() <= 16) {
-            return value;
-        }
-        return value.substring(0, 16) + "...";
     }
 }
