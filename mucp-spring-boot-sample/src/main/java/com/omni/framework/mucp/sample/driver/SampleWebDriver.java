@@ -1,15 +1,12 @@
 package com.omni.framework.mucp.sample.driver;
 
-import com.omni.framework.mucp.connector.web.WebConnector;
-import com.omni.framework.mucp.message.ConnectorManifest;
-
-import java.util.Arrays;
+import com.omni.framework.mucp.driver.builtin.BuiltinWebDriver;
 
 /**
- * classpath 来源示例：实现 SPI（此处继承内置 Web 连接器以复用真实 HTTP 逻辑），
- * 只换 id / manifest 即可作为新驱动被反射加载。
+ * classpath 来源示例：驱动实现 MucpDriver（此处继承内置 Web 驱动复用真实 HTTP 逻辑），
+ * 以 className + version 被反射加载，关联 web-connector 连接器。
  */
-public class SampleWebDriver extends WebConnector {
+public class SampleWebDriver extends BuiltinWebDriver {
 
     public static final String ID = "sample-web-driver";
 
@@ -19,8 +16,7 @@ public class SampleWebDriver extends WebConnector {
     }
 
     @Override
-    public ConnectorManifest manifest() {
-        return SampleManifests.signed(ID, "2.1.0", SampleWebDriver.class.getName(),
-                Arrays.asList("https", "http"), Arrays.asList("web"), Arrays.asList("fetchPage"));
+    public String version() {
+        return "2.1.0";
     }
 }

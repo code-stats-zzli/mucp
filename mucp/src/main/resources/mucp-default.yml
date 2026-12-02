@@ -28,24 +28,33 @@ fingerprints:
   # 示例：内网自定义端口区间（用户配置可用同名规则覆盖）
   - {name: internal-web-range, portMin: 9000, portMax: 9100, systemType: web, protocol: http, confidence: 70, priority: 5}
 
-# 驱动注册表：一切皆是驱动。
-# 驱动身份 = className@version：同一系统类型下可并存多个驱动（一对多），
-# 由 priority > version > 内置兜底 选举最优；id 只是逻辑别名，用于端点引用与兼容旧配置。
-# 默认内置四个驱动：web / database / ssh / mail，className 即连接器实现类。
+# 连接器与驱动是两条独立配置线：
+#   connectors: 统一能力层（web/database/ssh/mail），由 ServiceLoader 发现内置实现；
+#   drivers:    JDBC 式实现，身份 className@version，必须关联 connectorType，
+#               负责 connect + authenticate；同一连接器类型下可挂多个驱动（一对多）。
+# 内置四个驱动由 META-INF/services/...MucpDriver 发现，这里仅对四个做逻辑 id 与策略覆盖。
 drivers:
-  - {id: web-connector, source: builtin, className: "com.omni.framework.mucp.connector.web.WebConnector", version: "1.0.0", priority: 10, authStrategy: form-cookie}
-  - {id: database-connector, source: builtin, className: "com.omni.framework.mucp.connector.database.DatabaseConnector", version: "1.0.0", priority: 10}
-  - {id: ssh-connector, source: builtin, className: "com.omni.framework.mucp.connector.ssh.SshConnector", version: "1.0.0", priority: 10}
-  - {id: mail-connector, source: builtin, className: "com.omni.framework.mucp.connector.mail.MailConnector", version: "1.0.0", priority: 10}
-  # 示例：类路径反射加载自定义驱动（className 必须实现 MucpConnector）
-  # - {id: my-web, source: classpath, className: "com.example.MyWebDriver", version: "2.1.0",
-  #    systemTypes: [web], protocols: [https], priority: 100, authStrategy: token-header}
+  - {id: web-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver", version: "1.0.0", connectorType: web-connector, priority: 10, authStrategy: form-cookie}
+  - {id: database-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver", version: "1.0.0", connectorType: database-connector, priority: 10}
+  - {id: ssh-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinSshDriver", version: "1.0.0", connectorType: ssh-connector, priority: 10}
+  - {id: mail-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinMailDriver", version: "1.0.0", connectorType: mail-connector, priority: 10}
+  # 示例：同一 database 连接器下再挂 mysql/oracle/pg 三个驱动（类名相同、版本与配置不同）
+  # - {id: mysql-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
+  #    version: "8.0.36", connectorType: database-connector, systemTypes: [mysql], priority: 100,
+  #    options: {jdbcDriver: "com.mysql.cj.jdbc.Driver", jdbcUrlTemplate: "jdbc:mysql://{host}:{port}/mucp"}}
+  # - {id: oracle-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
+  #    version: "19.3.0", connectorType: database-connector, systemTypes: [oracle], priority: 100,
+  #    options: {jdbcDriver: "oracle.jdbc.OracleDriver", jdbcUrlTemplate: "jdbc:oracle:thin:@{host}:{port}:orcl"}}
+  # - {id: pg-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
+  #    version: "42.7.0", connectorType: database-connector, systemTypes: [postgresql], priority: 100,
+  #    options: {jdbcDriver: "org.postgresql.Driver", jdbcUrlTemplate: "jdbc:postgresql://{host}:{port}/mucp"}}
   # 示例：下载驱动（sha256/signature 校验通过后才反射加载）
   # - {id: remote-web, source: download, className: "com.example.RemoteWebDriver", version: "2.0.0",
-  #    location: "https://example.com/drivers/web-2.0.0.jar", sha256: "...", signature: "...", priority: 200}
-  # 示例：数据库驱动表（location=jdbcUrl, query 返回 id/class_name/version 等列）
+  #    connectorType: web-connector, location: "https://example.com/drivers/web-2.0.0.jar",
+  #    sha256: "...", signature: "...", priority: 200}
+  # 示例：数据库驱动表（location=jdbcUrl, query 返回 id/class_name/version/connector_type 等列）
   # - {id: db-registry, source: database, location: "jdbc:mysql://host:3306/mucp",
-  #    query: "SELECT id, class_name, version, system_types, protocols FROM drivers WHERE enabled=1"}
+  #    query: "SELECT id, class_name, version, connector_type, system_types, protocols FROM drivers WHERE enabled=1"}
 
 # 授权策略：内置 5 种兜底；自定义用 className 反射加载并按 id 覆盖
 authStrategies:
@@ -60,39 +69,39 @@ endpoints:
   github:
     endpoint: "github.com"
     port: 443
-    connector: "web-connector"
+    driver: "web-driver"
     systemType: "web"
     homeUrl: "https://github.com/login"
     credentialRef: "vault://test/github"
   gitee:
     endpoint: "gitee.com"
     port: 443
-    connector: "web-connector"
+    driver: "web-driver"
     systemType: "web"
     homeUrl: "https://gitee.com/login"
     credentialRef: "vault://test/gitee"
   mail_163:
     endpoint: "imap.163.com"
     port: 993
-    connector: "mail-connector"
+    driver: "mail-driver"
     systemType: "mail"
     credentialRef: "vault://test/mail_163"
   mail_qq:
     endpoint: "imap.qq.com"
     port: 993
-    connector: "mail-connector"
+    driver: "mail-driver"
     systemType: "mail"
     credentialRef: "vault://test/mail_qq"
   mysql_local:
     endpoint: "127.0.0.1"
     port: 3306
-    connector: "database-connector"
+    driver: "database-driver"
     systemType: "mysql"
     credentialRef: "vault://test/mysql_local"
   ssh_local:
     endpoint: "127.0.0.1"
     port: 22
-    connector: "ssh-connector"
+    driver: "ssh-driver"
     systemType: "ssh"
     credentialRef: "vault://test/ssh_local"
 

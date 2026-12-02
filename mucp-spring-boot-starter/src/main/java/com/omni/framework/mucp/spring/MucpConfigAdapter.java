@@ -65,6 +65,7 @@ public final class MucpConfigAdapter {
             if (item.getVersion() != null) {
                 driver.setVersion(item.getVersion());
             }
+            driver.setConnectorType(item.getConnectorType());
             if (item.getSource() != null) {
                 driver.setSource(item.getSource());
             }
@@ -84,6 +85,7 @@ public final class MucpConfigAdapter {
             }
             driver.setAuthStrategy(item.getAuthStrategy());
             driver.setQuery(item.getQuery());
+            driver.setOptions(item.getOptions());
             config.driversForWrite().put(driver.getId(), driver);
         }
 
@@ -106,6 +108,7 @@ public final class MucpConfigAdapter {
             RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
             endpoint.setEndpoint(item.getEndpoint());
             endpoint.setPort(item.getPort());
+            endpoint.setDriver(item.getDriver());
             endpoint.setConnector(item.getConnector());
             endpoint.setCredentialRef(item.getCredentialRef());
             endpoint.setSystemType(item.getSystemType());

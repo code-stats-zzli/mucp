@@ -120,6 +120,7 @@ public final class YamlConfigLoader {
             RuntimeConfig.EndpointConfig ec = new RuntimeConfig.EndpointConfig();
             ec.setEndpoint(str(values.get("endpoint")));
             ec.setPort(integer(values.get("port")));
+            ec.setDriver(str(values.get("driver")));
             ec.setConnector(str(values.get("connector")));
             ec.setCredentialRef(str(values.get("credentialRef")));
             ec.setSystemType(str(values.get("systemType")));
@@ -186,6 +187,7 @@ public final class YamlConfigLoader {
             driver.setId(str(values.get("id")));
             driver.setClassName(str(values.get("className")));
             driver.setVersion(str(values.get("version")) == null ? "1.0.0" : str(values.get("version")));
+            driver.setConnectorType(str(values.get("connectorType")));
             String source = str(values.get("source"));
             if (source != null) {
                 driver.setSource(source);
@@ -208,6 +210,7 @@ public final class YamlConfigLoader {
             driver.setJdbcDriver(str(values.get("jdbcDriver")));
             driver.setUsername(str(values.get("username")));
             driver.setPassword(str(values.get("password")));
+            driver.setOptions(strMap(values.get("options")));
             if (driver.getId() != null) {
                 config.driversForWrite().put(driver.getId(), driver);
             }
@@ -225,6 +228,20 @@ public final class YamlConfigLoader {
                 config.authStrategiesForWrite().put(strategy.getId(), strategy);
             }
         }
+    }
+
+    private static Map<String, String> strMap(Object value) {
+        Map<String, String> result = new LinkedHashMap<String, String>();
+        if (value instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                String key = str(entry.getKey());
+                String val = str(entry.getValue());
+                if (key != null && val != null) {
+                    result.put(key, val);
+                }
+            }
+        }
+        return result;
     }
 
     private static List<String> strList(Object value) {

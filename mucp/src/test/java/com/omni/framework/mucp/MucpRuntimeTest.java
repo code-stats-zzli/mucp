@@ -52,10 +52,10 @@ class MucpRuntimeTest {
         for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
             RuntimeConfig.EndpointConfig ec = entry.getValue();
             ConnectRequest request = new ConnectRequest(
-                    ec.getEndpoint(), ec.getPort(), ec.getCredentialRef(), ec.getConnector());
+                    ec.getEndpoint(), ec.getPort(), ec.getCredentialRef(), ec.driverRef());
             MucpResult result = runtime.connect(request);
 
-            assertEquals(ec.getConnector(), result.getDescriptor().getConnector());
+            assertNotNull(result.getDescriptor().getConnector());
             assertNotNull(result.getManifest());
             assertNotNull(result.getAuthResult().getTokenRef());
             assertNotNull(result.getCapabilityHint().getCapabilities());
@@ -74,7 +74,7 @@ class MucpRuntimeTest {
     @Test
     void plaintextCredentialRefIsRejected() {
         ConnectRequest request = new ConnectRequest(
-                "github.com", 443, "plaintext-credential-must-be-rejected", "web-connector");
+                "github.com", 443, "plaintext-credential-must-be-rejected", "web-driver");
         MucpException exception = assertThrows(MucpException.class, request::validate);
         assertEquals(MucpErrorCode.MUCP_AUTH_REQUIRED, exception.getCode());
     }
@@ -103,7 +103,7 @@ class MucpRuntimeTest {
     void closedSessionIsRejected() {
         RuntimeConfig config = config();
         MucpRuntime runtime = MucpRuntime.create(config);
-        ConnectRequest request = new ConnectRequest("github.com", 443, "vault://test/github", "web-connector");
+        ConnectRequest request = new ConnectRequest("github.com", 443, "vault://test/github", "web-driver");
         MucpSession session = runtime.connect(request).getSession();
         runtime.close(session.getSessionId());
         assertThrows(MucpException.class, () -> runtime.getSession(session.getSessionId()));
@@ -116,19 +116,19 @@ class MucpRuntimeTest {
         for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
             RuntimeConfig.EndpointConfig ec = entry.getValue();
             ConnectRequest request = new ConnectRequest(
-                    ec.getEndpoint(), ec.getPort(), ec.getCredentialRef(), ec.getConnector());
+                    ec.getEndpoint(), ec.getPort(), ec.getCredentialRef(), ec.driverRef());
             MucpResult result = runtime.connect(request);
 
-            String connectorId = ec.getConnector();
+            String driverRef = ec.driverRef();
             String capability;
             Map<String, String> params = new HashMap<String, String>();
-            if ("web-connector".equals(connectorId)) {
+            if ("web-driver".equals(driverRef)) {
                 capability = "fetchPage";
                 params.put("url", "https://" + ec.getEndpoint() + ":" + ec.getPort());
-            } else if ("database-connector".equals(connectorId)) {
+            } else if ("database-driver".equals(driverRef)) {
                 capability = "query";
                 params.put("sql", "SELECT 1 AS ok");
-            } else if ("ssh-connector".equals(connectorId)) {
+            } else if ("ssh-driver".equals(driverRef)) {
                 capability = "exec";
                 params.put("command", "echo mucp-ok");
             } else {
@@ -137,9 +137,9 @@ class MucpRuntimeTest {
             }
 
             CapabilityInvocation invocation = runtime.invoke(result.getSession().getSessionId(), capability, params);
-            assertTrue(invocation.isSuccess(), "能力调用失败: " + connectorId);
+            assertTrue(invocation.isSuccess(), "能力调用失败: " + driverRef);
             assertEquals(capability, invocation.getCapability());
-            assertEquals(connectorId, invocation.getConnectorId());
+            assertEquals(result.getDescriptor().getConnector(), invocation.getConnectorId());
             assertEquals(result.getSession().getSessionId(), invocation.getSessionId());
             assertNotNull(invocation.getData());
             assertTrue(invocation.getData() instanceof Map);
@@ -153,7 +153,7 @@ class MucpRuntimeTest {
     void unsupportedCapabilityIsRejected() {
         MucpRuntime runtime = MucpRuntime.create(config());
         MucpSession session = runtime.connect(new ConnectRequest(
-                "github.com", 443, "vault://test/github", "web-connector")).getSession();
+                "github.com", 443, "vault://test/github", "web-driver")).getSession();
         MucpException exception = assertThrows(MucpException.class,
                 () -> runtime.invoke(session.getSessionId(), "dropTable", Collections.<String, String>emptyMap()));
         assertEquals(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED, exception.getCode());
@@ -164,7 +164,7 @@ class MucpRuntimeTest {
     void invokeOnClosedSessionIsRejected() {
         MucpRuntime runtime = MucpRuntime.create(config());
         MucpSession session = runtime.connect(new ConnectRequest(
-                "github.com", 443, "vault://test/github", "web-connector")).getSession();
+                "github.com", 443, "vault://test/github", "web-driver")).getSession();
         runtime.close(session.getSessionId());
         assertThrows(MucpException.class,
                 () -> runtime.invoke(session.getSessionId(), "fetchPage", Collections.<String, String>emptyMap()));
@@ -210,18 +210,18 @@ class MucpRuntimeTest {
         custom.setProtocols(Collections.singletonList("test-protocol"));
         config.driversForWrite().put(custom.getId(), custom);
 
-        DriverRegistry registry = new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
-        assertEquals(5, registry.all().size());
+        DriverRegistry registry = new DefaultDriverRegistry(config);
+        assertEquals(5, registry.descriptors().size());
         assertNotNull(registry.get("test-reflection-driver"));
         DriverDescriptor descriptor = registry.descriptor("test-reflection-driver");
         assertEquals("2.1.0", descriptor.getVersion());
         assertEquals("classpath", descriptor.getSource());
         assertTrue(descriptor.getPriority() >= 100);
-        assertEquals(1, registry.findBySystemType("test-system").size());
-        assertEquals(1, registry.findBySystemType("web").size());
-        assertNotNull(registry.best("web"));
-        assertEquals("web-connector", registry.best("web").getId());
-        assertTrue(registry.best("web").isBuiltin());
+        assertEquals(1, registry.descriptorsForSystemType("test-system").size());
+        assertEquals(1, registry.descriptorsForConnector("web-connector").size());
+        assertNotNull(registry.bestForConnector("web-connector"));
+        assertEquals("web-driver", registry.bestForConnector("web-connector").getId());
+        assertTrue(registry.bestForConnector("web-connector").isBuiltin());
     }
 
     @Test
@@ -235,25 +235,25 @@ class MucpRuntimeTest {
         config.driversForWrite().put(bad.getId(), bad);
 
         MucpException exception = assertThrows(MucpException.class,
-                () -> new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry()));
+                () -> new DefaultDriverRegistry(config));
         assertEquals(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED, exception.getCode());
     }
 
     @Test
     void fourBuiltinDriversHaveStableClassNameVersionIdentity() {
         RuntimeConfig config = config();
-        DriverRegistry registry = new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
+        DriverRegistry registry = new DefaultDriverRegistry(config);
 
         // 默认内置四个驱动，身份均为 className@version
         assertEquals(4, registry.descriptors().size());
         assertNotNull(registry.descriptorByKey(
-                "com.omni.framework.mucp.connector.web.WebConnector@1.0.0"));
+                "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver@1.0.0"));
         assertNotNull(registry.descriptorByKey(
-                "com.omni.framework.mucp.connector.database.DatabaseConnector@1.0.0"));
+                "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver@1.0.0"));
         assertNotNull(registry.descriptorByKey(
-                "com.omni.framework.mucp.connector.ssh.SshConnector@1.0.0"));
+                "com.omni.framework.mucp.driver.builtin.BuiltinSshDriver@1.0.0"));
         assertNotNull(registry.descriptorByKey(
-                "com.omni.framework.mucp.connector.mail.MailConnector@1.0.0"));
+                "com.omni.framework.mucp.driver.builtin.BuiltinMailDriver@1.0.0"));
         for (DriverDescriptor descriptor : registry.descriptors()) {
             assertTrue(descriptor.key().contains("@"), "身份必须含版本: " + descriptor.key());
             assertNotNull(descriptor.getClassName());
@@ -267,23 +267,63 @@ class MucpRuntimeTest {
         alternate.setId("web-alt");
         alternate.setClassName("com.omni.framework.mucp.fixtures.TestDriver");
         alternate.setSource("classpath");
+        alternate.setConnectorType("web-connector");
         alternate.setVersion("9.9.9");
         alternate.setSystemTypes(Collections.singletonList("web"));
         alternate.setProtocols(Collections.singletonList("test-protocol"));
         alternate.setPriority(50);
         config.driversForWrite().put(alternate.getId(), alternate);
 
-        DriverRegistry registry = new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
+        DriverRegistry registry = new DefaultDriverRegistry(config);
 
         // 一个 web 类型下同时存在内置驱动与新驱动，身份各自独立
-        assertTrue(registry.descriptorsFor("web").size() >= 2);
+        assertTrue(registry.descriptorsForConnector("web-connector").size() >= 2);
         assertNotNull(registry.descriptorByKey(
-                "com.omni.framework.mucp.connector.web.WebConnector@1.0.0"));
+                "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver@1.0.0"));
         assertNotNull(registry.descriptorByKey(
                 "com.omni.framework.mucp.fixtures.TestDriver@9.9.9"));
         // id 查询仍兼容：返回优先级最高的那个
         assertNotNull(registry.descriptor("web-alt"));
         assertNotNull(registry.get("web-alt"));
+    }
+
+    @Test
+    void oneConnectorCanHostMultipleJdbcStyleDrivers() {
+        RuntimeConfig config = config();
+        // 同一 database 连接器下挂三个 JDBC 式驱动：mysql / oracle / postgresql，
+        // 各自以 className + version 为身份，通过 connectorType 关联同一个连接器。
+        String[][] vendors = {
+                {"mysql-driver", "8.0.36", "mysql"},
+                {"oracle-driver", "19.3.0", "oracle"},
+                {"pg-driver", "42.7.0", "postgresql"}
+        };
+        for (String[] vendor : vendors) {
+            RuntimeConfig.DriverConfig driver = new RuntimeConfig.DriverConfig();
+            driver.setId(vendor[0]);
+            driver.setClassName("com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver");
+            driver.setVersion(vendor[1]);
+            driver.setSource("classpath");
+            driver.setConnectorType("database-connector");
+            driver.setSystemTypes(Collections.singletonList(vendor[2]));
+            driver.setPriority(100);
+            config.driversForWrite().put(driver.getId(), driver);
+        }
+
+        DriverRegistry registry = new DefaultDriverRegistry(config);
+        // 三个厂商驱动 + 内置数据库驱动都挂在 database-connector 下
+        assertTrue(registry.descriptorsForConnector("database-connector").size() >= 4);
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver@8.0.36"));
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver@19.3.0"));
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver@42.7.0"));
+        // 每个驱动都能解析到同一个连接器类型，但实例身份不同
+        for (String[] vendor : vendors) {
+            DriverDescriptor descriptor = registry.descriptor(vendor[0]);
+            assertEquals("database-connector", descriptor.getConnectorType());
+            assertNotNull(registry.resolveDriver(vendor[0]));
+        }
     }
 
     @Test

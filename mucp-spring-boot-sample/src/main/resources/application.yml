@@ -21,6 +21,7 @@ spring:
 
 # ============ MUCP 配置 ============
 # 覆盖优先级：classpath:mucp-default.yml < application.yml < profile/环境变量 < MucpDriverCustomizer < 自定义 @Bean
+# 两条独立配置线：connectors（统一能力层，内置四个由 ServiceLoader 发现）与 drivers（JDBC 式实现，className@version）
 mucp:
   base-config: classpath:mucp-default.yml
 
@@ -50,12 +51,14 @@ mucp:
       priority: 50
 
   # 2) 驱动四种来源中的两种写在这里；另两种见 SampleDriverConfiguration
+  # 每个驱动都是 className + version 身份，通过 connectorType 关联统一连接器
   drivers:
     # 来源二：classpath 反射加载（无需 META-INF/services）
     - id: sample-web-driver
       source: classpath
       class-name: com.omni.framework.mucp.sample.driver.SampleWebDriver
       version: 2.1.0
+      connector-type: web-connector
       system-types: [web]
       protocols: [https, http]
       priority: 100
@@ -68,7 +71,7 @@ mucp:
       jdbc-driver: ${spring.datasource.driver-class-name}
       username: ${spring.datasource.username}
       password: ${spring.datasource.password}
-      query: "SELECT id, class_name, version, system_types, protocols, priority, auth_strategy FROM mucp_driver WHERE enabled = TRUE"
+      query: "SELECT id, class_name, version, connector_type, system_types, protocols, priority, auth_strategy FROM mucp_driver WHERE enabled = TRUE"
       priority: 80
 
   # 3) 授权策略：className 反射加载，驱动描述用 auth-strategy 绑定
@@ -77,33 +80,33 @@ mucp:
       class-name: com.omni.framework.mucp.sample.auth.OAuth2DemoStrategy
       description: 配置声明的 OAuth2 演示策略
 
-  # 4) 端点：同名覆盖内置默认；connector 可指向任意来源的驱动
+  # 4) 端点：选择具体 driver（逻辑 id 或 className@version）
   endpoints:
     github:
       endpoint: github.com
       port: 443
-      connector: sample-web-driver
+      driver: sample-web-driver
       credential-ref: vault://sample/github
       system-type: web
       home-url: https://github.com/login
     gitee:
       endpoint: gitee.com
       port: 443
-      connector: web-connector
+      driver: web-driver
       credential-ref: vault://sample/gitee
       system-type: web
       home-url: https://gitee.com/login
     demo-db-web:
       endpoint: demo.internal
       port: 8088
-      connector: db-web-driver
+      driver: db-web-driver
       credential-ref: vault://sample/demo
-      system-type: web
+      system-type: mysql
       home-url: http://demo.internal:8088
     spring-bean-demo:
       endpoint: bean.internal
       port: 443
-      connector: spring-bean-web-driver
+      driver: spring-bean-web-driver
       credential-ref: vault://sample/bean
       system-type: web
       home-url: https://bean.internal/login

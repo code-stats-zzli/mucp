@@ -60,6 +60,7 @@ public class MucpController {
             item.put("id", descriptor.getId());
             item.put("key", descriptor.key());
             item.put("className", descriptor.getClassName());
+            item.put("connectorType", descriptor.getConnectorType());
             item.put("source", descriptor.getSource());
             item.put("version", descriptor.getVersion());
             item.put("priority", descriptor.getPriority());
@@ -102,7 +103,7 @@ public class MucpController {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
         ConnectRequest request = new ConnectRequest(endpoint.getEndpoint(), endpoint.getPort(),
-                endpoint.getCredentialRef(), endpoint.getConnector());
+                endpoint.getCredentialRef(), endpoint.driverRef());
         MucpResult result = runtime.connect(request);
         sessionsByKey.put(key, result.getSession().getSessionId());
 
@@ -112,6 +113,7 @@ public class MucpController {
         body.put("protocol", result.getDescriptor().getProtocol());
         body.put("connector", result.getDescriptor().getConnector());
         body.put("connectorVersion", result.getDescriptor().getConnectorVersion());
+        body.put("driverRef", endpoint.driverRef());
         body.put("manifestId", result.getManifest().getId());
         body.put("authScheme", result.getAuthResult().getAuthScheme());
         body.put("tokenRef", result.getAuthResult().getTokenRef());

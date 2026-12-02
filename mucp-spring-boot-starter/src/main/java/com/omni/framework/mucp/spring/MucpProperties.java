@@ -87,6 +87,7 @@ public class MucpProperties {
         private String id;
         private String className;
         private String version;
+        private String connectorType;
         private String source;
         private String location;
         private String sha256;
@@ -100,6 +101,7 @@ public class MucpProperties {
         private Boolean enabled;
         private String authStrategy;
         private String query;
+        private java.util.Map<String, String> options = new LinkedHashMap<String, String>();
 
         public String getId() { return id; }
         public void setId(String id) { this.id = id; }
@@ -107,6 +109,8 @@ public class MucpProperties {
         public void setClassName(String className) { this.className = className; }
         public String getVersion() { return version; }
         public void setVersion(String version) { this.version = version; }
+        public String getConnectorType() { return connectorType; }
+        public void setConnectorType(String connectorType) { this.connectorType = connectorType; }
         public String getSource() { return source; }
         public void setSource(String source) { this.source = source; }
         public String getLocation() { return location; }
@@ -133,6 +137,8 @@ public class MucpProperties {
         public void setAuthStrategy(String authStrategy) { this.authStrategy = authStrategy; }
         public String getQuery() { return query; }
         public void setQuery(String query) { this.query = query; }
+        public java.util.Map<String, String> getOptions() { return options; }
+        public void setOptions(java.util.Map<String, String> options) { this.options = options; }
     }
 
     public static class AuthStrategy {
@@ -151,6 +157,7 @@ public class MucpProperties {
     public static class Endpoint {
         private String endpoint;
         private Integer port;
+        private String driver;
         private String connector;
         private String credentialRef;
         private String systemType;
@@ -160,6 +167,8 @@ public class MucpProperties {
         public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
         public Integer getPort() { return port; }
         public void setPort(Integer port) { this.port = port; }
+        public String getDriver() { return driver; }
+        public void setDriver(String driver) { this.driver = driver; }
         public String getConnector() { return connector; }
         public void setConnector(String connector) { this.connector = connector; }
         public String getCredentialRef() { return credentialRef; }

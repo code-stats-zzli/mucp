@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.sample;
 
 import com.omni.framework.mucp.RuntimeConfig;
-import com.omni.framework.mucp.connector.web.WebConnector;
 import com.omni.framework.mucp.driver.DriverDescriptor;
+import com.omni.framework.mucp.driver.builtin.BuiltinWebDriver;
 import com.omni.framework.mucp.sample.auth.BeanTokenStrategy;
 import com.omni.framework.mucp.sample.driver.SpringBeanWebDriver;
 import com.omni.framework.mucp.spring.MucpDriverCustomizer;
@@ -22,7 +22,7 @@ import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 
 /**
- * 编程式示例：下载来源驱动 + Spring Bean 驱动/授权策略。
+ * 编程式示例：download 来源驱动 + Spring Bean 驱动/授权策略。
  *
  * <p>下载驱动的 sha256 依赖实际 jar 字节、signature 依赖运行时签名密钥，
  * 因此不能静态写在 yml 里，必须在注册表创建前由 MucpDriverCustomizer 计算。</p>
@@ -42,10 +42,11 @@ public class SampleDriverConfiguration {
                 }
 
                 RuntimeConfig.DriverConfig download = new RuntimeConfig.DriverConfig();
-                download.setId("web-connector");
+                download.setId("web-driver");
                 download.setSource("download");
-                download.setClassName(WebConnector.class.getName());
+                download.setClassName(BuiltinWebDriver.class.getName());
                 download.setVersion("2.0.0");
+                download.setConnectorType("web-connector");
                 download.setSystemTypes(Arrays.asList("web"));
                 download.setProtocols(Arrays.asList("https", "http"));
                 download.setPriority(200);
@@ -76,11 +77,11 @@ public class SampleDriverConfiguration {
     }
 
     /**
-     * 三种运行形态都能拿到含 WebConnector 的 jar：
+     * 三种运行形态都能拿到含驱动实现类的 jar：
      * IDE 用本地仓库安装的核心 jar；胖 jar 从 BOOT-INF/lib 解出；普通目录则临时打包。
      */
     private static File resolveDriverJar() throws Exception {
-        URL location = WebConnector.class.getProtectionDomain().getCodeSource().getLocation();
+        URL location = BuiltinWebDriver.class.getProtectionDomain().getCodeSource().getLocation();
         if ("jar".equals(location.getProtocol())) {
             String spec = location.toExternalForm();
             int bang = spec.indexOf("!/");

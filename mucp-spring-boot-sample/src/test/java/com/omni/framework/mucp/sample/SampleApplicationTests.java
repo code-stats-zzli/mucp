@@ -49,21 +49,20 @@ class SampleApplicationTests {
         assertTrue(sources.contains("spring-bean"), "Spring Bean 驱动应存在: " + sources);
 
         assertTrue(driverPresent(drivers, "sample-web-driver", "classpath"));
-        assertTrue(driverPresent(drivers, "web-connector", "download"), "下载来源驱动应注册");
+        assertTrue(driverPresent(drivers, "web-driver", "download"), "下载来源驱动应注册");
         assertTrue(driverPresent(drivers, "db-web-driver", "database"), "数据库表驱动行应被反射加载");
 
-        // 驱动身份是 className@version：同 id 下内置与下载两个身份应共存，
-        // 而 byId 查询返回优先级最高的 download 版本。
-        long webIdentities = drivers.stream()
-                .filter(d -> "web-connector".equals(d.get("id")))
+        // 驱动身份是 className@version；每个驱动都声明 connectorType 关联统一连接器
+        long webDrivers = drivers.stream()
+                .filter(d -> "web-connector".equals(d.get("connectorType")))
                 .count();
-        assertTrue(webIdentities >= 2, "同 id 应可挂多个 className@version 身份，实际=" + webIdentities);
+        assertTrue(webDrivers >= 3, "web-connector 下应挂多个驱动，实际=" + webDrivers);
         assertTrue(drivers.stream().anyMatch(d ->
-                "web-connector".equals(d.get("id"))
-                        && String.valueOf(d.get("key")).endsWith("@1.0.0")), "内置身份应保留");
+                "web-driver".equals(d.get("id"))
+                        && String.valueOf(d.get("key")).endsWith("@2.0.0")), "下载驱动身份应注册");
         assertTrue(drivers.stream().anyMatch(d ->
-                "web-connector".equals(d.get("id"))
-                        && String.valueOf(d.get("key")).endsWith("@2.0.0")), "下载身份应注册");
+                "sample-web-driver".equals(d.get("id"))
+                        && "web-connector".equals(d.get("connectorType"))), "classpath 驱动应关联连接器");
     }
 
     @SuppressWarnings("unchecked")
@@ -129,7 +128,7 @@ class SampleApplicationTests {
     void connectThenInvokeForEachDriverSource() {
         String[][] cases = {
                 {"github", "sample-web-driver", "bean-token", "fetchPage"},
-                {"gitee", "web-connector", "oauth2-demo", "fetchPage"},
+                {"gitee", "web-driver", "oauth2-demo", "fetchPage"},
                 {"demo-db-web", "db-web-driver", "oauth2-demo", "query"},
                 {"spring-bean-demo", "spring-bean-web-driver", "form-cookie", "fetchPage"}
         };
@@ -137,8 +136,8 @@ class SampleApplicationTests {
             String key = item[0];
             Map<String, Object> connected = rest.postForObject("/mucp/connect?key=" + key, null, Map.class);
             assertNotNull(connected, key);
-            assertEquals(item[1], connected.get("connector"), key);
-            assertEquals(item[1], connected.get("manifestId"), key);
+            assertEquals(item[1], connected.get("driverRef"), key);
+            assertNotNull(connected.get("connector"), key);
             assertEquals(item[2], connected.get("authScheme"), key + " 应绑定指定授权策略");
             assertEquals(5, ((Number) connected.get("traceSize")).intValue(), key);
             assertTrue(String.valueOf(connected.get("mcpServer")).contains(String.valueOf(connected.get("sessionId"))));
@@ -166,7 +165,7 @@ class SampleApplicationTests {
     void coreConfigIsOverlayedFromApplicationYml() {
         assertTrue(config.isMock());
         assertEquals("github.com", config.getEndpoints().get("github").getEndpoint());
-        assertEquals("sample-web-driver", config.getEndpoints().get("github").getConnector());
+        assertEquals("sample-web-driver", config.getEndpoints().get("github").getDriver());
         assertEquals("oauth2-demo", config.getAuthStrategies().get("oauth2-demo").getId());
         assertNotNull(config.getAuthStrategies().get("oauth2-demo").getClassName());
         assertTrue(config.getDrivers().containsKey("sample-web-driver"));
@@ -186,7 +185,7 @@ class SampleApplicationTests {
         config.driversForWrite().put(bad.getId(), bad);
 
         MucpException exception = assertThrows(MucpException.class,
-                () -> new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry()));
+                () -> new DefaultDriverRegistry(config));
         assertEquals("MUCP_CONNECTOR_INTEGRITY_FAILED", exception.getCode().name());
     }
 
@@ -195,7 +194,7 @@ class SampleApplicationTests {
         String[][] cases = {{"mail_163", "mail-connector"}, {"ssh_local", "ssh-connector"}};
         for (String[] item : cases) {
             Map<String, Object> connected = rest.postForObject("/mucp/connect?key=" + item[0], null, Map.class);
-            assertEquals(item[1], connected.get("connector"), "内置驱动兜底失败: " + item[0]);
+            assertEquals(item[1], connected.get("connector"), "内置连接器兜底失败: " + item[0]);
             assertNotNull(connected.get("sessionId"));
         }
     }

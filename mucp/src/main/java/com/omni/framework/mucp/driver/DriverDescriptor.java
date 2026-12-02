@@ -1,27 +1,27 @@
 package com.omni.framework.mucp.driver;
 
 import com.omni.framework.mucp.RuntimeConfig;
-import com.omni.framework.mucp.connector.MucpConnector;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * 运行时驱动描述：统一表达"一切皆是驱动"。
+ * 驱动描述：JDBC 式的实现类元数据。
  *
- * <p>驱动身份为 {@code className@version}，而不是单个 id：同一个连接类型
- * （web / database / ssh / mail / queue 等）下可以同时注册多个类、多个版本，
- * 由 priority 与 version 决定谁是最优。id 只作为配置侧的逻辑别名保留。</p>
+ * <p>身份为 {@code className@version}。一个连接器类型（web/database/ssh/mail）
+ * 下可挂多个驱动实现类与版本（mysql / oracle / postgresql …），按
+ * priority &gt; version 选举。driver 必须声明 {@code connectorType}，
+ * 表明它服务于哪个统一连接器；id 只是配置侧的逻辑别名。</p>
  *
- * <p>来源 source：builtin（ServiceLoader 内置兜底）/ classpath（反射加载指定类名）/
- * download（校验后从 URL 下载 jar 加载）/ database（从数据库读取驱动行再反射加载）。</p>
+ * <p>四类来源：builtin / classpath / download / database。</p>
  */
 public class DriverDescriptor {
 
     private final String id;
     private final String className;
     private final String version;
+    private final String connectorType;
     private final String source;
     private final String location;
     private final String sha256;
@@ -32,15 +32,15 @@ public class DriverDescriptor {
     private final List<String> protocols;
     private final int priority;
     private final boolean builtin;
-    private final MucpConnector connector;
+    private final MucpDriver driver;
+    private final java.util.Map<String, String> options;
 
-    public DriverDescriptor(RuntimeConfig.DriverConfig config, MucpConnector connector) {
+    public DriverDescriptor(RuntimeConfig.DriverConfig config, MucpDriver driver) {
         this.id = config.getId();
-        // className 是驱动的物理身份：未显式配置时由连接器实现类推断，
-        // 保证 builtin / classpath / download / database 四种来源都有稳定身份。
+        this.driver = driver;
         this.className = config.getClassName() != null && !config.getClassName().trim().isEmpty()
                 ? config.getClassName()
-                : (connector == null ? null : connector.getClass().getName());
+                : (driver == null ? null : driver.getClass().getName());
         this.version = config.getVersion() == null ? "1.0.0" : config.getVersion();
         this.source = config.getSource() == null ? "builtin" : config.getSource();
         this.location = config.getLocation();
@@ -52,36 +52,43 @@ public class DriverDescriptor {
         this.protocols = new ArrayList<String>(config.getProtocols());
         this.priority = config.getPriority();
         this.builtin = "builtin".equalsIgnoreCase(source);
-        this.connector = connector;
-        if (connector != null) {
+        this.options = new java.util.LinkedHashMap<String, String>(config.getOptions());
+        // 关联的连接器类型：配置优先，其次取驱动实现类声明
+        this.connectorType = config.getConnectorType() != null && !config.getConnectorType().trim().isEmpty()
+                ? config.getConnectorType()
+                : (driver == null ? null : driver.connectorType());
+        if (driver != null) {
             if (this.systemTypes.isEmpty()) {
-                this.systemTypes.addAll(connector.systemTypes());
+                this.systemTypes.addAll(driver.systemTypes());
             }
             if (this.protocols.isEmpty()) {
-                this.protocols.addAll(connector.protocols());
+                this.protocols.addAll(driver.protocols());
             }
         }
     }
 
-    public static DriverDescriptor builtin(MucpConnector connector) {
+    public static DriverDescriptor builtin(MucpDriver driver) {
         RuntimeConfig.DriverConfig config = new RuntimeConfig.DriverConfig();
-        config.setId(connector.id());
-        config.setClassName(connector.getClass().getName());
+        config.setId(driver.id());
+        config.setClassName(driver.getClass().getName());
         config.setSource("builtin");
-        if (connector.manifest() != null) {
-            config.setVersion(connector.manifest().getVersion());
-            config.setSystemTypes(connector.systemTypes());
-            config.setProtocols(connector.protocols());
-        }
-        return new DriverDescriptor(config, connector);
+        config.setVersion(driver.version());
+        config.setConnectorType(driver.connectorType());
+        config.setSystemTypes(driver.systemTypes());
+        config.setProtocols(driver.protocols());
+        return new DriverDescriptor(config, driver);
     }
 
-    /** 驱动唯一身份：类名 + 版本。同一类型可挂多个这样的身份。 */
+    /** 驱动唯一身份：类名 + 版本。 */
     public String key() {
         return className + "@" + version;
     }
 
-    /** 选择顺序：显式配置 &gt; priority 高 &gt; 版本字符串比较 &gt; 内置兜底最后。 */
+    public String getKey() {
+        return key();
+    }
+
+    /** 选择顺序：priority 高 &gt; 内置兜底最后；同分由版本字符串决定。 */
     public int selectionScore() {
         int score = priority * 1000;
         if (builtin) {
@@ -100,6 +107,10 @@ public class DriverDescriptor {
 
     public String getVersion() {
         return version;
+    }
+
+    public String getConnectorType() {
+        return connectorType;
     }
 
     public String getSource() {
@@ -142,14 +153,18 @@ public class DriverDescriptor {
         return builtin;
     }
 
-    public MucpConnector getConnector() {
-        return connector;
+    public MucpDriver getDriver() {
+        return driver;
+    }
+
+    public java.util.Map<String, String> getOptions() {
+        return java.util.Collections.unmodifiableMap(options);
     }
 
     /** 校验签名覆盖内容：与 manifest 签名思路一致，防止驱动描述被篡改。 */
     public String signedContent() {
-        return id + "|" + version + "|" + className + "|" + source + "|" + location + "|" + join(systemTypes)
-                + "|" + join(protocols) + "|" + priority;
+        return id + "|" + version + "|" + className + "|" + connectorType + "|" + source + "|" + location
+                + "|" + join(systemTypes) + "|" + join(protocols) + "|" + priority;
     }
 
     private static String join(List<String> values) {
@@ -164,6 +179,6 @@ public class DriverDescriptor {
     }
 
     public List<String> capabilities() {
-        return Arrays.asList("probe", "connect", "authenticate", "invoke", "close");
+        return Arrays.asList("connect", "authenticate", "close");
     }
 }

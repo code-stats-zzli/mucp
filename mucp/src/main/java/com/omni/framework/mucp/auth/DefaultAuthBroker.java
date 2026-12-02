@@ -2,7 +2,7 @@ package com.omni.framework.mucp.auth;
 
 import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.Connection;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
@@ -22,7 +22,7 @@ public class DefaultAuthBroker implements AuthBroker {
     }
 
     @Override
-    public AuthResult authenticate(MucpConnector connector, Connection connection,
+    public AuthResult authenticate(MucpDriver driver, Connection connection,
                                    String credentialRef, ConnectorConfig config) throws MucpException {
         Credential credential = vault.resolve(credentialRef);
         if (!credential.hasSecret()) {
@@ -35,18 +35,18 @@ public class DefaultAuthBroker implements AuthBroker {
             }
         }
 
-        LOG.info("auth injecting credential={} connector={} strategy={}",
-                credential.describe(), connector.id(),
+        LOG.info("auth injecting credential={} driver={} strategy={}",
+                credential.describe(), driver.id(),
                 config.getAuthStrategy() == null ? "driver-native" : config.getAuthStrategy().id());
 
         // 授权策略优先：配置或驱动描述注入的策略决定如何获取 token/cookie；
         // 未注入时回落到驱动原生认证逻辑（内置兜底）。
         AuthResult result = config.getAuthStrategy() != null
                 ? config.getAuthStrategy().authenticate(connection, credential, config)
-                : connector.authenticate(connection, credential, config);
+                : driver.authenticate(connection, credential, config);
         if (result == null || !result.isSuccess()) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "认证失败 connector=" + connector.id() + " endpoint=" + connection.endpoint());
+                    "认证失败 driver=" + driver.id() + " endpoint=" + connection.endpoint());
         }
         return result;
     }

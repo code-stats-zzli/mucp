@@ -61,4 +61,11 @@ public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
         }
         return result;
     }
+
+    @Override
+    public void register(MucpConnector connector) {
+        if (connector != null && connector.id() != null) {
+            connectors.put(connector.id(), connector);
+        }
+    }
 }

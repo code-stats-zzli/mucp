@@ -9,6 +9,8 @@ import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
+import com.omni.framework.mucp.driver.MucpDriver;
+import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
@@ -22,16 +24,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * MUCP 自动装配。
+ * MUCP 自动装配：连接器注册表与驱动注册表作为两个独立 Bean。
  *
- * <p>默认提供四个可替换 Bean：RuntimeConfig / DriverRegistry / AuthStrategyRegistry /
- * MucpRuntime。用户自定义同名类型 Bean 即可整体替换（@ConditionalOnMissingBean）。</p>
- *
- * <p>另外自动收集容器中的 MucpDriverCustomizer、AuthStrategy、MucpConnector Bean：
- * 前者参与配置覆盖，后两者直接注入注册表，无需写 META-INF/services。</p>
- *
- * <p>排在 SQL 初始化自动配置之后：database 来源的驱动在构造注册表时就要查驱动表，
- * 必须等 schema.sql / data.sql 执行完毕，否则会报表不存在。</p>
+ * <p>ConnectorRegistry 持有统一能力层（web/database/ssh/mail），
+ * DriverRegistry 持有 JDBC 式驱动（className@version + connectorType）。
+ * 用户自定义同名类型 Bean 即可整体替换。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnClass(MucpRuntime.class)
@@ -50,10 +47,33 @@ public class MucpAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(ConnectorRegistry.class)
+    public ConnectorRegistry mucpConnectorRegistry(ObjectProvider<MucpConnector> connectors) {
+        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry();
+        connectors.orderedStream().forEach(registry::register);
+        return registry;
+    }
+
+    @Bean
     @ConditionalOnMissingBean(DriverRegistry.class)
     @DependsOnDatabaseInitialization
-    public DriverRegistry mucpDriverRegistry(RuntimeConfig config) {
-        return new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
+    public DriverRegistry mucpDriverRegistry(RuntimeConfig config,
+                                             ObjectProvider<MucpDriver> drivers) {
+        DriverRegistry registry = new DefaultDriverRegistry(config);
+        // Spring Bean 形式的驱动：同 className@version 覆盖配置/内置驱动，优先级 500
+        drivers.orderedStream().forEach(driver -> {
+            RuntimeConfig.DriverConfig configBean = new RuntimeConfig.DriverConfig();
+            configBean.setId(driver.id());
+            configBean.setSource("spring-bean");
+            configBean.setClassName(driver.getClass().getName());
+            configBean.setVersion("bean");
+            configBean.setConnectorType(driver.connectorType());
+            configBean.setPriority(500);
+            configBean.setSystemTypes(driver.systemTypes());
+            configBean.setProtocols(driver.protocols());
+            registry.register(new DriverDescriptor(configBean, driver));
+        });
+        return registry;
     }
 
     @Bean
@@ -68,21 +88,9 @@ public class MucpAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(MucpRuntime.class)
     public MucpRuntime mucpRuntime(RuntimeConfig config,
+                                   ConnectorRegistry connectorRegistry,
                                    DriverRegistry driverRegistry,
-                                   DefaultAuthStrategyRegistry strategyRegistry,
-                                   ObjectProvider<MucpConnector> connectors) {
-        // Spring Bean 形式的驱动：同 id 覆盖配置/内置驱动，优先级 500 高于内置兜底。
-        connectors.orderedStream().forEach(connector -> {
-            RuntimeConfig.DriverConfig descriptor = new RuntimeConfig.DriverConfig();
-            descriptor.setId(connector.id());
-            descriptor.setSource("spring-bean");
-            descriptor.setClassName(connector.getClass().getName());
-            descriptor.setVersion("bean");
-            descriptor.setPriority(500);
-            descriptor.setSystemTypes(connector.systemTypes());
-            descriptor.setProtocols(connector.protocols());
-            driverRegistry.register(new DriverDescriptor(descriptor, connector));
-        });
-        return new DefaultMucpRuntime(config, driverRegistry, strategyRegistry);
+                                   DefaultAuthStrategyRegistry strategyRegistry) {
+        return new DefaultMucpRuntime(config, connectorRegistry, driverRegistry, strategyRegistry);
     }
 }

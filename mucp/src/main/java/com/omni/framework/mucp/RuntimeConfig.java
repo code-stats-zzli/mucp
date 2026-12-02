@@ -49,9 +49,9 @@ public class RuntimeConfig {
         }
         for (Map.Entry<String, EndpointConfig> entry : endpoints.entrySet()) {
             EndpointConfig ec = entry.getValue();
-            if (ec == null || ec.getEndpoint() == null || ec.getPort() == null || ec.getConnector() == null) {
+            if (ec == null || ec.getEndpoint() == null || ec.getPort() == null || ec.driverRef() == null) {
                 throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                        "endpoints." + entry.getKey() + " 缺少 endpoint/port/connector");
+                        "endpoints." + entry.getKey() + " 缺少 endpoint/port/driver(或 connector)");
             }
         }
     }
@@ -59,6 +59,9 @@ public class RuntimeConfig {
     public static class EndpointConfig {
         private String endpoint;
         private Integer port;
+        /** 用户选择的驱动（逻辑 id 或 className@version）。 */
+        private String driver;
+        /** 兼容旧字段：未显式指定 driver 时作为驱动引用。 */
         private String connector;
         private String credentialRef;
         private String systemType;
@@ -86,6 +89,19 @@ public class RuntimeConfig {
 
         public void setConnector(String connector) {
             this.connector = connector;
+        }
+
+        /** 端点最终选择的驱动引用：driver 优先，缺省回落到 connector。 */
+        public String driverRef() {
+            return driver == null || driver.trim().isEmpty() ? connector : driver;
+        }
+
+        public String getDriver() {
+            return driver;
+        }
+
+        public void setDriver(String driver) {
+            this.driver = driver;
         }
 
         public String getCredentialRef() {
@@ -241,6 +257,8 @@ public class RuntimeConfig {
         private String id;
         private String className;
         private String version = "1.0.0";
+        /** 该驱动关联的统一连接器类型 id；不填则取 MucpDriver.connectorType()。 */
+        private String connectorType;
         private String source = "builtin";
         private String location;
         private String sha256;
@@ -258,6 +276,8 @@ public class RuntimeConfig {
         private String username;
         /** database 来源的 JDBC 密码；日志不会输出。 */
         private String password;
+        /** 驱动自定义选项（jdbcDriver / jdbcUrlTemplate / ssh.user 等），透传给数据面。 */
+        private Map<String, String> options = new LinkedHashMap<String, String>();
 
         public String getId() {
             return id;
@@ -281,6 +301,14 @@ public class RuntimeConfig {
 
         public void setVersion(String version) {
             this.version = version;
+        }
+
+        public String getConnectorType() {
+            return connectorType;
+        }
+
+        public void setConnectorType(String connectorType) {
+            this.connectorType = connectorType;
         }
 
         public String getSource() {
@@ -385,6 +413,14 @@ public class RuntimeConfig {
 
         public void setPassword(String password) {
             this.password = password;
+        }
+
+        public Map<String, String> getOptions() {
+            return options;
+        }
+
+        public void setOptions(Map<String, String> options) {
+            this.options = options == null ? new LinkedHashMap<String, String>() : options;
         }
     }
 

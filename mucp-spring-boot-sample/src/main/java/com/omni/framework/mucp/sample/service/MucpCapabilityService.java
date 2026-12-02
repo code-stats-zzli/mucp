@@ -41,7 +41,7 @@ public class MucpCapabilityService {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
         ConnectRequest request = new ConnectRequest(endpoint.getEndpoint(), endpoint.getPort(),
-                endpoint.getCredentialRef(), endpoint.getConnector());
+                endpoint.getCredentialRef(), endpoint.driverRef());
         MucpResult result = runtime.connect(request);
         sessionsByKey.put(key, result.getSession().getSessionId());
         return result.getSession().getSessionId();
