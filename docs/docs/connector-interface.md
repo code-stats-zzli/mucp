@@ -54,9 +54,11 @@ close(connection)
 | `protocols` | 支持的原生协议 |
 | `systemTypes` | 支持的目标系统类型 |
 | `entry` | 入口实现类名 |
-| `dependencies` | 依赖清单 |
-| `sha256` / `signature` | 完整性与签名 |
 | `permissions` | 权限声明（网络、文件、命令等） |
+
+> 驱动类名/版本/下载 URL/`sha256`/`signature` **不属于**连接器清单，它们是 driver 配置
+> （`RuntimeConfig.DriverConfig`）的一部分，由驱动自己在加载时管理。四大类
+> （web/database/ssh/mail）各自默认关联一个驱动，四大类下再按 `systemTypes` 分小类。
 
 ## 3. 类型映射（CodeStats 实证）
 

@@ -137,13 +137,14 @@ public class DefaultMucpRuntime implements MucpRuntime {
                     ? "unknown" : driverDescriptor.getSystemTypes().get(0));
         }
 
-        // 3) RESOLVE + DOWNLOAD：连接器清单解析（统一连接器）
+        // 3) RESOLVE：连接器能力清单解析（纯能力描述，无驱动分发信息）
         ConnectorManifest manifest = connectorResolver.resolve(descriptor);
         result.setManifest(manifest);
         result.getTrace().add(JsonUtil.write(resolveMessage(request, manifest)));
 
-        // 4) VERIFY：哈希与签名校验，失败即拒绝加载
-        IntegrityVerifier.verify(manifest, config.getSigningSecret());
+        // 4) VERIFY：校验对象是驱动描述符（下载/签名信息归驱动配置），失败即拒绝加载
+        IntegrityVerifier.validate(manifest);
+        IntegrityVerifier.verify(driverDescriptor, config.getSigningSecret());
 
         MucpConnector connector = connectorRegistry.get(connectorType);
         if (connector == null) {
@@ -203,7 +204,13 @@ public class DefaultMucpRuntime implements MucpRuntime {
         return request.getPreferredConnector();
     }
 
-    /** 驱动选择：显式引用 → 系统类型 → 连接器类型。 */
+    /**
+     * 驱动选择：显式引用 → 小类 systemType → 大类连接器默认驱动 → 指纹推断。
+     *
+     * <p>小类（github / mysql / 163 / linux）先按精确 systemType 命中；未命中时
+     * 映射到大类连接器（web/database/ssh/mail-connector）取默认驱动，实现"配置小类
+     * 自动关联大类驱动与连接"。四大类默认驱动由 ServiceLoader 发现的 builtin 提供。</p>
+     */
     private DriverDescriptor selectDriver(String driverRef, RuntimeConfig.EndpointConfig endpointConfig,
                                           ConnectRequest request) throws MucpException {
         if (driverRef != null && !driverRef.trim().isEmpty()) {
@@ -215,21 +222,28 @@ public class DefaultMucpRuntime implements MucpRuntime {
             return descriptor;
         }
         String systemType = endpointConfig == null ? null : endpointConfig.getSystemType();
-        if (systemType != null) {
-            DriverDescriptor bySystem = driverRegistry.bestForSystemType(systemType);
-            if (bySystem != null) {
-                return bySystem;
-            }
+        DriverDescriptor bySystem = selectBySystemType(systemType);
+        if (bySystem != null) {
+            return bySystem;
         }
-        // 无端点配置时靠指纹表推断系统类型，再找能服务它的驱动
-        String inferred = inferSystemType(request);
-        if (inferred != null) {
-            DriverDescriptor byInferred = driverRegistry.bestForSystemType(inferred);
-            if (byInferred != null) {
-                return byInferred;
-            }
+        // 无端点配置时靠指纹表推断系统类型，再走同一套小类→大类关联
+        return selectBySystemType(inferSystemType(request));
+    }
+
+    /** 小类 systemType → 精确驱动 → 大类连接器默认驱动。 */
+    private DriverDescriptor selectBySystemType(String systemType) {
+        if (systemType == null || systemType.trim().isEmpty()) {
+            return null;
         }
-        return null;
+        DriverDescriptor bySystem = driverRegistry.bestForSystemType(systemType);
+        if (bySystem != null) {
+            return bySystem;
+        }
+        String connectorType = com.omni.framework.mucp.probe.SystemTypeFamily.connectorTypeOf(systemType);
+        if (connectorType == null) {
+            return null;
+        }
+        return driverRegistry.bestForConnector(connectorType);
     }
 
     private String inferSystemType(ConnectRequest request) {
@@ -346,9 +360,8 @@ public class DefaultMucpRuntime implements MucpRuntime {
         message.put("timestamp", com.omni.framework.mucp.util.Ids.nowIso());
         message.put("connector", manifest.getId());
         message.put("version", manifest.getVersion());
-        message.put("downloadUrl", manifest.getDownloadUrl());
-        message.put("sha256", manifest.getSha256());
-        message.put("signature", manifest.getSignature());
+        message.put("protocols", manifest.getProtocols());
+        message.put("systemTypes", manifest.getSystemTypes());
         return message;
     }
 

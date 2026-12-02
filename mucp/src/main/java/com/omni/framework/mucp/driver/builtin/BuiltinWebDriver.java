@@ -41,7 +41,8 @@ public class BuiltinWebDriver extends AbstractDriver {
 
     @Override
     public List<String> systemTypes() {
-        return Arrays.asList("web", "http-service");
+        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
+                com.omni.framework.mucp.probe.SystemTypeFamily.WEB);
     }
 
     @Override

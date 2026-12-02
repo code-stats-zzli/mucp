@@ -38,7 +38,8 @@ public class BuiltinMailDriver extends AbstractDriver {
 
     @Override
     public List<String> systemTypes() {
-        return Arrays.asList("mail", "163", "qq-mail", "exchange");
+        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
+                com.omni.framework.mucp.probe.SystemTypeFamily.MAIL);
     }
 
     @Override

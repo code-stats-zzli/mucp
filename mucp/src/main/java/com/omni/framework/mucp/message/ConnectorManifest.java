@@ -8,12 +8,17 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** 连接器分发清单（schemas/connector-manifest.schema.json）。 */
+/**
+ * 连接器能力清单（schemas/connector-manifest.schema.json）。
+ *
+ * <p>清单只描述"连接器是什么、能做什么"：身份、协议、系统类型、入口类、权限、
+ * 能力线索、高危操作。驱动的类名/版本/下载 URL/哈希/签名属于驱动自身的配置
+ * （{@code RuntimeConfig.DriverConfig}），不进入本清单。</p>
+ */
 public class ConnectorManifest {
 
     private static final Pattern ID = Pattern.compile("^[a-z][a-z0-9-]{1,63}$");
     private static final Pattern VERSION = Pattern.compile("^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$");
-    private static final Pattern SHA256 = Pattern.compile("^[a-fA-F0-9]{64}$");
     private static final List<String> ALLOWED_PERMISSIONS = Arrays.asList(
             "network", "file-read", "file-write", "command", "credential-inject");
 
@@ -24,16 +29,12 @@ public class ConnectorManifest {
     private List<String> protocols = new ArrayList<String>();
     private List<String> systemTypes = new ArrayList<String>();
     private String entry;
-    private String sha256;
-    private String signature;
-    private String signer;
-    private String downloadUrl;
     private List<String> permissions = new ArrayList<String>();
     private List<String> capabilityHint = new ArrayList<String>();
     private List<String> highRiskOperations = new ArrayList<String>();
     private String minRuntimeVersion;
 
-    /** 清单自身字段合法性校验（完整性/签名校验在 IntegrityVerifier 中执行）。 */
+    /** 清单字段合法性校验；完整性/签名校验针对驱动描述符，见 IntegrityVerifier。 */
     public void validate() {
         if (id == null || !ID.matcher(id).matches()) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "manifest.id 非法: " + id);
@@ -50,12 +51,6 @@ public class ConnectorManifest {
         if (entry == null || entry.trim().isEmpty()) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "manifest.entry 不能为空");
         }
-        if (sha256 == null || !SHA256.matcher(sha256).matches()) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED, "manifest.sha256 非法");
-        }
-        if (signature == null || signature.trim().isEmpty()) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED, "manifest.signature 缺失");
-        }
         if (permissions == null || permissions.isEmpty()) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED, "manifest.permissions 不能为空");
         }
@@ -67,10 +62,7 @@ public class ConnectorManifest {
         }
     }
 
-    /**
-     * 校验载荷：sha256 与 signature 都基于该内容计算，任何声明字段被篡改都会导致校验失败。
-     * 载荷不含 sha256/signature 自身，避免自引用。
-     */
+    /** 能力清单的规范内容（不含任何驱动分发信息），供诊断比对。 */
     public String signedContent() {
         return id + "|" + version + "|" + entry + "|" + join(protocols) + "|" + join(systemTypes)
                 + "|" + join(permissions);
@@ -134,38 +126,6 @@ public class ConnectorManifest {
 
     public void setEntry(String entry) {
         this.entry = entry;
-    }
-
-    public String getSha256() {
-        return sha256;
-    }
-
-    public void setSha256(String sha256) {
-        this.sha256 = sha256;
-    }
-
-    public String getSignature() {
-        return signature;
-    }
-
-    public void setSignature(String signature) {
-        this.signature = signature;
-    }
-
-    public String getSigner() {
-        return signer;
-    }
-
-    public void setSigner(String signer) {
-        this.signer = signer;
-    }
-
-    public String getDownloadUrl() {
-        return downloadUrl;
-    }
-
-    public void setDownloadUrl(String downloadUrl) {
-        this.downloadUrl = downloadUrl;
     }
 
     public List<String> getPermissions() {

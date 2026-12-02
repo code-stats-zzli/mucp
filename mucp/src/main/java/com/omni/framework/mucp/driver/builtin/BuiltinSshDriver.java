@@ -37,7 +37,8 @@ public class BuiltinSshDriver extends AbstractDriver {
 
     @Override
     public List<String> systemTypes() {
-        return Arrays.asList("ssh", "linux", "unix");
+        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
+                com.omni.framework.mucp.probe.SystemTypeFamily.SSH);
     }
 
     @Override

@@ -2,20 +2,18 @@
   "id": "web-connector",
   "version": "1.0.0",
   "name": "Web Connector",
-  "description": "通过 HTTP/HTTPS 接入 Web 系统，完成首页探测、表单登录认证与 Cookie 会话托管。",
+  "description": "通过 HTTP/HTTPS 接入 Web 系统，提供页面抓取、接口列举与参数探查等能力线索。具体驱动类名、版本、下载与签名由 driver 配置管理。",
   "protocols": [
     "http",
     "https"
   ],
   "systemTypes": [
     "web",
+    "github",
+    "gitee",
     "http-service"
   ],
   "entry": "com.omni.framework.mucp.connector.web.WebConnector",
-  "sha256": "88f0c702ddddb129f4281157310163988c7a28d081c969ed3ac8ce479fd3349c",
-  "signature": "GwmImcYqq2rx4CG7VKxDjPkGZBQ18LjPQtkhbJDYQ1s=",
-  "signer": "registry.omni.framework",
-  "downloadUrl": "https://registry.example.com/connectors/web-connector-1.0.0.zip",
   "permissions": [
     "network",
     "credential-inject",

@@ -170,14 +170,16 @@ MCP Adapter **SHOULD** 基于该会话生成 MCP 工具/资源描述，供 Agent
 
 ### 7.3 连接器解析
 
+连接器清单只描述能力，不含驱动类名、版本、下载 URL、哈希与签名——这些属于 driver 配置，
+由驱动在加载时自行管理（builtin / classpath / download / database 四种来源）。
+
 ```json
 {
   "type": "mucp.connector.resolve",
-  "connector": "mysql-connector",
+  "connector": "database-connector",
   "version": "1.0.0",
-  "downloadUrl": "https://registry.example/mysql-connector-1.0.0.zip",
-  "sha256": "...",
-  "signature": "..."
+  "protocols": ["jdbc"],
+  "systemTypes": ["database", "mysql", "oracle", "postgresql"]
 }
 ```
 

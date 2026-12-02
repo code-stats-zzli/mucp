@@ -7,12 +7,12 @@
 - 凭证解析与注入由 Runtime / 凭证保险库完成；连接器只接收注入后的运行时凭证。
 - CodeStats 实证：Web/通用连接器密码经 SM4 加密落盘；SSH 密码只进内存缓存；所有连接器查询接口只返回 `hasPassword` 布尔标记，不回显明文。这一模式 **SHOULD** 成为 MUCP 实现的基线。
 
-## 2. 连接器供应链安全
+## 2. 驱动供应链安全
 
-- 连接器下载包 **MUST** 校验 `sha256` 与数字签名。
+- 下载包、哈希与签名是 **驱动配置** 的一部分（不在连接器 manifest 内）；`download` 来源驱动在加载时 **MUST** 校验 `sha256`（包字节）与 `signature`（描述签名）。
 - 校验失败 **MUST** 拒绝加载并返回 `MUCP_CONNECTOR_INTEGRITY_FAILED`。
-- Runtime **SHOULD** 维护来源白名单与版本锁定，防止恶意连接器投毒。
-- Manifest 中的 `permissions` **SHOULD** 被 Runtime 检查，超出声明的能力 **MUST NOT** 被授予。
+- Runtime **SHOULD** 维护来源白名单与版本锁定，防止恶意驱动投毒。
+- 连接器 manifest 中的 `permissions` **SHOULD** 被 Runtime 检查，超出声明的能力 **MUST NOT** 被授予。
 
 ## 3. 会话安全
 

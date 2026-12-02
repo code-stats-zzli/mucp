@@ -7,13 +7,14 @@
     "jdbc"
   ],
   "systemTypes": [
-    "database"
+    "database",
+    "mysql",
+    "mariadb",
+    "postgresql",
+    "oracle",
+    "sqlserver"
   ],
   "entry": "com.omni.framework.mucp.connector.database.DatabaseConnector",
-  "sha256": "ed060c604f01048cec0d0b59b116e83a8b0d8c8b9df79fd8e30d9a318bc7ece7",
-  "signature": "Nx4QSISBV13nmhfOz/AjYhsw+KEqxhb08b61eZsPjEU=",
-  "signer": "registry.omni.framework",
-  "downloadUrl": "https://registry.example.com/connectors/database-connector-1.0.0.zip",
   "permissions": [
     "network",
     "credential-inject"

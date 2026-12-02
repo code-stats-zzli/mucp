@@ -72,8 +72,8 @@ Agent 提供 endpoint、port 和 `credentialRef`。注意是**凭证引用**（�
 **2）系统信息交流**
 Runtime 通过端口指纹、Banner、握手或连接器 probe 能力识别系统，输出 `SystemDescriptor`：系统类型、协议、连接器需求、能力线索、置信度。
 
-**3）连接器解析与下载**
-向 Connector Registry 查询连接器，下载包 MUST 带 sha256 与签名，Runtime MUST 校验后才加载。
+**3）连接器解析**
+向 Connector Registry 查询连接器清单（只描述能力）。驱动才是实现类：驱动配置自带类名、版本、下载 URL、sha256 与签名，`download` 来源在加载驱动时 MUST 校验后才反射加载。
 
 **4）连接与认证**
 连接器实现统一接口：

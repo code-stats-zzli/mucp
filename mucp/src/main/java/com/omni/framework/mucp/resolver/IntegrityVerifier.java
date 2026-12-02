@@ -1,36 +1,72 @@
 package com.omni.framework.mucp.resolver;
 
+import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.util.Hashes;
 
 /**
- * 连接器供应链校验：SHA-256 完整性 + HMAC-SHA256 签名。
- * 校验失败 MUST 返回 MUCP_CONNECTOR_INTEGRITY_FAILED 且拒绝加载。
+ * 供应链校验：校验对象已从"连接器清单"迁移到"驱动描述符"。
  *
- * <p>参考实现以 manifest 声明载荷作为校验对象；生产部署应改为对实际下载包字节计算哈希，
- * 并将签名校验替换为分发方公钥验签。</p>
+ * <p>连接器 manifest 只描述能力，不含哈希/签名/下载地址；下载 URL、SHA-256、
+ * HMAC 签名属于驱动自身配置（{@link RuntimeConfig.DriverConfig}）。因此：
+ * <ul>
+ *   <li>{@link #verify(DriverDescriptor, String)} 校验驱动描述签名（builtin/classpath
+ *       来源无签名时视为内置可信，跳过）；</li>
+ *   <li>{@link #verifyJar(byte[], String)} 校验下载驱动包字节摘要；</li>
+ *   <li>{@link #validate(ConnectorManifest)} 仅做 manifest 字段合法性检查。</li>
+ * </ul>
+ * 校验失败 MUST 返回 MUCP_CONNECTOR_INTEGRITY_FAILED 且拒绝加载。</p>
  */
 public final class IntegrityVerifier {
 
     private IntegrityVerifier() {
     }
 
-    public static void verify(ConnectorManifest manifest, String signingSecret) throws MucpException {
+    /** manifest 只做字段合法性检查，不再校验签名（签名归驱动）。 */
+    public static void validate(ConnectorManifest manifest) throws MucpException {
         manifest.validate();
-        String payload = manifest.signedContent();
+    }
 
-        String actualHash = Hashes.sha256(payload);
-        if (!Hashes.secureEquals(actualHash, manifest.getSha256())) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
-                    "连接器 SHA-256 校验失败: " + manifest.getId());
+    /**
+     * 驱动描述签名校验。download 来源必须声明 signature；其余来源无签名时跳过。
+     */
+    public static void verify(DriverDescriptor descriptor, String signingSecret) throws MucpException {
+        if (descriptor == null) {
+            return;
         }
-
-        String actualSignature = Hashes.hmacSha256(payload, signingSecret);
-        if (!Hashes.secureEquals(actualSignature, manifest.getSignature())) {
+        String signature = descriptor.getSignature();
+        String sha256 = descriptor.getSha256();
+        boolean download = "download".equalsIgnoreCase(descriptor.getSource());
+        if (signature == null || signature.trim().isEmpty()) {
+            if (download) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
+                        "download 驱动缺少 signature: " + descriptor.getId());
+            }
+            return;
+        }
+        String actual = Hashes.hmacSha256(descriptor.signedContent(), signingSecret);
+        if (!Hashes.secureEquals(actual, signature)) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
-                    "连接器签名校验失败: " + manifest.getId());
+                    "驱动描述签名校验失败: " + descriptor.getId());
+        }
+        if (download && (sha256 == null || sha256.trim().isEmpty())) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
+                    "download 驱动缺少 sha256（jar 摘要）: " + descriptor.getId());
+        }
+    }
+
+    /** 下载驱动包字节摘要校验。 */
+    public static void verifyJar(byte[] bytes, String expectedSha256) throws MucpException {
+        if (expectedSha256 == null || expectedSha256.trim().isEmpty()) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
+                    "下载驱动缺少 sha256（jar 摘要）");
+        }
+        if (!Hashes.secureEquals(Hashes.sha256(bytes), expectedSha256)) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
+                    "下载驱动包 SHA-256 校验失败");
         }
     }
 }

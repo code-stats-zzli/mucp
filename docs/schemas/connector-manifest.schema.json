@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://gitee.com/zhouzuoli/mucp/schemas/connector-manifest.schema.json",
   "title": "MUCP Connector Manifest",
-  "description": "连接器分发包必须携带的 manifest.json，用于 Registry 查询、下载校验与加载。",
+  "description": "连接器能力清单，只描述连接器是什么、能做什么。驱动类名/版本/下载 URL/哈希/签名属于驱动配置，不在本清单内。",
   "type": "object",
   "required": [
     "id",
@@ -10,15 +10,13 @@
     "protocols",
     "systemTypes",
     "entry",
-    "sha256",
-    "signature",
     "permissions"
   ],
   "properties": {
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{1,63}$",
-      "examples": ["mysql-connector", "ssh-connector", "web-connector", "mail-connector"]
+      "examples": ["web-connector", "database-connector", "ssh-connector", "mail-connector"]
     },
     "version": {
       "type": "string",
@@ -36,45 +34,18 @@
       "type": "array",
       "minItems": 1,
       "items": { "type": "string" },
-      "examples": [["mysql-wire"], ["ssh"], ["http", "https"], ["smtp", "imap"]]
+      "examples": [["jdbc"], ["ssh"], ["http", "https"], ["smtp", "imap"]]
     },
     "systemTypes": {
       "type": "array",
       "minItems": 1,
       "items": { "type": "string" },
-      "examples": [["mysql", "mariadb"], ["ssh"], ["web"], ["mail"]]
+      "examples": [["web", "github"], ["database", "mysql"], ["ssh"], ["mail", "163"]],
+      "description": "大类 + 小类系统类型；用户配置小类时自动关联到大类驱动与连接器"
     },
     "entry": {
       "type": "string",
-      "description": "入口实现类名或模块路径"
-    },
-    "dependencies": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name", "version"],
-        "properties": {
-          "name": { "type": "string" },
-          "version": { "type": "string" }
-        }
-      }
-    },
-    "sha256": {
-      "type": "string",
-      "pattern": "^[a-fA-F0-9]{64}$",
-      "description": "分发包完整性哈希"
-    },
-    "signature": {
-      "type": "string",
-      "description": "分发方数字签名，Runtime MUST 校验"
-    },
-    "signer": {
-      "type": "string",
-      "description": "签名者标识 / 证书指纹"
-    },
-    "downloadUrl": {
-      "type": "string",
-      "format": "uri"
+      "description": "连接器实现类（能力层入口），与驱动实现解耦"
     },
     "permissions": {
       "type": "array",

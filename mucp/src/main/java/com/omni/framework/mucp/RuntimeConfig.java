@@ -49,9 +49,14 @@ public class RuntimeConfig {
         }
         for (Map.Entry<String, EndpointConfig> entry : endpoints.entrySet()) {
             EndpointConfig ec = entry.getValue();
-            if (ec == null || ec.getEndpoint() == null || ec.getPort() == null || ec.driverRef() == null) {
+            if (ec == null || ec.getEndpoint() == null || ec.getPort() == null) {
                 throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                        "endpoints." + entry.getKey() + " 缺少 endpoint/port/driver(或 connector)");
+                        "endpoints." + entry.getKey() + " 缺少 endpoint/port");
+            }
+            // 驱动与系统类型二选一：只写小类 systemType 时自动关联大类驱动与连接器
+            if (ec.driverRef() == null && isBlank(ec.getSystemType())) {
+                throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+                        "endpoints." + entry.getKey() + " 缺少 driver(或 connector) 与 systemType");
             }
         }
         // 数据库驱动必须指定底层驱动类名或数据库类型（四类驱动中仅数据库无全局默认）

@@ -105,8 +105,9 @@ public final class Main {
                         + "  banner=" + descriptor.getBanner());
                 ConnectorManifest manifest = result.getManifest();
                 out("  RESOLVE   connector=" + manifest.getId() + "@" + manifest.getVersion()
-                        + "  sha256=" + abbreviate(manifest.getSha256()));
-                out("  VERIFY    SHA-256 OK | HMAC-SHA256 OK | permissions=" + manifest.getPermissions());
+                        + "  protocols=" + manifest.getProtocols()
+                        + "  systemTypes=" + manifest.getSystemTypes());
+                out("  VERIFY    manifest OK | driver signature OK | permissions=" + manifest.getPermissions());
                 out("  AUTH      scheme=" + result.getAuthResult().getAuthScheme()
                         + "  tokenRef=" + result.getAuthResult().getTokenRef() + "（凭证已脱敏）");
                 MucpSession session = result.getSession();

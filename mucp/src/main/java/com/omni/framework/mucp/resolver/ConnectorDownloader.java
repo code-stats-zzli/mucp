@@ -25,8 +25,8 @@ public class ConnectorDownloader {
                     "Registry 中未找到连接器: " + connectorId);
         }
         ConnectorManifest manifest = connector.manifest();
-        LOG.info("connector downloaded id={} version={} url={}",
-                manifest.getId(), manifest.getVersion(), manifest.getDownloadUrl());
+        LOG.info("connector resolved id={} version={} protocols={}",
+                manifest.getId(), manifest.getVersion(), manifest.getProtocols());
         return manifest;
     }
 }

@@ -43,7 +43,8 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
 
     @Override
     public List<String> systemTypes() {
-        return Arrays.asList("mysql", "mariadb", "postgresql", "oracle", "sqlserver", "database");
+        return com.omni.framework.mucp.probe.SystemTypeFamily.systemTypesOf(
+                com.omni.framework.mucp.probe.SystemTypeFamily.DATABASE);
     }
 
     @Override

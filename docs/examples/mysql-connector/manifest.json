@@ -3,18 +3,28 @@
   "version": "1.0.0",
   "name": "MySQL Connector",
   "description": "通过 MySQL wire protocol 接入 MySQL / MariaDB，提供查询与元数据能力线索。",
-  "protocols": ["mysql-wire"],
-  "systemTypes": ["mysql", "mariadb"],
-  "entry": "com.example.mucp.connector.mysql.MysqlConnector",
-  "dependencies": [
-    { "name": "mysql-connector-j", "version": "8.4.0" }
+  "protocols": [
+    "mysql-wire"
   ],
-  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "signature": "REPLACE_WITH_REGISTRY_SIGNATURE",
-  "signer": "registry.example.com",
-  "downloadUrl": "https://registry.example.com/connectors/mysql-connector-1.0.0.zip",
-  "permissions": ["network", "credential-inject"],
-  "capabilityHint": ["query", "listTables", "describeTable", "explain"],
-  "highRiskOperations": ["dropTable", "updateWithoutWhere", "deleteWithoutWhere"],
+  "systemTypes": [
+    "mysql",
+    "mariadb"
+  ],
+  "entry": "com.example.mucp.connector.mysql.MysqlConnector",
+  "permissions": [
+    "network",
+    "credential-inject"
+  ],
+  "capabilityHint": [
+    "query",
+    "listTables",
+    "describeTable",
+    "explain"
+  ],
+  "highRiskOperations": [
+    "dropTable",
+    "updateWithoutWhere",
+    "deleteWithoutWhere"
+  ],
   "minRuntimeVersion": "1.0.0"
 }

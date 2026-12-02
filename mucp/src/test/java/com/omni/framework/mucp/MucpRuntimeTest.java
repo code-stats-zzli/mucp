@@ -16,6 +16,7 @@ import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
+import com.omni.framework.mucp.util.Hashes;
 import com.omni.framework.mucp.util.JsonUtil;
 import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.junit.jupiter.api.Test;
@@ -88,14 +89,24 @@ class MucpRuntimeTest {
     }
 
     @Test
-    void tamperedManifestIsRejected() {
-        ConnectorManifest manifest = JsonUtil.read(
-                readResource("/manifests/web-connector.json"), ConnectorManifest.class);
-        IntegrityVerifier.verify(manifest, SECRET);
+    void tamperedDriverSignatureIsRejected() {
+        // 校验对象已从 manifest 迁移到驱动描述符：签名由驱动配置管理
+        RuntimeConfig.DriverConfig driverConfig = new RuntimeConfig.DriverConfig();
+        driverConfig.setId("signed-driver");
+        driverConfig.setClassName("com.example.Driver");
+        driverConfig.setVersion("1.0.0");
+        driverConfig.setSource("download");
+        driverConfig.setLocation("https://example.com/driver.jar");
+        driverConfig.setSha256("a".repeat(64));
+        driverConfig.setSignature(Hashes.hmacSha256(
+                new DriverDescriptor(driverConfig, null).signedContent(), SECRET));
+        DriverDescriptor descriptor = new DriverDescriptor(driverConfig, null);
+        IntegrityVerifier.verify(descriptor, SECRET);
 
-        manifest.setVersion("9.9.9");
+        driverConfig.setVersion("9.9.9"); // 篡改描述使签名失配
+        DriverDescriptor tampered = new DriverDescriptor(driverConfig, null);
         MucpException exception = assertThrows(MucpException.class,
-                () -> IntegrityVerifier.verify(manifest, SECRET));
+                () -> IntegrityVerifier.verify(tampered, SECRET));
         assertEquals(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED, exception.getCode());
     }
 
@@ -363,14 +374,46 @@ class MucpRuntimeTest {
     }
 
     @Test
-    void connectorManifestsCarryNoDriverPackageInfo() {
+    void connectorManifestsCarryNoDriverDistributionInfo() {
+        // manifest 只描述能力：不得出现驱动类名/版本/下载 URL/哈希/签名/依赖
+        String[] forbidden = {"sha256", "signature", "signer", "downloadUrl", "dependencies",
+                "mysql-connector", "com.mysql", "jsch", "jakarta.mail"};
         for (String id : new String[]{"web-connector", "database-connector", "ssh-connector", "mail-connector"}) {
             String json = readResource("/manifests/" + id + ".json");
-            assertFalse(json.contains("dependencies"), id + " manifest 不应携带驱动包/版本信息");
-            assertFalse(json.contains("mysql-connector"), id + " manifest 不应写死厂商驱动");
+            for (String field : forbidden) {
+                assertFalse(json.contains(field), id + " manifest 不应出现驱动信息: " + field);
+            }
             ConnectorManifest manifest = JsonUtil.read(json, ConnectorManifest.class);
             assertNotNull(manifest.getId());
+            IntegrityVerifier.validate(manifest);
         }
+    }
+
+    @Test
+    void smallSystemTypeAutoAssociatesFamilyDriverAndConnector() {
+        // 只配小类 systemType，不写 driver：github → 大类 web-connector + 默认 web 驱动
+        RuntimeConfig config = config();
+        RuntimeConfig.EndpointConfig ec = new RuntimeConfig.EndpointConfig();
+        ec.setEndpoint("auto.example.com");
+        ec.setPort(443);
+        ec.setSystemType("github");
+        config.endpointsForWrite().put("auto", ec);
+        MucpRuntime runtime = MucpRuntime.create(config);
+        MucpResult result = runtime.connect(new ConnectRequest(
+                "auto.example.com", 443, "vault://test/github", null)); // 无显式 driver
+        assertEquals("web-connector", result.getDescriptor().getConnector());
+        assertNotNull(result.getSession());
+        runtime.closeAll();
+
+        // 小类→大类映射本身：四大类的代表小类都归到正确大类
+        assertEquals("web-connector",
+                com.omni.framework.mucp.probe.SystemTypeFamily.connectorTypeOf("gitee"));
+        assertEquals("database-connector",
+                com.omni.framework.mucp.probe.SystemTypeFamily.connectorTypeOf("mysql"));
+        assertEquals("mail-connector",
+                com.omni.framework.mucp.probe.SystemTypeFamily.connectorTypeOf("163"));
+        assertEquals("ssh-connector",
+                com.omni.framework.mucp.probe.SystemTypeFamily.connectorTypeOf("linux"));
     }
 
     @Test

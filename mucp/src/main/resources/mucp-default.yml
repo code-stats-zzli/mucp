@@ -29,18 +29,21 @@ fingerprints:
   - {name: internal-web-range, portMin: 9000, portMax: 9100, systemType: web, protocol: http, confidence: 70, priority: 5}
 
 # 连接器与驱动是两条独立配置线：
-#   connectors: 统一能力层（web/database/ssh/mail），由 ServiceLoader 发现内置实现；
-#   drivers:    JDBC 式实现，身份 className@version，必须关联 connectorType，
-#               负责 connect + authenticate；同一连接器类型下可挂多个驱动（一对多）。
-# 内置四个驱动由 META-INF/services/...MucpDriver 发现，这里仅对四个做逻辑 id 与策略覆盖。
+#   connectors: 统一能力层（web/database/ssh/mail 四大类），manifest 只描述能力；
+#   drivers:    JDBC 式实现，身份 className@version，关联一个大类 connectorType，
+#               负责 Class.forName 加载 + 获取连接 + 授权；同一大类可挂多个驱动（一对多）。
+# 四大类默认关联四大驱动（ServiceLoader 发现），四大类下面按 systemType 分小类
+# （web: github/gitee；database: mysql/oracle/pg；ssh: linux/unix；mail: 163/qq-mail）。
+# 端点只写小类 systemType 即可自动关联大类驱动与连接器，无需写 driver。
+# 这里只需按系统类型声明实现；四类默认驱动已内置，不写 driverClass 时使用各自默认底层类名。
 drivers:
-  # 四类内置驱动：不写 driverClass 时采用各自默认（web=HttpURLConnection / ssh=JSch / mail=Session）
+  # 四大类内置驱动：systemTypes 由驱动实现类按大类给出（含各小类）
   - {id: web-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinWebDriver", version: "1.0.0", connectorType: web-connector, priority: 10, authStrategy: form-cookie}
-  # 数据库驱动必须指定 driverClass 或 databaseType（无全局默认）
+  # 数据库驱动必须指定 driverClass 或 databaseType（四类驱动中仅数据库无全局默认）
   - {id: database-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver", version: "1.0.0", databaseType: mysql, connectorType: database-connector, priority: 10}
   - {id: ssh-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinSshDriver", version: "1.0.0", connectorType: ssh-connector, priority: 10}
   - {id: mail-driver, source: builtin, className: "com.omni.framework.mucp.driver.builtin.BuiltinMailDriver", version: "1.0.0", connectorType: mail-connector, priority: 10}
-  # 示例：同一个 database 连接器下挂多个驱动，只变驱动类名/版本，能力不变（一对多）
+  # 示例：同一个 database 连接器下挂多个驱动，只变底层类名/版本，能力不变（一对多）
   # - {id: mysql-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
   #    version: "8.0.36", connectorType: database-connector, driverClass: "com.mysql.cj.jdbc.Driver",
   #    databaseType: mysql, systemTypes: [mysql], priority: 100}
@@ -50,7 +53,8 @@ drivers:
   # - {id: pg-driver, source: classpath, className: "com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver",
   #    version: "42.7.0", connectorType: database-connector, driverClass: "org.postgresql.Driver",
   #    databaseType: postgresql, systemTypes: [postgresql], priority: 100}
-  # 示例：下载驱动（sha256/signature 校验通过后才反射加载）
+  # 示例：下载驱动（来源=download，location/url/sha256/signature 都是驱动自己的配置，
+  #       校验通过后才 Class.forName 反射加载；四种来源统一在驱动加载时触发）
   # - {id: remote-web, source: download, className: "com.example.RemoteWebDriver", version: "2.0.0",
   #    connectorType: web-connector, location: "https://example.com/drivers/web-2.0.0.jar",
   #    sha256: "...", signature: "...", priority: 200}

@@ -34,8 +34,8 @@ MUCP 是**接入控制面**，位于 Agent/MCP 与原生协议之间。它不承
 | 组件 | 输入 | 输出 | 说明 |
 |---|---|---|---|
 | ProbeEngine | endpoint, port, preferredConnector | SystemDescriptor | 端口指纹、Banner、握手探测、人工指定 |
-| Resolver | SystemDescriptor | connector manifest | 向 Registry 查询匹配的连接器 |
-| Downloader | manifest.downloadUrl | 本地连接器包 | MUST 校验 sha256 与签名 |
+| Resolver | SystemDescriptor | connector manifest | 向 Registry 查询匹配的连接器（清单只描述能力） |
+| DriverRegistry | driver 配置（来源/url/sha256/signature） | MucpDriver 实例 | 四种来源 builtin/classpath/download/database；download 在加载驱动时校验 sha256 与签名 |
 | AuthBroker | credentialRef, Connection | AuthResult | 凭证从保险库注入，绝不进入 Agent 上下文 |
 | SessionManager | AuthResult | sessionId | 托管连接池、过期、回收 |
 | HandoffBridge | sessionId | capabilitiesEndpoint / mcpServer | 生成 MCP Adapter 可读的能力入口 |

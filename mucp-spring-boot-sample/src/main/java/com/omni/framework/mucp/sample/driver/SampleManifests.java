@@ -1,42 +1,36 @@
 package com.omni.framework.mucp.sample.driver;
 
 import com.omni.framework.mucp.message.ConnectorManifest;
-import com.omni.framework.mucp.util.Hashes;
 
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * 示例驱动清单自签工具。
+ * 示例：手工构造连接器能力清单。
  *
- * <p>注意：示例驱动内嵌了与内置默认一致的签名密钥，只为让 demo 开箱可跑。
- * 生产环境应由构建流水线生成 manifest 并用独立密钥签名，驱动类不应持有密钥。</p>
+ * <p>清单只描述连接器能力（协议/系统类型/入口/权限/能力线索），
+ * 不含驱动类名、版本、下载 URL、哈希与签名——这些由 driver 配置自行管理，
+ * 并在驱动加载（builtin/classpath/download/database 四种来源）时处理。</p>
  */
 public final class SampleManifests {
-
-    public static final String DEMO_SECRET = "mucp-dev-signing-secret-change-me";
 
     private SampleManifests() {
     }
 
-    public static ConnectorManifest signed(String id, String version, String entry,
-                                           List<String> protocols, List<String> systemTypes,
-                                           List<String> capabilities) {
+    public static ConnectorManifest of(String id, String version, String entry,
+                                       List<String> protocols, List<String> systemTypes,
+                                       List<String> capabilities) {
         ConnectorManifest manifest = new ConnectorManifest();
         manifest.setId(id);
         manifest.setVersion(version);
         manifest.setName(id);
-        manifest.setDescription("Spring Boot sample driver " + id);
+        manifest.setDescription("Spring Boot sample connector " + id);
         manifest.setEntry(entry);
         manifest.setProtocols(protocols);
         manifest.setSystemTypes(systemTypes);
         manifest.setPermissions(Arrays.asList("network", "credential-inject"));
         manifest.setCapabilityHint(capabilities);
-        manifest.setSigner("sample-demo-self-signed");
-
-        String payload = manifest.signedContent();
-        manifest.setSha256(Hashes.sha256(payload));
-        manifest.setSignature(Hashes.hmacSha256(payload, DEMO_SECRET));
+        manifest.setMinRuntimeVersion("1.0.0");
         return manifest;
     }
 }

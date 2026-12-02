@@ -12,10 +12,6 @@
     "unix"
   ],
   "entry": "com.omni.framework.mucp.connector.ssh.SshConnector",
-  "sha256": "fa02af10ec998cf0dcece04fb184ca4a7d0b71a91211db8c49bfa7b811d3dc49",
-  "signature": "m9pasoCq23A0GAAhz32ADGwzIb9H0dSRQ5jDORjzzAk=",
-  "signer": "registry.omni.framework",
-  "downloadUrl": "https://registry.example.com/connectors/ssh-connector-1.0.0.zip",
   "permissions": [
     "network",
     "credential-inject"
