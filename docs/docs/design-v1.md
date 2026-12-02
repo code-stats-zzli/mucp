@@ -246,6 +246,9 @@ endpoints:
 
 ## 9. 端到端验证
 
+> 想看"配置怎么一步步变成连接与能力调用"的完整推演（含真实日志与返回值），
+> 见 [`walkthrough-v1.md`](walkthrough-v1.md)。
+
 ```bash
 mvn -o test                     # 41 个测试：目录模型 17 + 运行时 17 + 示例 7
 # 纯 Java：内置目录 + 演示端点，四类各跑一遍 connect + invoke

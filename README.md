@@ -8,6 +8,7 @@
 - 提议者：zhouzuoli
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
 - 配置与驱动模型：[docs/docs/design-v1.md](docs/docs/design-v1.md)（v1 的权威说明）
+- **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/docs/walkthrough-v1.md](docs/docs/walkthrough-v1.md)
 
 ---
 
@@ -248,6 +249,7 @@ mucp-spring-boot-starter/           # 自动装配：RuntimeConfig / ConnectorRe
 mucp-spring-boot-sample/            # 可运行示例：四大类配置 + 覆盖示例 + REST + 审计
 docs/
   docs/design-v1.md                 # v1 配置与驱动模型（权威）
+  docs/walkthrough-v1.md            # 运行时全链路：配置怎么加载、连接怎么建立
   docs/SPEC-MUCP.md                 # 协议规范
   docs/architecture.md              # 架构与状态机
   docs/connector-interface.md       # 连接器接口契约
@@ -273,6 +275,8 @@ mvn -o test
 - 只做"接入 + 能力调用"，**不代理数据面流量**，否则会退化成网关。
 - 端口冲突（22 / 443 / 993 等）必须显式指定 `system` 或写指纹规则，不做概率猜测。
 - 数据库 / SSH 型号没有默认 `host`：地址无法推断，必须显式给。
+- 协议探测（probe）只用于展示置信度：Web 真发 GET、邮件真建 TCP，数据库 / SSH 目前给协议标签；
+  连接与能力执行不依赖探测结果，真实可用性由驱动决定。
 - `mock: true` 时不联网，所有能力返回模拟数据；真实使用需关掉 mock 并配置凭证。
 - 目标 Java 8；JDK 27 下 Spring Boot 2.7 会打印 Tomcat native access 警告，不影响运行。
 

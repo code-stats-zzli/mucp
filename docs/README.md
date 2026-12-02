@@ -65,6 +65,7 @@ docs/
   docs/
     SPEC-MUCP.md            # 正式规范（核心）
     design-v1.md            # v1 配置与驱动模型（权威实现说明）
+    walkthrough-v1.md       # 运行时全链路：配置加载 → 解析 → 驱动 → 连接 → 授权 → 能力
     architecture.md         # 架构说明
     connector-interface.md  # 连接器接口契约
     security.md             # 安全与治理边界
