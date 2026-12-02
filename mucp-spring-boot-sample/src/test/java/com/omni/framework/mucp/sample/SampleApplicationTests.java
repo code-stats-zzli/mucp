@@ -49,15 +49,28 @@ class SampleApplicationTests {
         assertTrue(sources.contains("spring-bean"), "Spring Bean 驱动应存在: " + sources);
 
         assertTrue(driverPresent(drivers, "sample-web-driver", "classpath"));
-        assertTrue(driverPresent(drivers, "web-connector", "download"), "下载驱动应覆盖同 id 内置驱动");
+        assertTrue(driverPresent(drivers, "web-connector", "download"), "下载来源驱动应注册");
         assertTrue(driverPresent(drivers, "db-web-driver", "database"), "数据库表驱动行应被反射加载");
+
+        // 驱动身份是 className@version：同 id 下内置与下载两个身份应共存，
+        // 而 byId 查询返回优先级最高的 download 版本。
+        long webIdentities = drivers.stream()
+                .filter(d -> "web-connector".equals(d.get("id")))
+                .count();
+        assertTrue(webIdentities >= 2, "同 id 应可挂多个 className@version 身份，实际=" + webIdentities);
+        assertTrue(drivers.stream().anyMatch(d ->
+                "web-connector".equals(d.get("id"))
+                        && String.valueOf(d.get("key")).endsWith("@1.0.0")), "内置身份应保留");
+        assertTrue(drivers.stream().anyMatch(d ->
+                "web-connector".equals(d.get("id"))
+                        && String.valueOf(d.get("key")).endsWith("@2.0.0")), "下载身份应注册");
     }
 
     @SuppressWarnings("unchecked")
     private boolean driverPresent(List<Map<String, Object>> drivers, String id, String source) {
         for (Map<String, Object> driver : drivers) {
-            if (id.equals(driver.get("id"))) {
-                return source.equals(driver.get("source"));
+            if (id.equals(driver.get("id")) && source.equals(driver.get("source"))) {
+                return true;
             }
         }
         return false;

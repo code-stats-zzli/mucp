@@ -28,13 +28,15 @@ fingerprints:
   # 示例：内网自定义端口区间（用户配置可用同名规则覆盖）
   - {name: internal-web-range, portMin: 9000, portMax: 9100, systemType: web, protocol: http, confidence: 70, priority: 5}
 
-# 驱动注册表：一切皆是驱动。内置兜底 + 外部来源（classpath/download/database）
-# 同类型多驱动按 priority > version > 内置兜底 选择；用户配置按 id 覆盖内置描述
+# 驱动注册表：一切皆是驱动。
+# 驱动身份 = className@version：同一系统类型下可并存多个驱动（一对多），
+# 由 priority > version > 内置兜底 选举最优；id 只是逻辑别名，用于端点引用与兼容旧配置。
+# 默认内置四个驱动：web / database / ssh / mail，className 即连接器实现类。
 drivers:
-  - {id: web-connector, source: builtin, version: "1.0.0", priority: 10, authStrategy: form-cookie}
-  - {id: database-connector, source: builtin, version: "1.0.0", priority: 10}
-  - {id: ssh-connector, source: builtin, version: "1.0.0", priority: 10}
-  - {id: mail-connector, source: builtin, version: "1.0.0", priority: 10}
+  - {id: web-connector, source: builtin, className: "com.omni.framework.mucp.connector.web.WebConnector", version: "1.0.0", priority: 10, authStrategy: form-cookie}
+  - {id: database-connector, source: builtin, className: "com.omni.framework.mucp.connector.database.DatabaseConnector", version: "1.0.0", priority: 10}
+  - {id: ssh-connector, source: builtin, className: "com.omni.framework.mucp.connector.ssh.SshConnector", version: "1.0.0", priority: 10}
+  - {id: mail-connector, source: builtin, className: "com.omni.framework.mucp.connector.mail.MailConnector", version: "1.0.0", priority: 10}
   # 示例：类路径反射加载自定义驱动（className 必须实现 MucpConnector）
   # - {id: my-web, source: classpath, className: "com.example.MyWebDriver", version: "2.1.0",
   #    systemTypes: [web], protocols: [https], priority: 100, authStrategy: token-header}

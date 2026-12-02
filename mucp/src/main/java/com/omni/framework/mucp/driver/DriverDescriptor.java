@@ -10,6 +10,10 @@ import java.util.List;
 /**
  * 运行时驱动描述：统一表达"一切皆是驱动"。
  *
+ * <p>驱动身份为 {@code className@version}，而不是单个 id：同一个连接类型
+ * （web / database / ssh / mail / queue 等）下可以同时注册多个类、多个版本，
+ * 由 priority 与 version 决定谁是最优。id 只作为配置侧的逻辑别名保留。</p>
+ *
  * <p>来源 source：builtin（ServiceLoader 内置兜底）/ classpath（反射加载指定类名）/
  * download（校验后从 URL 下载 jar 加载）/ database（从数据库读取驱动行再反射加载）。</p>
  */
@@ -32,7 +36,11 @@ public class DriverDescriptor {
 
     public DriverDescriptor(RuntimeConfig.DriverConfig config, MucpConnector connector) {
         this.id = config.getId();
-        this.className = config.getClassName();
+        // className 是驱动的物理身份：未显式配置时由连接器实现类推断，
+        // 保证 builtin / classpath / download / database 四种来源都有稳定身份。
+        this.className = config.getClassName() != null && !config.getClassName().trim().isEmpty()
+                ? config.getClassName()
+                : (connector == null ? null : connector.getClass().getName());
         this.version = config.getVersion() == null ? "1.0.0" : config.getVersion();
         this.source = config.getSource() == null ? "builtin" : config.getSource();
         this.location = config.getLocation();
@@ -58,6 +66,7 @@ public class DriverDescriptor {
     public static DriverDescriptor builtin(MucpConnector connector) {
         RuntimeConfig.DriverConfig config = new RuntimeConfig.DriverConfig();
         config.setId(connector.id());
+        config.setClassName(connector.getClass().getName());
         config.setSource("builtin");
         if (connector.manifest() != null) {
             config.setVersion(connector.manifest().getVersion());
@@ -65,6 +74,11 @@ public class DriverDescriptor {
             config.setProtocols(connector.protocols());
         }
         return new DriverDescriptor(config, connector);
+    }
+
+    /** 驱动唯一身份：类名 + 版本。同一类型可挂多个这样的身份。 */
+    public String key() {
+        return className + "@" + version;
     }
 
     /** 选择顺序：显式配置 &gt; priority 高 &gt; 版本字符串比较 &gt; 内置兜底最后。 */

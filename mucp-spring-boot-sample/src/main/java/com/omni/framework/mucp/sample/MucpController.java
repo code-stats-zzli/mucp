@@ -58,6 +58,8 @@ public class MucpController {
         for (DriverDescriptor descriptor : driverRegistry.descriptors()) {
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", descriptor.getId());
+            item.put("key", descriptor.key());
+            item.put("className", descriptor.getClassName());
             item.put("source", descriptor.getSource());
             item.put("version", descriptor.getVersion());
             item.put("priority", descriptor.getPriority());

@@ -240,6 +240,53 @@ class MucpRuntimeTest {
     }
 
     @Test
+    void fourBuiltinDriversHaveStableClassNameVersionIdentity() {
+        RuntimeConfig config = config();
+        DriverRegistry registry = new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
+
+        // 默认内置四个驱动，身份均为 className@version
+        assertEquals(4, registry.descriptors().size());
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.connector.web.WebConnector@1.0.0"));
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.connector.database.DatabaseConnector@1.0.0"));
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.connector.ssh.SshConnector@1.0.0"));
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.connector.mail.MailConnector@1.0.0"));
+        for (DriverDescriptor descriptor : registry.descriptors()) {
+            assertTrue(descriptor.key().contains("@"), "身份必须含版本: " + descriptor.key());
+            assertNotNull(descriptor.getClassName());
+        }
+    }
+
+    @Test
+    void sameSystemTypeCanHostMultipleDriverVersions() {
+        RuntimeConfig config = config();
+        RuntimeConfig.DriverConfig alternate = new RuntimeConfig.DriverConfig();
+        alternate.setId("web-alt");
+        alternate.setClassName("com.omni.framework.mucp.fixtures.TestDriver");
+        alternate.setSource("classpath");
+        alternate.setVersion("9.9.9");
+        alternate.setSystemTypes(Collections.singletonList("web"));
+        alternate.setProtocols(Collections.singletonList("test-protocol"));
+        alternate.setPriority(50);
+        config.driversForWrite().put(alternate.getId(), alternate);
+
+        DriverRegistry registry = new DefaultDriverRegistry(config, new ServiceLoaderConnectorRegistry());
+
+        // 一个 web 类型下同时存在内置驱动与新驱动，身份各自独立
+        assertTrue(registry.descriptorsFor("web").size() >= 2);
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.connector.web.WebConnector@1.0.0"));
+        assertNotNull(registry.descriptorByKey(
+                "com.omni.framework.mucp.fixtures.TestDriver@9.9.9"));
+        // id 查询仍兼容：返回优先级最高的那个
+        assertNotNull(registry.descriptor("web-alt"));
+        assertNotNull(registry.get("web-alt"));
+    }
+
+    @Test
     void authStrategyCanBeLoadedByClassName() {
         RuntimeConfig config = config();
         RuntimeConfig.AuthStrategyConfig custom = new RuntimeConfig.AuthStrategyConfig();

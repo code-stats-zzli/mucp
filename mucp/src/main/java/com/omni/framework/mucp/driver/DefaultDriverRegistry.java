@@ -35,8 +35,10 @@ import java.util.Map;
 public class DefaultDriverRegistry implements DriverRegistry {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultDriverRegistry.class);
+    /** 唯一真相：驱动身份 className@version → 描述符。同一系统类型可容纳多个身份。 */
     private final Map<String, DriverDescriptor> descriptors = new LinkedHashMap<String, DriverDescriptor>();
-    private final Map<String, MucpConnector> connectors = new LinkedHashMap<String, MucpConnector>();
+    /** 兼容索引：配置侧的逻辑 id → 当前最优描述符（一个 id 可对应多个版本）。 */
+    private final Map<String, DriverDescriptor> byId = new LinkedHashMap<String, DriverDescriptor>();
     private final List<URLClassLoader> externalLoaders = new ArrayList<URLClassLoader>();
 
     public DefaultDriverRegistry(RuntimeConfig config, ConnectorRegistry builtinRegistry) {
@@ -62,7 +64,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
     private void loadConfigured(RuntimeConfig config, RuntimeConfig.DriverConfig driverConfig) throws Exception {
         String source = driverConfig.getSource() == null ? "builtin" : driverConfig.getSource().toLowerCase();
         if ("builtin".equals(source)) {
-            DriverDescriptor existing = descriptors.get(driverConfig.getId());
+            DriverDescriptor existing = byId.get(driverConfig.getId());
             if (existing == null || existing.getConnector() == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                         "内置驱动不存在: " + driverConfig.getId());
@@ -231,22 +233,41 @@ public class DefaultDriverRegistry implements DriverRegistry {
 
     @Override
     public void register(DriverDescriptor descriptor) {
-        descriptors.put(descriptor.getId(), descriptor);
-        if (descriptor.getConnector() != null) {
-            connectors.put(descriptor.getId(), descriptor.getConnector());
+        String key = descriptor.key();
+        DriverDescriptor previous = descriptors.put(key, descriptor);
+        if (previous != null && !previous.getId().equals(descriptor.getId())) {
+            // 同名 key 被不同 id 复用时，旧 id 索引需要失效，避免残留指向旧描述符
+            if (byId.get(previous.getId()) == previous) {
+                byId.remove(previous.getId());
+            }
+        }
+        // 一个 id 可对应多个 className@version；同一身份重新声明直接覆盖，
+        // 不同身份之间才按优先级择优选举。
+        DriverDescriptor current = byId.get(descriptor.getId());
+        if (current == null || current.key().equals(key)
+                || descriptor.selectionScore() > current.selectionScore()) {
+            byId.put(descriptor.getId(), descriptor);
         }
     }
 
     @Override
     public MucpConnector get(String id) {
-        return id == null ? null : connectors.get(id);
+        DriverDescriptor descriptor = descriptor(id);
+        return descriptor == null ? null : descriptor.getConnector();
+    }
+
+    /** 按驱动物理身份 className@version 精确取连接器。 */
+    @Override
+    public MucpConnector getByKey(String key) {
+        DriverDescriptor descriptor = descriptorByKey(key);
+        return descriptor == null ? null : descriptor.getConnector();
     }
 
     @Override
     public Collection<MucpConnector> all() {
         List<MucpConnector> result = new ArrayList<MucpConnector>();
         for (DriverDescriptor descriptor : sortedDescriptors()) {
-            if (descriptor.getConnector() != null) {
+            if (descriptor.getConnector() != null && !result.contains(descriptor.getConnector())) {
                 result.add(descriptor.getConnector());
             }
         }
@@ -257,7 +278,8 @@ public class DefaultDriverRegistry implements DriverRegistry {
     public Collection<MucpConnector> findBySystemType(String systemType) {
         List<MucpConnector> result = new ArrayList<MucpConnector>();
         for (DriverDescriptor descriptor : sortedDescriptors()) {
-            if (descriptor.getConnector() != null && descriptor.getSystemTypes().contains(systemType)) {
+            if (descriptor.getConnector() != null && descriptor.getSystemTypes().contains(systemType)
+                    && !result.contains(descriptor.getConnector())) {
                 result.add(descriptor.getConnector());
             }
         }
@@ -268,7 +290,8 @@ public class DefaultDriverRegistry implements DriverRegistry {
     public Collection<MucpConnector> findByProtocol(String protocol) {
         List<MucpConnector> result = new ArrayList<MucpConnector>();
         for (DriverDescriptor descriptor : sortedDescriptors()) {
-            if (descriptor.getConnector() != null && descriptor.getProtocols().contains(protocol)) {
+            if (descriptor.getConnector() != null && descriptor.getProtocols().contains(protocol)
+                    && !result.contains(descriptor.getConnector())) {
                 result.add(descriptor.getConnector());
             }
         }
@@ -282,7 +305,23 @@ public class DefaultDriverRegistry implements DriverRegistry {
 
     @Override
     public DriverDescriptor descriptor(String id) {
-        return id == null ? null : descriptors.get(id);
+        return id == null ? null : byId.get(id);
+    }
+
+    @Override
+    public DriverDescriptor descriptorByKey(String key) {
+        return key == null ? null : descriptors.get(key);
+    }
+
+    @Override
+    public Collection<DriverDescriptor> descriptorsFor(String systemType) {
+        List<DriverDescriptor> result = new ArrayList<DriverDescriptor>();
+        for (DriverDescriptor descriptor : sortedDescriptors()) {
+            if (descriptor.getSystemTypes().contains(systemType)) {
+                result.add(descriptor);
+            }
+        }
+        return result;
     }
 
     @Override
