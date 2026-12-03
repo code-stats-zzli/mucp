@@ -39,8 +39,10 @@ public interface MucpDriver {
     Class<?> load() throws MucpException;
 
     /**
-     * 建立活连接，也是唯一的授权入口：建原生句柄 → 授权 → 组装 {@link MucpConnector}。
-     * 返回即意味着认证成功，调用方无需（也无法）再单独授权。
+     * 建立活连接，也是唯一的授权入口：建原生句柄 → 写入授权态 → 返回完整连接。
+     *
+     * <p>没有两次返回、没有授权结果对象：授权方案与令牌引用就是连接的字段，
+     * 方法返回时连接已完整，调用方无法（也不需要）再单独授权。</p>
      */
     MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException;
 

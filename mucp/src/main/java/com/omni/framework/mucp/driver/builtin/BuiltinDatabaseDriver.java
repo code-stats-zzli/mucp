@@ -2,10 +2,10 @@ package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.sql.SQLException;
@@ -15,7 +15,7 @@ import java.util.Properties;
  * 数据库统一驱动：JDBC 通用实现。
  *
  * <p>同一条驱动服务所有数据库型号：URL 的参数段给出 JDBC 驱动类名，
- * 系统类型决定默认 URL 模板；建连即认证，拿到 JDBC Connection 就等于授权成功。</p>
+ * 系统类型决定默认 URL 模板；建连即认证，返回的连接就是完整可用的。</p>
  */
 @MucpDriverBinding(id = "database-driver", connector = "database-connector", defaultDriver = true)
 public class BuiltinDatabaseDriver extends AbstractDriver {
@@ -31,11 +31,16 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return "mock-jdbc-handle";
+            return complete("mock-jdbc-handle", credential, url);
         }
+        return complete(connectJdbc(driverClass, url, credential), credential, url);
+    }
+
+    private Object connectJdbc(Class<?> driverClass, MucpUrl url, Credential credential)
+            throws MucpException {
         String jdbcUrl = prop(url, "jdbcUrl", defaultJdbcUrl(url));
         Properties info = new Properties();
         if (credential != null && credential.getUsername() != null) {
@@ -61,8 +66,9 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
     }
 
     @Override
-    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
-        return AuthResult.success("password", "sessionref://database/" + url.getHost() + ":" + url.getPort());
+    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
+        connection.authorized("password",
+                "sessionref://database/" + url.getHost() + ":" + url.getPort(), null);
     }
 
     /** 依据系统类型生成默认 JDBC URL；未指定时按 mysql 兼容。 */

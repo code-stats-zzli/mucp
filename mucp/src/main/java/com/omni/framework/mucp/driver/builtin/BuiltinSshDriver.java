@@ -5,10 +5,10 @@ import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 
 /** SSH 内置驱动：JSch 会话建立，连接成功即授权成功。 */
@@ -32,10 +32,10 @@ public class BuiltinSshDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return "mock-ssh-handle";
+            return complete("mock-ssh-handle", credential, url);
         }
         String user = credential == null || credential.getUsername() == null
                 ? prop(url, "ssh.user", "root") : credential.getUsername();
@@ -48,7 +48,7 @@ public class BuiltinSshDriver extends AbstractDriver {
                 session.setPassword(credential.getSecret());
             }
             session.connect(url.timeoutMs());
-            return session;
+            return complete(session, credential, url);
         } catch (JSchException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "SSH 连接失败: " + url.getHost() + ":" + url.getPort(), e);
@@ -56,8 +56,9 @@ public class BuiltinSshDriver extends AbstractDriver {
     }
 
     @Override
-    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
-        return AuthResult.success("password", "sessionref://ssh/" + url.getHost() + ":" + url.getPort());
+    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
+        connection.authorized("password",
+                "sessionref://ssh/" + url.getHost() + ":" + url.getPort(), null);
     }
 
     @Override

@@ -2,10 +2,10 @@ package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Store;
@@ -33,10 +33,10 @@ public class BuiltinMailDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return "mock-imap-store";
+            return complete("mock-imap-store", credential, url);
         }
         Properties mailProps = new Properties();
         mailProps.put("mail.imaps.ssl.enable", prop(url, "mail.ssl", "true"));
@@ -48,7 +48,7 @@ public class BuiltinMailDriver extends AbstractDriver {
             store.connect(url.getHost(), url.getPort(),
                     credential == null ? null : credential.getUsername(),
                     credential == null ? null : credential.getSecret());
-            return store;
+            return complete(store, credential, url);
         } catch (MessagingException | ClassCastException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "邮箱连接失败: " + url.getHost() + ":" + url.getPort(), e);
@@ -56,8 +56,9 @@ public class BuiltinMailDriver extends AbstractDriver {
     }
 
     @Override
-    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
-        return AuthResult.success("imap-password", "sessionref://mail/" + url.getHost() + ":" + url.getPort());
+    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
+        connection.authorized("imap-password",
+                "sessionref://mail/" + url.getHost() + ":" + url.getPort(), null);
     }
 
     @Override

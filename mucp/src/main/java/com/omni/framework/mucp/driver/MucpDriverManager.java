@@ -47,7 +47,7 @@ public class MucpDriverManager {
         MucpConnector connector = descriptor.getDriver().getConnection(url, credential);
         LOG.info("connection established connector={} system={} driver={} id={} auth={}",
                 url.getConnectorId(), url.getSystemType(), descriptor.getId(),
-                connector.id(), connector.auth() == null ? null : connector.auth().getAuthScheme());
+                connector.id(), connector.authScheme());
         return connector;
     }
 

@@ -2,9 +2,9 @@ package com.omni.framework.mucp.auth;
 
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,10 +46,10 @@ public class DefaultAuthBroker implements AuthBroker {
     }
 
     @Override
-    public AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) throws MucpException {
+    public boolean authorize(MucpConnector connection, Credential credential, MucpUrl url) throws MucpException {
         String auth = url.getAuth();
         if (auth == null || auth.trim().isEmpty()) {
-            return null;
+            return false;
         }
         AuthStrategy strategy = strategies.get(auth);
         if (strategy == null) {
@@ -60,12 +60,12 @@ public class DefaultAuthBroker implements AuthBroker {
                 url.getHost() + ":" + url.getPort(), strategy.id(),
                 credential == null ? "-" : credential.describe());
 
-        AuthResult result = strategy.authenticate(nativeHandle, credential, url);
-        if (result == null || !result.isSuccess()) {
+        strategy.authenticate(connection, credential, url);
+        if (!connection.isAuthorized()) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "认证失败 strategy=" + strategy.id()
+                    "授权策略未写入授权态: " + strategy.id()
                             + " endpoint=" + url.getHost() + ":" + url.getPort());
         }
-        return result;
+        return true;
     }
 }

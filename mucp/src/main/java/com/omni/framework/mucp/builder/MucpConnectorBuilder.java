@@ -27,8 +27,8 @@ import java.util.Properties;
  *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连与授权一次完成，无独立授权步骤
  * </pre>
  *
- * <p>授权只在第 5 步内部发生：驱动不暴露认证方法，本类也不持有 {@code AuthBroker}，
- * 上层拿不到"已授权但未建连"的中间态。</p>
+ * <p>授权只在第 5 步内部发生：驱动不暴露认证方法、也没有授权结果对象，授权态就地写在
+ * 连接上。本类不持有 {@code AuthBroker}，上层拿不到"已授权但未建连"的中间态。</p>
  *
  * <p>产出 {@link MucpConnector} 即活连接，已授权成功；会话由 {@code MucpSessionBuilder}
  * 交给 {@code MucpSessionManager} 创建，HANDOFF 由上层应用负责。</p>

@@ -1,9 +1,9 @@
 package com.omni.framework.mucp.connector.web;
 
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
@@ -64,10 +64,11 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
-                                       String capability, Map<String, String> params) throws MucpException {
+    public CapabilityInvocation invoke(MucpConnector connection, String capability,
+                                       Map<String, String> params) throws MucpException {
+        MucpUrl url = connection.url();
         if (!"fetchPage".equals(capability)) {
-            return super.invoke(nativeHandle, url, auth, capability, params);
+            return super.invoke(connection, capability, params);
         }
         String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
         String target = params.get("url");
@@ -91,7 +92,7 @@ public class WebConnector extends AbstractConnector {
             conn.setConnectTimeout(url.timeoutMs());
             conn.setReadTimeout(url.timeoutMs());
             conn.setRequestMethod("GET");
-            applyAuthorization(conn, auth);
+            applyAuthorization(conn, connection);
             int code = conn.getResponseCode();
             StringBuilder body = new StringBuilder();
             java.io.InputStream in = code < 400 ? conn.getInputStream() : conn.getErrorStream();
@@ -120,16 +121,13 @@ public class WebConnector extends AbstractConnector {
     }
 
     /**
-     * 用驱动产出的授权态注入请求头：
+     * 用连接自身的授权态注入请求头：
      * form-cookie → Cookie；其余方案 → Authorization。
-     * 值来自连接的授权结果，绝不从入参 params 读取。
+     * 值来自连接的授权字段，绝不从入参 params 读取。
      */
-    private static void applyAuthorization(HttpURLConnection conn, AuthResult auth) {
-        if (auth == null) {
-            return;
-        }
-        String scheme = auth.getAuthScheme();
-        String tokenRef = auth.getTokenRef();
+    private static void applyAuthorization(HttpURLConnection conn, MucpConnector connection) {
+        String scheme = connection.authScheme();
+        String tokenRef = connection.authTokenRef();
         if (tokenRef == null || tokenRef.trim().isEmpty()) {
             return;
         }

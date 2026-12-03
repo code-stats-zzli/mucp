@@ -20,7 +20,7 @@ public class MucpSession {
     private String capabilitiesEndpoint;
     private String connectionRef;
     private String authTokenRef;
-    /** 认证方案（form-cookie / token-header / basic ...），来自 AuthResult。 */
+    /** 认证方案（form-cookie / token-header / basic ...），来自连接的授权态。 */
     private String authScheme;
     /** 会话绑定的活连接：仅内存持有，上层拿到会话即可执行能力。 */
     private transient com.omni.framework.mucp.connector.MucpConnector connection;

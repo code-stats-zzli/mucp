@@ -3,9 +3,9 @@ package com.omni.framework.mucp.connector.ssh;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
@@ -36,10 +36,11 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
-                                       String capability, Map<String, String> params) throws MucpException {
+    public CapabilityInvocation invoke(MucpConnector connection, String capability,
+                                       Map<String, String> params) throws MucpException {
+        MucpUrl url = connection.url();
         if (!"exec".equals(capability)) {
-            return super.invoke(nativeHandle, url, auth, capability, params);
+            return super.invoke(connection, capability, params);
         }
         String command = params.get("command");
         if (command == null || command.trim().isEmpty()) {
@@ -54,7 +55,7 @@ public class SshConnector extends AbstractConnector {
             data.put("mock", true);
             return CapabilityInvocation.ok(capability, data);
         }
-        Session session = (Session) nativeHandle;
+        Session session = (Session) connection.nativeHandle();
         if (session == null || !session.isConnected()) {
             return CapabilityInvocation.fail(capability, "SSH 会话未建立或已断开");
         }

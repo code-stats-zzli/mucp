@@ -2,10 +2,10 @@ package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.io.IOException;
@@ -40,15 +40,15 @@ public class BuiltinWebDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return MOCK_HANDLE;
+            return complete(MOCK_HANDLE, credential, url);
         }
         CookieManager cookieManager = new CookieManager();
         CookieHandler.setDefault(cookieManager);
         login(url, credential);
-        return cookieManager;
+        return complete(cookieManager, credential, url);
     }
 
     private void login(MucpUrl url, Credential credential) throws MucpException {
@@ -90,11 +90,11 @@ public class BuiltinWebDriver extends AbstractDriver {
     }
 
     @Override
-    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
-        String ref = MOCK_HANDLE.equals(nativeHandle)
+    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
+        String ref = MOCK_HANDLE.equals(connection.nativeHandle())
                 ? "tokenref://web/" + url.getHost()
                 : "sessionref://web/" + url.getHost() + ":" + url.getPort();
-        return AuthResult.success("form-cookie", ref);
+        connection.authorized("form-cookie", ref, null);
     }
 
     @Override

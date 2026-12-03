@@ -5,7 +5,6 @@ import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
@@ -19,7 +18,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 默认活连接：持原生句柄与授权态，能力执行委托能力 SPI；由驱动在 getConnection 时组装。 */
+/**
+ * 默认活连接：原生句柄 + 授权态 + 能力层，都由连接自身持有。
+ *
+ * <p>没有独立的授权结果对象：授权方案、令牌引用、过期时间就是本类的字段，
+ * 由驱动在 {@code getConnection} 内部写入，写入完成即返回给上层。</p>
+ */
 public class DefaultMucpConnector implements MucpConnector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpConnector.class);
@@ -27,18 +31,20 @@ public class DefaultMucpConnector implements MucpConnector {
     private final String id = Ids.requestId().replace("req_", "conn_");
     private final MucpUrl url;
     private final Object nativeHandle;
-    private final AuthResult auth;
     private final MucpDriver driver;
     private final ConnectorSpi capability;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
+    /** 授权态：与连接同生共死，不单独包成结果对象。 */
+    private volatile String authScheme;
+    private volatile String authTokenRef;
+    private volatile String authExpiresAt;
+
     private volatile MucpSession session;
 
-    public DefaultMucpConnector(MucpUrl url, Object nativeHandle, AuthResult auth,
-                                MucpDriver driver, ConnectorSpi capability) {
+    public DefaultMucpConnector(MucpUrl url, Object nativeHandle, MucpDriver driver, ConnectorSpi capability) {
         this.url = url;
         this.nativeHandle = nativeHandle;
-        this.auth = auth;
         this.driver = driver;
         this.capability = capability;
     }
@@ -59,7 +65,23 @@ public class DefaultMucpConnector implements MucpConnector {
     public String connectorType() { return url.getConnectorId(); }
 
     @Override
-    public AuthResult auth() { return auth; }
+    public String authScheme() { return authScheme; }
+
+    @Override
+    public String authTokenRef() { return authTokenRef; }
+
+    @Override
+    public String authExpiresAt() { return authExpiresAt; }
+
+    @Override
+    public boolean isAuthorized() { return authScheme != null; }
+
+    @Override
+    public void authorized(String scheme, String tokenRef, String expiresAt) {
+        this.authScheme = scheme;
+        this.authTokenRef = tokenRef;
+        this.authExpiresAt = expiresAt;
+    }
 
     @Override
     public MucpSession session() { return session; }
@@ -81,7 +103,7 @@ public class DefaultMucpConnector implements MucpConnector {
                     "连接未绑定能力层: " + url.getConnectorId());
         }
         long started = System.currentTimeMillis();
-        CapabilityInvocation invocation = capability.invoke(nativeHandle, url, auth, capabilityName,
+        CapabilityInvocation invocation = capability.invoke(this, capabilityName,
                 params == null ? Collections.<String, String>emptyMap() : params);
         if (session != null) {
             invocation.setSessionId(session.getSessionId());

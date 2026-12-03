@@ -48,10 +48,8 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
                 .plusSeconds(config.getSessionTtlMinutes() * 60L).toString());
         session.setCapabilitiesEndpoint("mucp://session/" + id + "/capabilities");
         session.setConnectionRef(connector.id());
-        if (connector.auth() != null) {
-            session.setAuthScheme(connector.auth().getAuthScheme());
-            session.setAuthTokenRef(connector.auth().getTokenRef());
-        }
+        session.setAuthScheme(connector.authScheme());
+        session.setAuthTokenRef(connector.authTokenRef());
         session.setState(MucpSession.State.ACTIVE);
 
         sessions.put(id, session);

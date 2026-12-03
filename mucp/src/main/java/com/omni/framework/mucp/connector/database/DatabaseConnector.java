@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.connector.database;
 
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
@@ -41,10 +41,11 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
-                                       String capability, Map<String, String> params) throws MucpException {
+    public CapabilityInvocation invoke(MucpConnector connection, String capability,
+                                       Map<String, String> params) throws MucpException {
+        MucpUrl url = connection.url();
         if (!"query".equals(capability)) {
-            return super.invoke(nativeHandle, url, auth, capability, params);
+            return super.invoke(connection, capability, params);
         }
         String sql = params.get("sql");
         if (sql == null || sql.trim().isEmpty()) {
@@ -67,7 +68,7 @@ public class DatabaseConnector extends AbstractConnector {
             data.put("mock", true);
             return CapabilityInvocation.ok(capability, data);
         }
-        java.sql.Connection jdbc = (java.sql.Connection) nativeHandle;
+        java.sql.Connection jdbc = (java.sql.Connection) connection.nativeHandle();
         if (jdbc == null) {
             return CapabilityInvocation.fail(capability, "数据库连接未建立");
         }

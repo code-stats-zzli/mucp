@@ -2,9 +2,9 @@ package com.omni.framework.mucp.sample.auth;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.time.Instant;
@@ -21,13 +21,13 @@ public class OAuth2DemoStrategy implements AuthStrategy {
     }
 
     @Override
-    public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url)
+    public void authenticate(MucpConnector connection, Credential credential, MucpUrl url)
             throws MucpException {
         if (!credential.hasSecret() && !url.isMock()) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_REQUIRED, "oauth2-demo 缺少凭证");
         }
-        // 只返回 token 引用，绝不回传凭证或令牌原文
-        return AuthResult.success(id(), "tokenref://oauth2-demo/" + url.getHost(),
+        // 只写入 token 引用，绝不回传凭证或令牌原文
+        connection.authorized(id(), "tokenref://oauth2-demo/" + url.getHost(),
                 Instant.now().plusSeconds(3600).toString());
     }
 }
