@@ -7,7 +7,8 @@
     <!-- 父项目：仅做版本 / 依赖 / 插件的统一管理，三个子模块平级 -->
     <groupId>com.omni.framework</groupId>
     <artifactId>mucp-parent</artifactId>
-    <version>1.0.0</version>
+    <!-- pom.xml -->
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>MUCP Parent</name>
