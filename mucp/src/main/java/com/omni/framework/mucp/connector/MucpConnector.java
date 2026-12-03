@@ -1,5 +1,7 @@
 package com.omni.framework.mucp.connector;
 
+import com.omni.framework.mucp.auth.login.LoginInfo;
+import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
@@ -32,6 +34,12 @@ public interface MucpConnector {
 
     /** 授权方案（form-cookie / token-header / password ...）。 */
     String authScheme();
+
+    /** 授权对象（token / cookie 原文），仅内存使用；建连即认证时为 null。 */
+    LoginInfo authInfo();
+
+    /** 建连时用的授权策略；连接器调用能力时按它把授权对象填进真实请求。 */
+    AuthStrategy authStrategy();
 
     /** 授权凭据引用（tokenref:// / sessionref://）；不是凭据原文。 */
     String authTokenRef();

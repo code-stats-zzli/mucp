@@ -1,32 +1,40 @@
 package com.omni.framework.mucp.auth.strategy;
 
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 
+import java.util.Map;
+
 /**
- * 授权策略 SPI：把"用哪种方案认证"从驱动中解耦。
+ * 授权策略 SPI：就是三个方法，用户想自定义哪一步就覆写哪一步。
  *
- * <p>内置兜底策略由 DefaultAuthStrategyRegistry 注册；自定义策略实现本接口并在
- * 配置 authStrategies 中以 className 反射加载，端点用 auth 指定策略 id。</p>
+ * <ol>
+ *   <li>{@link #id()}：唯一 id，URL 的 auth 段按它取策略；</li>
+ *   <li>{@link #login}：拿授权对象——用 URL + 凭证组装真实登录请求、执行、解析出 token / cookie；</li>
+ *   <li>{@link #fill}：调用时把授权对象填进真实请求（Cookie 头 / Authorization 头）。</li>
+ * </ol>
  *
- * <p>策略不接收连接、也不产生授权结果对象：产物直接补全到 {@link MucpUrl} 上
- * （{@code withAuthorized}），驱动建连时从 URL 读取。凭证原文不得写入 URL 或日志。</p>
+ * <p>策略不接收也不产生连接：登录是"获取认证信息"，填充是"把认证信息写进请求"，建连是驱动的事。
+ * 常规网站直接用 {@link AbstractAuthStrategy} 的默认前置/后置/填充，特殊站点只覆写需要变的那一个方法。</p>
  */
 public interface AuthStrategy {
 
-    /** 策略 id，如 form-cookie / token-header / basic / imap-password。 */
+    /** 唯一 id，如 form-cookie / token-header / basic。 */
     String id();
 
-    /** 是否为高风险策略（如明文密码），供审计标记。 */
-    default boolean highRisk() {
-        return false;
-    }
+    /**
+     * 登录：按 url + 凭证组装真实登录请求并解析出授权对象。
+     *
+     * @return 授权对象；{@link LoginInfo#none()} 表示该站点不需要登录（建连即认证）
+     */
+    LoginInfo login(MucpUrl url, Credential credential) throws MucpException;
 
     /**
-     * 解析一次授权方案，返回补充了授权信息的 URL。授权失败直接抛异常。
+     * 填充：把授权对象写进真实请求的头。默认实现见 {@link AbstractAuthStrategy#fill}。
      *
-     * <p>这一步发生在建连之前，因此实现里只能使用 URL 与凭证，不能依赖原生连接。</p>
+     * <p>自定义头、签名参数等差异化站点覆写本方法即可，登录与建连都不用动。</p>
      */
-    MucpUrl authenticate(MucpUrl url, Credential credential) throws MucpException;
+    void fill(Map<String, String> headers, LoginInfo info);
 }

@@ -1,5 +1,8 @@
 package com.omni.framework.mucp.connector.support;
 
+import com.omni.framework.mucp.auth.login.LoginAware;
+import com.omni.framework.mucp.auth.login.LoginInfo;
+import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.MucpDriver;
@@ -39,6 +42,8 @@ public class DefaultMucpConnector implements MucpConnector {
     private final String authScheme;
     private final String authTokenRef;
     private final String authExpiresAt;
+    private final LoginInfo authInfo;
+    private final AuthStrategy authStrategy;
 
     private volatile MucpSession session;
 
@@ -47,20 +52,27 @@ public class DefaultMucpConnector implements MucpConnector {
         this.nativeHandle = nativeHandle;
         this.driver = driver;
         this.capability = capability;
-        this.authScheme = url.getAuthScheme() != null
-                ? url.getAuthScheme() : (driver == null ? null : driver.authScheme());
-        this.authTokenRef = url.getAuthTokenRef() != null
-                ? url.getAuthTokenRef() : defaultTokenRef(url);
-        this.authExpiresAt = url.getAuthExpiresAt();
+        // 登录结果存在句柄里（如 WebSession）：连接构造时读一次，之后只读
+        LoginInfo login = nativeHandle instanceof LoginAware
+                ? ((LoginAware) nativeHandle).loginInfo() : null;
+        this.authInfo = login;
+        this.authStrategy = nativeHandle instanceof LoginAware
+                ? ((LoginAware) nativeHandle).authStrategy() : null;
+        this.authScheme = login != null && login.getScheme() != null
+                ? login.getScheme() : (driver == null ? null : driver.authScheme());
+        this.authTokenRef = login != null && login.getTokenRef() != null
+                ? login.getTokenRef() : defaultTokenRef(url);
+        this.authExpiresAt = login == null ? null : login.getExpiresAt();
     }
 
     /** 授权凭据引用：只是"哪条会话"的定位符，不含任何令牌原文。 */
     private static String defaultTokenRef(MucpUrl url) {
-        String connector = url.getConnectorId() == null ? "mucp" : url.getConnectorId();
+        String system = url.getSystemType() != null ? url.getSystemType()
+                : (url.getConnectorId() == null ? "mucp" : url.getConnectorId());
         if (url.isMock()) {
-            return "tokenref://" + connector + "/" + url.getHost();
+            return "tokenref://" + system + "/" + url.getHost();
         }
-        return "sessionref://" + connector + "/" + url.getHost()
+        return "sessionref://" + system + "/" + url.getHost()
                 + (url.getPort() == null ? "" : ":" + url.getPort());
     }
 
@@ -81,6 +93,12 @@ public class DefaultMucpConnector implements MucpConnector {
 
     @Override
     public String authScheme() { return authScheme; }
+
+    @Override
+    public LoginInfo authInfo() { return authInfo; }
+
+    @Override
+    public AuthStrategy authStrategy() { return authStrategy; }
 
     @Override
     public String authTokenRef() { return authTokenRef; }

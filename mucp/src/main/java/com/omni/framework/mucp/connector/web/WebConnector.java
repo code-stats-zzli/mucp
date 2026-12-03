@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.connector.web;
 
+import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -92,7 +93,7 @@ public class WebConnector extends AbstractConnector {
             conn.setConnectTimeout(url.timeoutMs());
             conn.setReadTimeout(url.timeoutMs());
             conn.setRequestMethod("GET");
-            applyAuthorization(conn, connection);
+            fill(conn, connection);
             int code = conn.getResponseCode();
             StringBuilder body = new StringBuilder();
             java.io.InputStream in = code < 400 ? conn.getInputStream() : conn.getErrorStream();
@@ -121,20 +122,20 @@ public class WebConnector extends AbstractConnector {
     }
 
     /**
-     * 用连接自身的授权态注入请求头：
-     * form-cookie → Cookie；其余方案 → Authorization。
-     * 值来自连接的授权字段，绝不从入参 params 读取。
+     * 调用流程填充：按建连时的策略，把授权对象写进真实请求。
+     *
+     * <p>这里不写死 Cookie / Bearer 规则——那是策略的方法。自定义头、签名参数的站点
+     * 覆写自己的策略 {@code fill} 即可，连接器一行都不用改。</p>
      */
-    private static void applyAuthorization(HttpURLConnection conn, MucpConnector connection) {
-        String scheme = connection.authScheme();
-        String tokenRef = connection.authTokenRef();
-        if (tokenRef == null || tokenRef.trim().isEmpty()) {
+    protected void fill(HttpURLConnection request, MucpConnector connection) {
+        AuthStrategy strategy = connection.authStrategy();
+        if (strategy == null) {
             return;
         }
-        if ("form-cookie".equalsIgnoreCase(scheme) || "cookie".equalsIgnoreCase(scheme)) {
-            conn.setRequestProperty("Cookie", tokenRef);
-        } else {
-            conn.setRequestProperty("Authorization", "Bearer " + tokenRef);
+        Map<String, String> headers = new LinkedHashMap<String, String>();
+        strategy.fill(headers, connection.authInfo());
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            request.setRequestProperty(entry.getKey(), entry.getValue());
         }
     }
 

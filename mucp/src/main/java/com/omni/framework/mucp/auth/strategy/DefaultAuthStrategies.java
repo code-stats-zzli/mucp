@@ -1,48 +1,50 @@
 package com.omni.framework.mucp.auth.strategy;
 
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.error.MucpErrorCode;
-import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.auth.login.LoginForm;
+import com.omni.framework.mucp.auth.login.LoginInfo;
+import com.omni.framework.mucp.auth.login.LoginResponse;
 import com.omni.framework.mucp.url.MucpUrl;
 
-import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
-/** 内置授权策略：各驱动默认兜底，不依赖外网。授权方案补全到 URL 上。 */
+/**
+ * 内置授权方案。
+ *
+ * <p>{@link #FORM_COOKIE} 就是"常规网站"的默认实现：前置表单登录、后置取 Cookie / token、
+ * 填充写 Cookie / Authorization 头，一行代码都不用写。其余方案只覆写差异的那一步。</p>
+ */
 public final class DefaultAuthStrategies {
 
     private DefaultAuthStrategies() {
     }
 
-    /** 表单登录 + Cookie：Web 驱动默认兜底。 */
-    public static final AuthStrategy FORM_COOKIE = new AuthStrategy() {
+    /** 常规网站：默认前置 + 默认后置 + 默认填充，不做任何覆写。 */
+    public static final AuthStrategy FORM_COOKIE = new AbstractAuthStrategy() {
         @Override
         public String id() {
             return "form-cookie";
         }
-
-        @Override
-        public MucpUrl authenticate(MucpUrl url, Credential credential) {
-            return url.withAuthorized("form-cookie", "tokenref://web/" + url.getHost(),
-                    Instant.now().plusSeconds(3600).toString());
-        }
     };
 
-    /** 请求头令牌：API 站点常用。 */
-    public static final AuthStrategy TOKEN_HEADER = new AuthStrategy() {
+    /** API 站点：后置只认 token，不取 Cookie。 */
+    public static final AuthStrategy TOKEN_HEADER = new AbstractAuthStrategy() {
         @Override
         public String id() {
             return "token-header";
         }
 
         @Override
-        public MucpUrl authenticate(MucpUrl url, Credential credential) {
-            return url.withAuthorized("token-header", "tokenref://header/" + url.getHost(),
-                    Instant.now().plusSeconds(3600).toString());
+        protected LoginInfo postLogin(LoginForm form, LoginResponse response) {
+            String token = extractToken(response.getBody());
+            return token == null ? LoginInfo.none()
+                    : LoginInfo.of(id(), token, "tokenref://header/" + form.getUrl(), null);
         }
     };
 
-    /** Basic 认证：明文密码风险，标记 highRisk。 */
-    public static final AuthStrategy BASIC = new AuthStrategy() {
+    /** Basic 认证：前置换成 Authorization 头，填充直接用这个头。 */
+    public static final AuthStrategy BASIC = new AbstractAuthStrategy() {
         @Override
         public String id() {
             return "basic";
@@ -54,17 +56,27 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public MucpUrl authenticate(MucpUrl url, Credential credential) throws MucpException {
+        protected LoginForm preLogin(MucpUrl url, Credential credential) {
             if (credential == null || !credential.hasSecret()) {
-                throw new MucpException(MucpErrorCode.MUCP_AUTH_REQUIRED, "basic 策略缺少凭证");
+                return null;
             }
-            return url.withAuthorized("basic", "tokenref://basic/" + url.getHost(),
-                    Instant.now().plusSeconds(1800).toString());
+            String plain = credential.getUsername() + ":" + credential.getSecret();
+            Map<String, String> headers = new LinkedHashMap<String, String>();
+            headers.put("Authorization", "Basic "
+                    + java.util.Base64.getEncoder().encodeToString(
+                    plain.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            return new LoginForm(loginUrl(url), "GET", null, null, headers);
+        }
+
+        @Override
+        protected LoginInfo postLogin(LoginForm form, LoginResponse response) {
+            return LoginInfo.of(id(), form.getHeaders().get("Authorization"),
+                    "tokenref://basic/" + form.getUrl(), null);
         }
     };
 
-    /** 密码认证：数据库 / SSH 默认兜底。 */
-    public static final AuthStrategy PASSWORD = new AuthStrategy() {
+    /** 密码类（数据库 / SSH）：建连即认证，没有登录信息，也不需要填充。 */
+    public static final AuthStrategy PASSWORD = new AbstractAuthStrategy() {
         @Override
         public String id() {
             return "password";
@@ -76,14 +88,13 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public MucpUrl authenticate(MucpUrl url, Credential credential) {
-            return url.withAuthorized("password", "sessionref://password/" + url.getHost(),
-                    Instant.now().plusSeconds(1800).toString());
+        protected LoginForm preLogin(MucpUrl url, Credential credential) {
+            return null;
         }
     };
 
-    /** IMAP 密码：邮件驱动默认兜底。 */
-    public static final AuthStrategy IMAP_PASSWORD = new AuthStrategy() {
+    /** 邮件：IMAP 建连时认证，没有登录信息。 */
+    public static final AuthStrategy IMAP_PASSWORD = new AbstractAuthStrategy() {
         @Override
         public String id() {
             return "imap-password";
@@ -95,9 +106,8 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public MucpUrl authenticate(MucpUrl url, Credential credential) {
-            return url.withAuthorized("imap-password", "sessionref://mail/" + url.getHost(),
-                    Instant.now().plusSeconds(1800).toString());
+        protected LoginForm preLogin(MucpUrl url, Credential credential) {
+            return null;
         }
     };
 }

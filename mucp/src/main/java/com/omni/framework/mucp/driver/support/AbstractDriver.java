@@ -17,16 +17,16 @@ import org.slf4j.LoggerFactory;
  * 抽象驱动基类：四类驱动共享同一个入口，只留两个钩子（建连、关闭）。
  *
  * <pre>
- *   getConnection(url, credential)        ← 唯一入口
- *     ├─ authorize(url, credential)       授权方案是建连的输入：URL 写了策略就由策略补全
- *     └─ openConnection(clazz, url, cred) 子类一步建连（建连即认证）并返回完整连接
+ *   getConnection(url, credential)            ← 唯一入口
+ *     └─ openConnection(clazz, url, cred)     子类建连，返回完整连接
  *   close(handle) → closeNative(handle)
  * </pre>
  *
- * <p>授权不是建连之后的动作，而是建连之前就确定的方案：它只是把 auth 策略的结果补充到 URL 上，
- * 连接对象在构造时读这份信息，构造完成就是完整连接，之后没有任何授权入口。</p>
+ * <p>授权不在这里统一处理：登录是 Web 这类驱动的差异化逻辑，由它在自己的
+ * {@code openConnection} 里经 {@link #authBroker()} 完成"获取认证信息"，再交给连接器
+ * 在填充请求时使用。数据库 / SSH / 邮件建连即认证，没有这一步。</p>
  *
- * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、授权方案都在 URL 上，
+ * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、登录方式都在 URL 上，
  * 不接收上层组装的配置对象。</p>
  */
 public abstract class AbstractDriver implements MucpDriver {
@@ -82,27 +82,29 @@ public abstract class AbstractDriver implements MucpDriver {
 
     @Override
     public final MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
-        // 1) 先定授权方案：URL 上写了 auth 策略才真正介入，它只补全 URL，不碰连接
-        MucpUrl authorized = authBroker == null ? url : authBroker.authorize(url, credential);
-        // 2) 再建连：子类建原生句柄（认证在此完成）并构造完整连接
-        return openConnection(resolveClass(authorized), authorized, credential);
+        return openConnection(resolveClass(url), url, credential);
     }
 
     /**
-     * 子类唯一钩子：建原生句柄（建连本身即认证）并返回完整连接。
+     * 子类唯一钩子：用 url + 凭证建连，返回完整连接。
      *
-     * <p>实现里形如 {@code return connection(url, jdbcHandle);}——连接构造完即授权态齐全，
-     * 不要再补任何授权动作。</p>
+     * <p>需要登录的驱动（如 Web）在自己的实现里调 {@link #authBroker()} 拿登录信息、
+     * 再交给连接器填充；建连即认证的驱动（数据库 / SSH / 邮件）什么都不用做。</p>
      */
     protected abstract MucpConnector openConnection(Class<?> driverClass, MucpUrl url,
                                                     Credential credential) throws MucpException;
 
-    /** 构造完整连接：授权态从已解析的 URL 取，构造之后不再有写入入口。 */
+    /** 构造完整连接：授权方案由驱动声明，登录信息由句柄承载。 */
     protected final MucpConnector connection(MucpUrl url, Object nativeHandle) {
         return new DefaultMucpConnector(url, nativeHandle, this, capability);
     }
 
-    /** 本驱动的授权方案：URL 未指定策略时的兜底声明。 */
+    /** 授权执行器：由需要登录的驱动按需调用，不是链路上的统一步骤。 */
+    protected AuthBroker authBroker() {
+        return authBroker;
+    }
+
+    /** 本驱动的授权方案：登录后由连接记录，用于会话展示。 */
     @Override
     public String authScheme() {
         return "none";

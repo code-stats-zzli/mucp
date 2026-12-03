@@ -1,27 +1,28 @@
 package com.omni.framework.mucp.driver.builtin;
 
+import com.omni.framework.mucp.auth.AuthBroker;
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.auth.login.LoginInfo;
+import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.web.WebSession;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
-import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 
-import java.io.IOException;
-import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.CookieManager;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 
-/** Web 内置驱动：建立 Cookie 会话 + 表单登录，登录成功即授权成功。 */
+/**
+ * Web 内置驱动：建 Cookie 容器 → 按策略登录拿授权对象（token / cookie）→ 返回连接。
+ *
+ * <p>登录与填充都在 {@link AuthStrategy} 里：驱动只按 URL 的唯一 id 取策略、执行
+ * {@code login}，把授权对象和策略一起装进句柄；后续每次请求由连接器调
+ * {@code strategy.fill} 填进去。驱动自己不写任何 Cookie / token 规则。</p>
+ */
 @MucpDriverBinding(id = "web-driver", connector = "web-connector", defaultDriver = true)
 public class BuiltinWebDriver extends AbstractDriver {
-
-    private static final String MOCK_HANDLE = "mock-web-cookie-session";
 
     @Override
     public String id() {
@@ -39,7 +40,7 @@ public class BuiltinWebDriver extends AbstractDriver {
         return "java.net.HttpURLConnection";
     }
 
-    /** Web 的授权方案是登录成功后持有的 Cookie 会话。 */
+    /** 登录后以 Cookie 会话携带认证信息。 */
     @Override
     public String authScheme() {
         return "form-cookie";
@@ -48,69 +49,26 @@ public class BuiltinWebDriver extends AbstractDriver {
     @Override
     protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
+        CookieManager cookies = new CookieManager();
+        CookieHandler.setDefault(cookies);
+        WebSession session = new WebSession(cookies);
+        AuthBroker broker = authBroker();
+        // 通过唯一 id 取策略：登录与后续填充都用同一个策略
+        AuthStrategy strategy = broker == null ? null : broker.strategy(url);
         if (url.isMock()) {
-            return connection(url, MOCK_HANDLE);
+            session.login(LoginInfo.of("form-cookie", "mucp-mock-session=1",
+                    "tokenref://web/" + url.getHost(), null), strategy);
+            return connection(url, session);
         }
-        CookieManager cookieManager = new CookieManager();
-        CookieHandler.setDefault(cookieManager);
-        login(url, credential);
-        return connection(url, cookieManager);
-    }
-
-    private void login(MucpUrl url, Credential credential) throws MucpException {
-        if (credential == null || credential.getUsername() == null) {
-            return;
-        }
-        HttpURLConnection http = null;
-        try {
-            String loginUrl = prop(url, "loginUrl", prop(url, "homeUrl", homeUrl(url)));
-            String body = encode(prop(url, "web.usernameField", "username")) + "="
-                    + encode(credential.getUsername()) + "&"
-                    + encode(prop(url, "web.passwordField", "password")) + "="
-                    + encode(credential.getSecret());
-            http = (HttpURLConnection) new URL(loginUrl).openConnection();
-            http.setConnectTimeout(url.timeoutMs());
-            http.setReadTimeout(url.timeoutMs());
-            http.setRequestMethod("POST");
-            http.setDoOutput(true);
-            http.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-            OutputStream out = http.getOutputStream();
-            try {
-                out.write(body.getBytes(StandardCharsets.UTF_8));
-            } finally {
-                out.close();
-            }
-            int code = http.getResponseCode();
-            if (code >= 400) {
-                throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                        "Web 登录返回 HTTP " + code + ": " + loginUrl);
-            }
-        } catch (IOException e) {
-            throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "Web 认证失败: " + url.getHost() + ":" + url.getPort(), e);
-        } finally {
-            if (http != null) {
-                http.disconnect();
-            }
-        }
+        // 登录只在建连时做一次：URL + 凭证 → 真实登录请求 → 授权对象
+        LoginInfo info = broker == null || strategy == null
+                ? LoginInfo.none() : broker.login(url, credential);
+        session.login(info, strategy);
+        return connection(url, session);
     }
 
     @Override
     protected void closeNative(Object nativeHandle) {
         // Cookie 会话由 CookieManager 过期策略管理，无需显式释放
-    }
-
-    private static String homeUrl(MucpUrl url) {
-        String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
-        return protocol + "://" + url.getHost()
-                + (url.getPort() == null ? "" : ":" + url.getPort());
-    }
-
-    private static String encode(String value) {
-        try {
-            return URLEncoder.encode(value == null ? "" : value, "UTF-8");
-        } catch (java.io.IOException e) {
-            return "";
-        }
     }
 }

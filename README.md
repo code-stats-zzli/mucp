@@ -235,7 +235,7 @@ REST 接口：
 | 加 MUCP 驱动 | 类上 `@MucpDriverBinding(id, connector)` + `META-INF/services`；或声明 `@Bean`；或 YAML `source: classpath` |
 | 远端下发驱动 | `source: download` + `location` / `sha256` / `signature`，双校验通过才 `URLClassLoader` 加载 |
 | 加一类连接器 | 实现 `MucpConnector` + SPI 登记，再在 `connectors` 下加条目并挂一个驱动 |
-| 加授权方式 | 实现 `AuthStrategy`，在 `authStrategies` 里给 `id` + `class`，或声明 Bean |
+| 加授权方式 | 实现 `AuthStrategy`（`id` / `login` / `fill` 三个方法）；常规网站继承 `AbstractAuthStrategy` 只覆写差异的那一步。在 `authStrategies` 里给 `id` + `class`，或声明 Bean |
 | 加识别规则 | `fingerprints.ports` / `fingerprints.services` / `fingerprints.unsupported` |
 
 `download` 的两道校验职责分离：`sha256` 校验包字节，`signature`（HMAC-SHA256）校验描述内容；任一失败抛 `MUCP_CONNECTOR_INTEGRITY_FAILED`，绝不加载未校验的外部代码。

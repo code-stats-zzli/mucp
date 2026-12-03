@@ -1,6 +1,9 @@
 package com.omni.framework.mucp;
 
+import com.omni.framework.mucp.auth.login.LoginInfo;
+import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategies;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
@@ -27,6 +30,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
@@ -306,7 +310,25 @@ class MucpCoreTest {
         AuthStrategy strategy = registry.get("test-oauth2");
         assertEquals("test-oauth2", strategy.id());
         assertEquals("form-cookie", registry.get("form-cookie").id());
-        assertTrue(registry.get("basic").highRisk());
+        assertTrue(((AbstractAuthStrategy) registry.get("basic")).highRisk());
+    }
+
+    @Test
+    void authStrategyFillsTokenCookieAndBasicHeaders() {
+        Map<String, String> cookie = new LinkedHashMap<String, String>();
+        DefaultAuthStrategies.FORM_COOKIE.fill(cookie,
+                com.omni.framework.mucp.auth.login.LoginInfo.of("form-cookie", "sid=abc", null, null));
+        assertEquals("sid=abc", cookie.get("Cookie"));
+
+        Map<String, String> token = new LinkedHashMap<String, String>();
+        DefaultAuthStrategies.TOKEN_HEADER.fill(token,
+                com.omni.framework.mucp.auth.login.LoginInfo.of("token-header", "tk-1", null, null));
+        assertEquals("Bearer tk-1", token.get("Authorization"));
+
+        Map<String, String> basic = new LinkedHashMap<String, String>();
+        DefaultAuthStrategies.BASIC.fill(basic,
+                com.omni.framework.mucp.auth.login.LoginInfo.of("basic", "Basic dTpw", null, null));
+        assertEquals("Basic dTpw", basic.get("Authorization"));
     }
 
     @Test

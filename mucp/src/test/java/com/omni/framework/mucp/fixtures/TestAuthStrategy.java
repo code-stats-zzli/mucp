@@ -1,24 +1,14 @@
 package com.omni.framework.mucp.fixtures;
 
-import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.url.MucpUrl;
+import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
 
-import java.time.Instant;
-
-/** 测试用自定义授权策略：验证 authStrategies className 反射加载路径。 */
-public class TestAuthStrategy implements AuthStrategy {
+/** 测试用自定义授权方案：验证 authStrategies className 反射加载路径。 */
+public class TestAuthStrategy extends AbstractAuthStrategy {
 
     public static final String ID = "test-oauth2";
 
     @Override
     public String id() {
         return ID;
-    }
-
-    @Override
-    public MucpUrl authenticate(MucpUrl url, Credential credential) {
-        return url.withAuthorized(ID, "tokenref://test-oauth2/" + url.getHost(),
-                Instant.now().plusSeconds(600).toString());
     }
 }

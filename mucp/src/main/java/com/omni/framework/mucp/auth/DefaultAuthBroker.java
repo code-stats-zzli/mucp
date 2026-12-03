@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.auth;
 
+import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -8,7 +9,7 @@ import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** 默认授权策略执行器：凭证只在内存中注入连接，日志仅输出脱敏描述。 */
+/** 默认授权执行器：按方案登录，凭证只在内存中流转，日志仅输出脱敏描述。 */
 public class DefaultAuthBroker implements AuthBroker {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultAuthBroker.class);
@@ -45,26 +46,28 @@ public class DefaultAuthBroker implements AuthBroker {
     }
 
     @Override
-    public MucpUrl authorize(MucpUrl url, Credential credential) throws MucpException {
+    public AuthStrategy strategy(MucpUrl url) throws MucpException {
         String auth = url.getAuth();
         if (auth == null || auth.trim().isEmpty()) {
-            return url;
+            // 未指定方案：走内置常规网站方案（默认前置 + 默认后置）
+            return url.isMock() ? null : strategies.get("form-cookie");
         }
-        AuthStrategy strategy = strategies.get(auth);
+        return strategies.get(auth);
+    }
+
+    @Override
+    public LoginInfo login(MucpUrl url, Credential credential) throws MucpException {
+        AuthStrategy strategy = strategy(url);
         if (strategy == null) {
-            throw new MucpException(MucpErrorCode.MUCP_AUTH_REQUIRED,
-                    "未注册的授权策略: " + auth + "（端点为 " + url.getHost() + ":" + url.getPort() + "）");
+            return LoginInfo.none();
         }
-        LOG.info("auth endpoint={} strategy={} credential={}",
+        LOG.info("login endpoint={} strategy={} credential={}",
                 url.getHost() + ":" + url.getPort(), strategy.id(),
                 credential == null ? "-" : credential.describe());
-
-        MucpUrl authorized = strategy.authenticate(url, credential);
-        if (authorized == null || authorized.getAuthScheme() == null) {
-            throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "授权策略未给出授权方案: " + strategy.id()
-                            + " endpoint=" + url.getHost() + ":" + url.getPort());
-        }
-        return authorized;
+        LoginInfo info = strategy.login(url, credential);
+        LOG.info("login done endpoint={} strategy={} scheme={} tokenRef={}",
+                url.getHost() + ":" + url.getPort(), strategy.id(),
+                info.getScheme(), info.getTokenRef());
+        return info;
     }
 }
