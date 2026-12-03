@@ -172,6 +172,34 @@ class SampleApplicationTests {
                 "每次 connect 都应写一条审计（证明数据源初始化顺序正确）");
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void jdbcStyleEndpointsNeedNoKeyOrSessionId() {
+        // 一行 build(url)：mucp 协议 URL + 凭证引用，底层探测 + 六步 + DriverManager
+        Map<String, Object> connected = rest.postForObject(
+                "/mucp/jdbc/connect?url=mucp:mysql://10.0.0.5:3306/demo"
+                        + "&credential=vault://sample/mysql",
+                null, Map.class);
+        assertNotNull(connected);
+        assertEquals("database-connector", connected.get("connector"));
+        assertEquals("mysql", connected.get("systemType"));
+        assertTrue(String.valueOf(connected.get("auth")).length() > 0);
+        String sessionId = String.valueOf(connected.get("sessionId"));
+
+        // invoke 只需 sessionId + capability，不再传连接器/密钥
+        Map<String, Object> invoked = rest.postForObject(
+                "/mucp/jdbc/invoke/" + sessionId + "?capability=query&sql=SELECT+1",
+                null, Map.class);
+        assertEquals(Boolean.TRUE, invoked.get("success"), "JDBC 式能力调用失败: " + invoked.get("error"));
+        assertEquals("query", invoked.get("capability"));
+
+        // 裸 host:port 也能建连（端口指纹补全）
+        Map<String, Object> bare = rest.postForObject(
+                "/mucp/jdbc/connect?url=10.0.0.6:22&credential=vault://sample/ssh",
+                null, Map.class);
+        assertEquals("ssh-connector", bare.get("connector"));
+    }
+
     @Test
     void catalogAndDriversEndpointsAreDiagnosable() {
         Map<String, Object> catalog = rest.getForObject("/mucp/catalog", Map.class);

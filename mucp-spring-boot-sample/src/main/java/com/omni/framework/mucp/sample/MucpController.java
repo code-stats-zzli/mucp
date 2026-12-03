@@ -3,6 +3,8 @@ package com.omni.framework.mucp.sample;
 import com.omni.framework.mucp.MucpResult;
 import com.omni.framework.mucp.MucpRuntime;
 import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.builder.McpSessionBuilder;
+import com.omni.framework.mucp.connection.MucpConnection;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
@@ -40,15 +42,19 @@ public class MucpController {
     private final DriverRegistry driverRegistry;
     private final MucpCapabilityService capabilityService;
     private final JdbcTemplate jdbc;
+    private final McpSessionBuilder sessionBuilder;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
+    private final Map<String, MucpConnection> jdbcStyleConnections = new ConcurrentHashMap<String, MucpConnection>();
 
     public MucpController(MucpRuntime runtime, RuntimeConfig config, DriverRegistry driverRegistry,
-                          MucpCapabilityService capabilityService, JdbcTemplate jdbc) {
+                          MucpCapabilityService capabilityService, JdbcTemplate jdbc,
+                          McpSessionBuilder sessionBuilder) {
         this.runtime = runtime;
         this.config = config;
         this.driverRegistry = driverRegistry;
         this.capabilityService = capabilityService;
         this.jdbc = jdbc;
+        this.sessionBuilder = sessionBuilder;
     }
 
     /** 目录：连接器 → 型号（协议/端口/授权/版本段）。 */
@@ -214,6 +220,49 @@ public class MucpController {
         return body;
     }
 
+    // ===== JDBC 式门面：一行 build(url)，无需 key / sessionId =====
+
+    /**
+     * JDBC 式取连接：mucp:协议//host:port/db?参数 或 host:port 裸端点。
+     * 底层探测 + 六步模板 + DriverManager 匹配真实驱动，返回活连接 id 供后续 invoke。
+     */
+    @PostMapping("/mucp/jdbc/connect")
+    public Map<String, Object> jdbcConnect(@RequestParam String url,
+                                           @RequestParam(required = false) String credential) {
+        MucpConnection conn = sessionBuilder.build(url, credential);
+        jdbcStyleConnections.put(conn.session().getSessionId(), conn);
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("sessionId", conn.session().getSessionId());
+        body.put("systemType", conn.systemType());
+        body.put("connector", conn.connectorType());
+        body.put("auth", conn.session().getAuthScheme());
+        body.put("tokenRef", conn.session().getAuthTokenRef());
+        body.put("url", url);
+        return body;
+    }
+
+    /** JDBC 式执行能力：只传 sessionId + capability，不再传密钥与连接器。 */
+    @PostMapping("/mucp/jdbc/invoke/{sessionId}")
+    public Map<String, Object> jdbcInvoke(@PathVariable String sessionId,
+                                          @RequestParam String capability,
+                                          @RequestParam Map<String, String> allParams) {
+        MucpConnection conn = jdbcStyleConnections.get(sessionId);
+        if (conn == null) {
+            throw new IllegalStateException("未找到 JDBC 式活连接: " + sessionId);
+        }
+        Map<String, String> params = new LinkedHashMap<String, String>(allParams);
+        params.remove("capability");
+        CapabilityInvocation invocation = conn.invoke(capability, params);
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("sessionId", invocation.getSessionId());
+        body.put("connectorId", invocation.getConnectorId());
+        body.put("capability", invocation.getCapability());
+        body.put("success", invocation.isSuccess());
+        body.put("data", invocation.getData());
+        body.put("error", invocation.getError());
+        return body;
+    }
+
     // ===== 四类语义化能力接口：控制器只解析参数并格式化响应 =====
 
     @GetMapping("/mucp/web/fetch")
@@ -290,6 +339,10 @@ public class MucpController {
 
     @PreDestroy
     public void shutdown() {
+        for (MucpConnection conn : jdbcStyleConnections.values()) {
+            conn.close();
+        }
+        jdbcStyleConnections.clear();
         runtime.closeAll();
     }
 }

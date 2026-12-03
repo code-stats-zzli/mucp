@@ -1,8 +1,12 @@
 package com.omni.framework.mucp.spring;
 
 import com.omni.framework.mucp.DefaultMucpRuntime;
+import com.omni.framework.mucp.McpConfig;
 import com.omni.framework.mucp.MucpRuntime;
 import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.builder.McpSessionBuilder;
+import com.omni.framework.mucp.builder.MucpConnectorBuilder;
+import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
@@ -92,6 +96,40 @@ public class MucpAutoConfiguration {
                                    DriverRegistry driverRegistry,
                                    DefaultAuthStrategyRegistry strategyRegistry) {
         return new DefaultMucpRuntime(config, connectorRegistry, driverRegistry, strategyRegistry);
+    }
+
+    /** JDBC 式门面：配置容器持有运行时配置 + 全部注册器。 */
+    @Bean
+    @ConditionalOnMissingBean(McpConfig.class)
+    public McpConfig mucpMcpConfig(RuntimeConfig config,
+                                   ConnectorRegistry connectorRegistry,
+                                   DriverRegistry driverRegistry,
+                                   DefaultAuthStrategyRegistry strategyRegistry) {
+        return new McpConfig(config, connectorRegistry, driverRegistry, strategyRegistry);
+    }
+
+    /** 驱动管理器：LOAD_DRIVER 去重加载 + getConnection。 */
+    @Bean
+    @ConditionalOnMissingBean(MucpDriverManager.class)
+    public MucpDriverManager mucpDriverManager(McpConfig mcpConfig) {
+        return new MucpDriverManager(mcpConfig);
+    }
+
+    /** 内部六步编排器。 */
+    @Bean
+    @ConditionalOnMissingBean(MucpConnectorBuilder.class)
+    public MucpConnectorBuilder mucpConnectorBuilder(McpConfig mcpConfig,
+                                                     MucpDriverManager driverManager) {
+        return new MucpConnectorBuilder(mcpConfig, driverManager,
+                new com.omni.framework.mucp.session.DefaultMucpSessionManager(mcpConfig));
+    }
+
+    /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿活连接。 */
+    @Bean
+    @ConditionalOnMissingBean(McpSessionBuilder.class)
+    public McpSessionBuilder mucpSessionBuilder(McpConfig mcpConfig,
+                                                MucpConnectorBuilder connectorBuilder) {
+        return new McpSessionBuilder(mcpConfig, connectorBuilder);
     }
 
     /** 驱动 Bean 必须显式声明 id 与 connector，否则启动失败。 */

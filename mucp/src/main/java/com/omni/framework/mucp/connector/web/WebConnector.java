@@ -91,6 +91,8 @@ public class WebConnector extends AbstractConnector {
             conn.setConnectTimeout(config.getTimeoutMs());
             conn.setReadTimeout(config.getTimeoutMs());
             conn.setRequestMethod("GET");
+            // 数据面授权注入：从会话态取 token/cookie 组装请求头（不传凭证原文）
+            applyAuthorization(conn, config);
             int code = conn.getResponseCode();
             StringBuilder body = new StringBuilder();
             java.io.InputStream in = code < 400 ? conn.getInputStream() : conn.getErrorStream();
@@ -115,6 +117,27 @@ public class WebConnector extends AbstractConnector {
             if (conn != null) {
                 conn.disconnect();
             }
+        }
+    }
+
+    /**
+     * 从 ConnectorConfig 的会话态注入授权请求头：
+     * form-cookie → Cookie；token-header/bearer → Authorization。
+     * 值来自会话内托管的安全引用，绝不从入参 params 读取。
+     */
+    private static void applyAuthorization(HttpURLConnection conn, ConnectorConfig config) {
+        String cookie = config.option("cookie");
+        String scheme = config.option("authScheme");
+        String token = config.option("authToken");
+        String tokenRef = config.option("authTokenRef");
+        if (cookie != null && !cookie.trim().isEmpty()
+                && (scheme == null || "form-cookie".equalsIgnoreCase(scheme))) {
+            conn.setRequestProperty("Cookie", cookie);
+        }
+        String bearer = token != null && !token.trim().isEmpty() ? token : tokenRef;
+        if (bearer != null && !bearer.trim().isEmpty()
+                && (scheme == null || !"form-cookie".equalsIgnoreCase(scheme))) {
+            conn.setRequestProperty("Authorization", "Bearer " + bearer);
         }
     }
 

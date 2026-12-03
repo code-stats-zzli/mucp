@@ -20,6 +20,11 @@ public class MucpSession {
     private String capabilitiesEndpoint;
     private String connectionRef;
     private String authTokenRef;
+    /** 认证方案（form-cookie / token-header / basic ...），来自 AuthResult。 */
+    private String authScheme;
+    /** 会话级授权态：仅内存持有，供数据面连接器注入请求；不写入任何协议消息。 */
+    private transient String authToken;
+    private transient String cookie;
     private State state = State.ACTIVE;
 
     public boolean isExpired() {
@@ -114,6 +119,30 @@ public class MucpSession {
 
     public void setAuthTokenRef(String authTokenRef) {
         this.authTokenRef = authTokenRef;
+    }
+
+    public String getAuthScheme() {
+        return authScheme;
+    }
+
+    public void setAuthScheme(String authScheme) {
+        this.authScheme = authScheme;
+    }
+
+    public String getAuthToken() {
+        return authToken;
+    }
+
+    public void setAuthToken(String authToken) {
+        this.authToken = authToken;
+    }
+
+    public String getCookie() {
+        return cookie;
+    }
+
+    public void setCookie(String cookie) {
+        this.cookie = cookie;
     }
 
     public State getState() {
