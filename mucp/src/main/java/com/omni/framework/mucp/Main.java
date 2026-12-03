@@ -108,7 +108,7 @@ public final class Main {
                     + "  " + resolved.getHost() + ":" + resolved.getPort()
                     + "  protocol=" + resolved.getProtocol()
                     + "  driver=" + resolved.getMucpDriverId());
-            out("  RESOLVED  driverClass=" + (resolved.getDriverClassName() == null
+            out("  PARSE     driverClass=" + (resolved.getDriverClassName() == null
                             ? "(驱动内置默认)" : resolved.getDriverClassName())
                     + "  auth=" + resolved.getAuth()
                     + "  sources=" + resolved.getSources());
@@ -117,13 +117,13 @@ public final class Main {
                 MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
                 MucpConnector connection = session.getConnection();
                 out("  PROBE     systemType=" + session.getSystemType()
-                        + "  protocol=" + resolved.getProtocol());
-                out("  RESOLVE   connector=" + session.getConnector()
+                        + "  protocol=" + resolved.getProtocol()
+                        + "  connector=" + session.getConnector()
                         + "  capabilities=" + connection.capabilities());
                 out("  VERIFY    driver signature OK");
                 out("  LOAD      driver=" + resolved.getMucpDriverId() + "  loaded=true");
-                out("  AUTH      scheme=" + session.getAuthScheme()
-                        + "  tokenRef=" + session.getAuthTokenRef() + "（凭证已脱敏）");
+                out("  CONNECT   建连即授权 scheme=" + session.getAuthScheme()
+                        + "  tokenRef=" + session.getAuthTokenRef() + "（无独立授权步骤）");
                 out("  SESSION   " + session.getSessionId() + "  expiresAt=" + session.getExpiresAt());
 
                 // HANDOFF 属于上层应用：拿到活连接后自行移交

@@ -13,8 +13,9 @@ import java.util.Map;
 /**
  * MUCP 活连接：本框架唯一的连接抽象，等价 JDBC 的 {@code Connection}。
  *
- * <p>{@code MucpDriverManager.getConnection(url, props)} 直接返回它，拿到即建连与授权都已完成——
- * 不存在独立的"原生连接"抽象层，原生句柄通过 {@link #nativeHandle()} 交给连接器内部使用。</p>
+ * <p>{@code MucpDriverManager.getConnection(url, credential)} 直接返回它，拿到即建连与授权都已完成——
+ * 不存在独立的"原生连接"抽象层，也没有单独的授权步骤；原生句柄通过 {@link #nativeHandle()}
+ * 交给连接器内部使用。</p>
  */
 public interface MucpConnector {
 

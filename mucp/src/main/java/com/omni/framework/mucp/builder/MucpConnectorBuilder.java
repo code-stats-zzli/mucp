@@ -24,8 +24,11 @@ import java.util.Properties;
  *   2 PROBE    目录匹配 + 探针确认，结果只"补充或修正 URL"（connector/system/driver/端口/参数）
  *   3 VERIFY   驱动描述符签名校验
  *   4 LOAD     加载真实依赖（类路径 / 下载 / 自定义），已加载去重
- *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连与授权都在驱动里完成
+ *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连与授权一次完成，无独立授权步骤
  * </pre>
+ *
+ * <p>授权只在第 5 步内部发生：驱动不暴露认证方法，本类也不持有 {@code AuthBroker}，
+ * 上层拿不到"已授权但未建连"的中间态。</p>
  *
  * <p>产出 {@link MucpConnector} 即活连接，已授权成功；会话由 {@code MucpSessionBuilder}
  * 交给 {@code MucpSessionManager} 创建，HANDOFF 由上层应用负责。</p>

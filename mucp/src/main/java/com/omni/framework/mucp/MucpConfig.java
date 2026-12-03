@@ -163,7 +163,7 @@ public class MucpConfig {
         }
         return authBroker;
     }
-    /** 运行时切换 mock 后重建认证代理，确保凭证兜底策略一致。 */
+    /** 运行时切换 mock 后重建授权策略执行器，确保凭证兜底策略一致。 */
     public void refreshAuthBroker() {
         this.authBroker = null;
     }

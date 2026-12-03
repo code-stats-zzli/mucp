@@ -21,8 +21,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <pre>
  *   MucpConnector conn = driverManager.getConnection(url, credential);
  * </pre>
- * 内部只做三件事：认领驱动 → 确保依赖已加载（去重）→ 交给驱动建连。
- * 建连与授权都在驱动里完成，返回的 {@link MucpConnector} 一定已经授权成功。</p>
+ * 内部只做两件事：认领驱动 → 交给驱动建连。建连与授权都在驱动内部一次完成，
+ * 本类不持有授权入口，返回的 {@link MucpConnector} 一定已经授权成功。</p>
  */
 public class MucpDriverManager {
 
@@ -41,10 +41,9 @@ public class MucpDriverManager {
         return getConnection(url, config.authBroker().credential(url.getCredential()));
     }
 
-    /** 取连接：驱动从 URL 自取端点与参数，凭证由上层传入；返回即授权成功。 */
+    /** 取连接：驱动从 URL 自取端点与参数，凭证由上层传入；返回即建连与授权都已完成。 */
     public MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
         DriverDescriptor descriptor = descriptor(url);
-        load(descriptor);
         MucpConnector connector = descriptor.getDriver().getConnection(url, credential);
         LOG.info("connection established connector={} system={} driver={} id={} auth={}",
                 url.getConnectorId(), url.getSystemType(), descriptor.getId(),

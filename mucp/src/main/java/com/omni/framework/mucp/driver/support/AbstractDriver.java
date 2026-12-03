@@ -18,16 +18,16 @@ import org.slf4j.LoggerFactory;
  * 抽象驱动基类：四类驱动共享同一条模板，只留三个钩子。
  *
  * <pre>
- *   getConnection(url, credential)
+ *   getConnection(url, credential)          ← 唯一入口，也是唯一授权点
  *     ├─ load()                              加载底层依赖（结果缓存，重复调用只加载一次）
  *     ├─ openNative(clazz, url, credential)  建原生句柄（数据库在此建 JDBC 连接）
- *     ├─ authorize(handle, credential, url)  驱动原生授权，默认视为已成功
+ *     ├─ authorizeConnection(...)            授权（URL 指定策略→策略；否则本类 authorize 兜底）
  *     └─ new DefaultMucpConnector(...)       组装活连接，授权信息存在连接上
  *   close(handle) → closeNative(handle)
  * </pre>
  *
  * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、授权方案都在 URL 上，
- * 不再接收上层组装的配置对象。授权策略的介入由注入的 {@link AuthBroker} 完成。</p>
+ * 不再接收上层组装的配置对象。授权不对外暴露方法，外部无法"先授权、再建连"。</p>
  */
 public abstract class AbstractDriver implements MucpDriver {
 
@@ -186,18 +186,18 @@ public abstract class AbstractDriver implements MucpDriver {
     protected abstract Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException;
 
-    /** 授权：注入了代理就交给代理（策略优先，兜底回驱动原生），否则直接走原生。 */
+    /**
+     * 授权：只在 {@link #getConnection} 内部调用，不对外暴露。
+     * URL 指定了策略就由策略执行，没指定才回落到驱动原生逻辑。
+     */
     private AuthResult authorizeConnection(Object nativeHandle, Credential credential, MucpUrl url)
             throws MucpException {
         if (authBroker != null) {
-            return authBroker.authenticate(this, nativeHandle, credential, url);
+            AuthResult delegated = authBroker.authorize(nativeHandle, credential, url);
+            if (delegated != null) {
+                return delegated;
+            }
         }
-        return authorize(nativeHandle, credential, url);
-    }
-
-    @Override
-    public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url)
-            throws MucpException {
         return authorize(nativeHandle, credential, url);
     }
 

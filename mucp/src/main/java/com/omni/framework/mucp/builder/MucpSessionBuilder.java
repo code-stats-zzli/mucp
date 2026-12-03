@@ -47,7 +47,7 @@ public class MucpSessionBuilder {
         return build(url, new Properties());
     }
 
-    /** 只要连接不要会话，等价于 {@code build(url, props).getConnection()}。 */
+    /** 只建连、不创建会话：拿到的是已授权的活连接，脱离会话独立使用。 */
     public MucpConnector connect(String url, Properties props) throws MucpException {
         return connectorBuilder.build(url, props);
     }
