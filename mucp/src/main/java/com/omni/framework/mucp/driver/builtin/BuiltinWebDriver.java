@@ -16,7 +16,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Properties;
 
 /** Web 内置驱动：建立 Cookie 会话 + 表单登录，登录成功即授权成功。 */
 @MucpDriverBinding(id = "web-driver", connector = "web-connector", defaultDriver = true)
@@ -41,31 +40,31 @@ public class BuiltinWebDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
-        if (isMock(props)) {
+        if (url.isMock()) {
             return MOCK_HANDLE;
         }
         CookieManager cookieManager = new CookieManager();
         CookieHandler.setDefault(cookieManager);
-        login(url, props, credential);
+        login(url, credential);
         return cookieManager;
     }
 
-    private void login(MucpUrl url, Properties props, Credential credential) throws MucpException {
+    private void login(MucpUrl url, Credential credential) throws MucpException {
         if (credential == null || credential.getUsername() == null) {
             return;
         }
         HttpURLConnection http = null;
         try {
-            String loginUrl = prop(props, "loginUrl", prop(props, "homeUrl", homeUrl(url)));
-            String body = encode(prop(props, "web.usernameField", "username")) + "="
+            String loginUrl = prop(url, "loginUrl", prop(url, "homeUrl", homeUrl(url)));
+            String body = encode(prop(url, "web.usernameField", "username")) + "="
                     + encode(credential.getUsername()) + "&"
-                    + encode(prop(props, "web.passwordField", "password")) + "="
+                    + encode(prop(url, "web.passwordField", "password")) + "="
                     + encode(credential.getSecret());
             http = (HttpURLConnection) new URL(loginUrl).openConnection();
-            http.setConnectTimeout(timeout(props));
-            http.setReadTimeout(timeout(props));
+            http.setConnectTimeout(url.timeoutMs());
+            http.setReadTimeout(url.timeoutMs());
             http.setRequestMethod("POST");
             http.setDoOutput(true);
             http.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");

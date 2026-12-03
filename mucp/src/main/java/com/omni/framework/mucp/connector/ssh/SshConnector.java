@@ -3,13 +3,14 @@ package com.omni.framework.mucp.connector.ssh;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.url.MucpUrl;
 
 import java.io.ByteArrayOutputStream;
 import java.util.LinkedHashMap;
@@ -28,17 +29,17 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
+    public SystemDescriptor probe(MucpUrl url) throws MucpException {
         return mockDescriptor("ssh", "ssh",
-                config.isMock() ? "SSH-2.0-MUCP-Mock" : "SSH-2.0 (tcp probe)",
+                url.isMock() ? "SSH-2.0-MUCP-Mock" : "SSH-2.0 (tcp probe)",
                 AbstractConnector.MOCK_CONFIDENCE);
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
-                                       Map<String, String> params, ConnectorConfig config) throws MucpException {
+    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
+                                       String capability, Map<String, String> params) throws MucpException {
         if (!"exec".equals(capability)) {
-            return super.invoke(nativeHandle, endpoint, capability, params, config);
+            return super.invoke(nativeHandle, url, auth, capability, params);
         }
         String command = params.get("command");
         if (command == null || command.trim().isEmpty()) {
@@ -46,7 +47,7 @@ public class SshConnector extends AbstractConnector {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("command", command);
-        if (config.isMock()) {
+        if (url.isMock()) {
             data.put("stdout", "mock output for: " + command + "\n");
             data.put("stderr", "");
             data.put("exitCode", 0);
@@ -65,7 +66,7 @@ public class SshConnector extends AbstractConnector {
             ByteArrayOutputStream stderr = new ByteArrayOutputStream();
             channel.setOutputStream(stdout);
             channel.setErrStream(stderr);
-            channel.connect(config.getTimeoutMs());
+            channel.connect(url.timeoutMs());
             while (!channel.isClosed()) {
                 Thread.sleep(50);
             }

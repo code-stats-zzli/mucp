@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.auth;
 
-import com.omni.framework.mucp.connector.ConnectorConfig;
+import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -17,10 +18,12 @@ public class DefaultAuthBroker implements AuthBroker {
 
     private final CredentialVault vault;
     private final boolean mock;
+    private final DefaultAuthStrategyRegistry strategies;
 
-    public DefaultAuthBroker(CredentialVault vault, boolean mock) {
+    public DefaultAuthBroker(CredentialVault vault, boolean mock, DefaultAuthStrategyRegistry strategies) {
         this.vault = vault;
         this.mock = mock;
+        this.strategies = strategies;
     }
 
     @Override
@@ -44,21 +47,30 @@ public class DefaultAuthBroker implements AuthBroker {
     }
 
     @Override
-    public AuthResult authenticate(MucpDriver driver, Object nativeHandle, Credential credential,
-                                   MucpUrl url, ConnectorConfig config) throws MucpException {
+    public AuthResult authenticate(MucpDriver driver, Object nativeHandle, Credential credential, MucpUrl url)
+            throws MucpException {
+        AuthStrategy strategy = strategyOf(url);
         LOG.info("auth driver={} endpoint={} strategy={} credential={}",
                 driver.id(), url.getHost() + ":" + url.getPort(),
-                config == null || config.getAuthStrategy() == null
-                        ? "driver-native" : config.getAuthStrategy().id(),
+                strategy == null ? "driver-native" : strategy.id(),
                 credential == null ? "-" : credential.describe());
 
-        AuthResult result = config != null && config.getAuthStrategy() != null
-                ? config.getAuthStrategy().authenticate(nativeHandle, credential, url, config)
+        AuthResult result = strategy != null
+                ? strategy.authenticate(nativeHandle, credential, url)
                 : driver.authenticate(nativeHandle, credential, url);
         if (result == null || !result.isSuccess()) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "认证失败 driver=" + driver.id() + " endpoint=" + url.getHost() + ":" + url.getPort());
         }
         return result;
+    }
+
+    /** URL 上写了 auth 才用策略；没写就交给驱动自己的授权逻辑。 */
+    private AuthStrategy strategyOf(MucpUrl url) {
+        String auth = url.getAuth();
+        if (auth == null || auth.trim().isEmpty()) {
+            return null;
+        }
+        return strategies.get(auth);
     }
 }

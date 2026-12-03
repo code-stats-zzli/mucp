@@ -1,13 +1,14 @@
 package com.omni.framework.mucp.connector.web;
 
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.url.MucpUrl;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -34,27 +35,27 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
-        if (config.isMock()) {
+    public SystemDescriptor probe(MucpUrl url) throws MucpException {
+        if (url.isMock()) {
             return mockDescriptor("web", "https", "HTTP/1.1 200 OK (mock)",
                     AbstractConnector.MOCK_CONFIDENCE);
         }
         HttpURLConnection connection = null;
         try {
-            String protocol = endpoint.getPort() == 443 ? "https" : "http";
-            URL url = new URL(config.option("homeUrl", protocol + "://" + endpoint));
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(config.getTimeoutMs());
-            connection.setReadTimeout(config.getTimeoutMs());
+            String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
+            URL home = new URL(url.getHomeUrl() != null ? url.getHomeUrl() : protocol + "://" + url.endpoint());
+            connection = (HttpURLConnection) home.openConnection();
+            connection.setConnectTimeout(url.timeoutMs());
+            connection.setReadTimeout(url.timeoutMs());
             connection.setRequestMethod("GET");
             int code = connection.getResponseCode();
             String banner = "HTTP " + code + " server=" + connection.getHeaderField("Server");
             SystemDescriptor descriptor = mockDescriptor("web", protocol, banner, 88);
-            descriptor.setHomeUrl(url.toString());
+            descriptor.setHomeUrl(home.toString());
             return descriptor;
         } catch (IOException e) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "Web 探测失败: " + endpoint, e);
+                    "Web 探测失败: " + url.endpoint(), e);
         } finally {
             if (connection != null) {
                 connection.disconnect();
@@ -63,19 +64,19 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
-                                       Map<String, String> params, ConnectorConfig config) throws MucpException {
+    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
+                                       String capability, Map<String, String> params) throws MucpException {
         if (!"fetchPage".equals(capability)) {
-            return super.invoke(nativeHandle, endpoint, capability, params, config);
+            return super.invoke(nativeHandle, url, auth, capability, params);
         }
-        String protocol = endpoint.getPort() == 443 ? "https" : "http";
-        String url = params.get("url");
-        if (url == null || url.isEmpty()) {
-            url = config.option("homeUrl", protocol + "://" + endpoint);
+        String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
+        String target = params.get("url");
+        if (target == null || target.isEmpty()) {
+            target = url.getHomeUrl() != null ? url.getHomeUrl() : protocol + "://" + url.endpoint();
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
-        data.put("url", url);
-        if (config.isMock()) {
+        data.put("url", target);
+        if (url.isMock()) {
             data.put("status", 200);
             data.put("contentType", "text/html; charset=UTF-8");
             data.put("bodyPreview", "<html><head><title>MUCP mock page</title></head>"
@@ -86,11 +87,11 @@ public class WebConnector extends AbstractConnector {
         }
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(config.getTimeoutMs());
-            conn.setReadTimeout(config.getTimeoutMs());
+            conn = (HttpURLConnection) new URL(target).openConnection();
+            conn.setConnectTimeout(url.timeoutMs());
+            conn.setReadTimeout(url.timeoutMs());
             conn.setRequestMethod("GET");
-            applyAuthorization(conn, config);
+            applyAuthorization(conn, auth);
             int code = conn.getResponseCode();
             StringBuilder body = new StringBuilder();
             java.io.InputStream in = code < 400 ? conn.getInputStream() : conn.getErrorStream();
@@ -110,7 +111,7 @@ public class WebConnector extends AbstractConnector {
             data.put("mock", false);
             return CapabilityInvocation.ok(capability, data);
         } catch (IOException e) {
-            return CapabilityInvocation.fail(capability, "抓取页面失败: " + url + " - " + e.getMessage());
+            return CapabilityInvocation.fail(capability, "抓取页面失败: " + target + " - " + e.getMessage());
         } finally {
             if (conn != null) {
                 conn.disconnect();
@@ -119,23 +120,23 @@ public class WebConnector extends AbstractConnector {
     }
 
     /**
-     * 从 ConnectorConfig 的授权态注入请求头：
-     * form-cookie → Cookie；token-header/bearer → Authorization。
-     * 值来自连接托管的授权结果，绝不从入参 params 读取。
+     * 用驱动产出的授权态注入请求头：
+     * form-cookie → Cookie；其余方案 → Authorization。
+     * 值来自连接的授权结果，绝不从入参 params 读取。
      */
-    private static void applyAuthorization(HttpURLConnection conn, ConnectorConfig config) {
-        String cookie = config.option("cookie");
-        String scheme = config.option("authScheme");
-        String token = config.option("authToken");
-        String tokenRef = config.option("authTokenRef");
-        if (cookie != null && !cookie.trim().isEmpty()
-                && (scheme == null || "form-cookie".equalsIgnoreCase(scheme))) {
-            conn.setRequestProperty("Cookie", cookie);
+    private static void applyAuthorization(HttpURLConnection conn, AuthResult auth) {
+        if (auth == null) {
+            return;
         }
-        String bearer = token != null && !token.trim().isEmpty() ? token : tokenRef;
-        if (bearer != null && !bearer.trim().isEmpty()
-                && (scheme == null || !"form-cookie".equalsIgnoreCase(scheme))) {
-            conn.setRequestProperty("Authorization", "Bearer " + bearer);
+        String scheme = auth.getAuthScheme();
+        String tokenRef = auth.getTokenRef();
+        if (tokenRef == null || tokenRef.trim().isEmpty()) {
+            return;
+        }
+        if ("form-cookie".equalsIgnoreCase(scheme) || "cookie".equalsIgnoreCase(scheme)) {
+            conn.setRequestProperty("Cookie", tokenRef);
+        } else {
+            conn.setRequestProperty("Authorization", "Bearer " + tokenRef);
         }
     }
 

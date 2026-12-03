@@ -18,6 +18,7 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import com.omni.framework.mucp.session.DefaultMucpSessionManager;
+import com.omni.framework.mucp.session.MucpSessionManager;
 import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
@@ -104,19 +105,27 @@ public class MucpAutoConfiguration {
         return new MucpDriverManager(config);
     }
 
-    /** 内部六步编排器：PROBE → RESOLVE → VERIFY → LOAD_DRIVER → AUTH → GET_CONNECTION。 */
+    /** 内部五步编排器：PARSE → PROBE → VERIFY → LOAD → CONNECT（授权在驱动内完成）。 */
     @Bean
     @ConditionalOnMissingBean(MucpConnectorBuilder.class)
     public MucpConnectorBuilder mucpConnectorBuilder(MucpConfig config,
                                                      MucpDriverManager driverManager) {
-        return new MucpConnectorBuilder(config, driverManager, new DefaultMucpSessionManager(config));
+        return new MucpConnectorBuilder(config, driverManager);
+    }
+
+    /** 会话管理器：会话是本层的职责，不属于建连流程。 */
+    @Bean
+    @ConditionalOnMissingBean(MucpSessionManager.class)
+    public MucpSessionManager mucpSessionManager(MucpConfig config) {
+        return new DefaultMucpSessionManager(config);
     }
 
     /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿会话与活连接。 */
     @Bean
     @ConditionalOnMissingBean(MucpSessionBuilder.class)
-    public MucpSessionBuilder mucpSessionBuilder(MucpConnectorBuilder connectorBuilder) {
-        return new MucpSessionBuilder(connectorBuilder);
+    public MucpSessionBuilder mucpSessionBuilder(MucpConnectorBuilder connectorBuilder,
+                                                 MucpSessionManager sessionManager) {
+        return new MucpSessionBuilder(connectorBuilder, sessionManager);
     }
 
     /** 驱动 Bean 必须显式声明 id 与 connector，否则启动失败。 */

@@ -11,8 +11,6 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.url.MucpUrl;
 
-import java.util.Properties;
-
 /** SSH 内置驱动：JSch 会话建立，连接成功即授权成功。 */
 @MucpDriverBinding(id = "ssh-driver", connector = "ssh-connector", defaultDriver = true)
 public class BuiltinSshDriver extends AbstractDriver {
@@ -34,22 +32,22 @@ public class BuiltinSshDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
-        if (isMock(props)) {
+        if (url.isMock()) {
             return "mock-ssh-handle";
         }
         String user = credential == null || credential.getUsername() == null
-                ? prop(props, "ssh.user", "root") : credential.getUsername();
+                ? prop(url, "ssh.user", "root") : credential.getUsername();
         try {
             JSch jsch = new JSch();
             Session session = jsch.getSession(user, url.getHost(), url.getPort());
             session.setConfig("StrictHostKeyChecking", "no");
-            session.setTimeout(timeout(props));
+            session.setTimeout(url.timeoutMs());
             if (credential != null) {
                 session.setPassword(credential.getSecret());
             }
-            session.connect(timeout(props));
+            session.connect(url.timeoutMs());
             return session;
         } catch (JSchException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,

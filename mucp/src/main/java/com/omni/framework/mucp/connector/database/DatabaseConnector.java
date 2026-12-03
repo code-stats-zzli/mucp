@@ -1,12 +1,13 @@
 package com.omni.framework.mucp.connector.database;
 
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.url.MucpUrl;
 
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -33,17 +34,17 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
+    public SystemDescriptor probe(MucpUrl url) throws MucpException {
         return mockDescriptor("mysql", "mysql-wire",
-                config.isMock() ? "MySQL 8.0.36 (mock)" : "MySQL wire handshake",
+                url.isMock() ? "MySQL 8.0.36 (mock)" : "MySQL wire handshake",
                 AbstractConnector.MOCK_CONFIDENCE);
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
-                                       Map<String, String> params, ConnectorConfig config) throws MucpException {
+    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
+                                       String capability, Map<String, String> params) throws MucpException {
         if (!"query".equals(capability)) {
-            return super.invoke(nativeHandle, endpoint, capability, params, config);
+            return super.invoke(nativeHandle, url, auth, capability, params);
         }
         String sql = params.get("sql");
         if (sql == null || sql.trim().isEmpty()) {
@@ -51,7 +52,7 @@ public class DatabaseConnector extends AbstractConnector {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("sql", sql);
-        if (config.isMock()) {
+        if (url.isMock()) {
             Map<String, Object> row1 = new LinkedHashMap<String, Object>();
             row1.put("id", 1);
             row1.put("name", "alice");

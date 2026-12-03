@@ -1,13 +1,14 @@
 package com.omni.framework.mucp.connector.mail;
 
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.url.MucpUrl;
 import jakarta.mail.Folder;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Message;
@@ -33,19 +34,18 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException {
-        if (config.isMock()) {
+    public SystemDescriptor probe(MucpUrl url) throws MucpException {
+        if (url.isMock()) {
             return mockDescriptor("mail", "imap", "IMAP4rev1 MUCP Mock",
                     AbstractConnector.MOCK_CONFIDENCE);
         }
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(endpoint.getHost(), endpoint.getPort()),
-                    config.getTimeoutMs());
+            socket.connect(new java.net.InetSocketAddress(url.getHost(), url.getPort()), url.timeoutMs());
             return mockDescriptor("mail", "imap", "IMAP4rev1 (tcp probe)", 85);
         } catch (IOException e) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "邮件端点不可达: " + endpoint, e);
+                    "邮件端点不可达: " + url.endpoint(), e);
         } finally {
             try {
                 socket.close();
@@ -56,10 +56,10 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
-                                       Map<String, String> params, ConnectorConfig config) throws MucpException {
+    public CapabilityInvocation invoke(Object nativeHandle, MucpUrl url, AuthResult auth,
+                                       String capability, Map<String, String> params) throws MucpException {
         if (!"listMessages".equals(capability)) {
-            return super.invoke(nativeHandle, endpoint, capability, params, config);
+            return super.invoke(nativeHandle, url, auth, capability, params);
         }
         String folderName = params.get("folder");
         if (folderName == null || folderName.isEmpty()) {
@@ -75,7 +75,7 @@ public class MailConnector extends AbstractConnector {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("folder", folderName);
-        if (config.isMock()) {
+        if (url.isMock()) {
             List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
             for (int i = 1; i <= 3; i++) {
                 Map<String, Object> mail = new LinkedHashMap<String, Object>();

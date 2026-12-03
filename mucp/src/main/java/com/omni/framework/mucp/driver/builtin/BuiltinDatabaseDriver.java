@@ -14,7 +14,7 @@ import java.util.Properties;
 /**
  * 数据库统一驱动：JDBC 通用实现。
  *
- * <p>同一条驱动服务所有数据库型号：型号的版本段给出 JDBC 驱动类名，
+ * <p>同一条驱动服务所有数据库型号：URL 的参数段给出 JDBC 驱动类名，
  * 系统类型决定默认 URL 模板；建连即认证，拿到 JDBC Connection 就等于授权成功。</p>
  */
 @MucpDriverBinding(id = "database-driver", connector = "database-connector", defaultDriver = true)
@@ -31,12 +31,12 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
-        if (isMock(props)) {
+        if (url.isMock()) {
             return "mock-jdbc-handle";
         }
-        String jdbcUrl = prop(props, "jdbcUrl", defaultJdbcUrl(url, props));
+        String jdbcUrl = prop(url, "jdbcUrl", defaultJdbcUrl(url));
         Properties info = new Properties();
         if (credential != null && credential.getUsername() != null) {
             info.setProperty("user", credential.getUsername());
@@ -66,10 +66,10 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
     }
 
     /** 依据系统类型生成默认 JDBC URL；未指定时按 mysql 兼容。 */
-    private String defaultJdbcUrl(MucpUrl url, Properties props) {
+    private String defaultJdbcUrl(MucpUrl url) {
         String type = url.getSystemType();
         if (type == null || type.trim().isEmpty()) {
-            type = prop(props, "databaseType", "mysql");
+            type = "mysql";
         }
         String host = url.getHost();
         int port = url.getPort() == null ? 3306 : url.getPort();
@@ -85,7 +85,7 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
             return "jdbc:sqlserver://" + host + ":" + port + ";databaseName=" + database;
         }
         return "jdbc:mysql://" + host + ":" + port + "/" + database
-                + "?connectTimeout=" + timeout(props) + "&useSSL=false";
+                + "?connectTimeout=" + url.timeoutMs() + "&useSSL=false";
     }
 
     @Override

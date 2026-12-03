@@ -162,7 +162,7 @@ public class MucpController {
         return item;
     }
 
-    /** connect：按配置端点建会话（六步内化），并把结果摘要返回。 */
+    /** connect：按配置端点建会话（建连五步内化），并把结果摘要返回。 */
     @PostMapping("/mucp/connect")
     public Map<String, Object> connect(@RequestParam String key) {
         ResolvedEndpoint resolved = config.resolved(key);

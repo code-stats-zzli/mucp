@@ -26,7 +26,7 @@ import java.util.Map;
 /**
  * MUCP 唯一配置与容器：目录配置 + 端点 + 凭证 + 运行时参数 + 全部注册器。
  *
- * <p>配置与注册器容器合二为一：上层只需构造一个 MucpConfig，六步编排器、驱动管理器、
+ * <p>配置与注册器容器合二为一：上层只需构造一个 MucpConfig，建连编排器、驱动管理器、
  * 会话管理器都从它取同一组注册表，不存在第二份配置对象。</p>
  *
  * <p>启动流程：组装配置 → 可选注入注册器 → {@code validate()} → 端点解析。
@@ -159,7 +159,7 @@ public class MucpConfig {
     }
     public AuthBroker authBroker() {
         if (authBroker == null) {
-            authBroker = new DefaultAuthBroker(new ConfigCredentialVault(this), mock);
+            authBroker = new DefaultAuthBroker(new ConfigCredentialVault(this), mock, authStrategyRegistry());
         }
         return authBroker;
     }

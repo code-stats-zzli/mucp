@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.auth.strategy;
 
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
@@ -23,8 +22,7 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url,
-                                       ConnectorConfig config) {
+        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url) {
             return AuthResult.success("form-cookie", "tokenref://web/" + url.getHost(),
                     Instant.now().plusSeconds(3600).toString());
         }
@@ -38,8 +36,7 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url,
-                                       ConnectorConfig config) {
+        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url) {
             return AuthResult.success("token-header", "tokenref://header/" + url.getHost(),
                     Instant.now().plusSeconds(3600).toString());
         }
@@ -58,8 +55,7 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url,
-                                       ConnectorConfig config) {
+        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url) {
             if (credential == null || !credential.hasSecret()) {
                 throw new MucpException(MucpErrorCode.MUCP_AUTH_REQUIRED, "basic 策略缺少凭证");
             }
@@ -81,8 +77,7 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url,
-                                       ConnectorConfig config) {
+        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url) {
             return AuthResult.success("password", "sessionref://password/" + url.getHost(),
                     Instant.now().plusSeconds(1800).toString());
         }
@@ -101,8 +96,7 @@ public final class DefaultAuthStrategies {
         }
 
         @Override
-        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url,
-                                       ConnectorConfig config) {
+        public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url) {
             return AuthResult.success("imap-password", "sessionref://mail/" + url.getHost(),
                     Instant.now().plusSeconds(1800).toString());
         }

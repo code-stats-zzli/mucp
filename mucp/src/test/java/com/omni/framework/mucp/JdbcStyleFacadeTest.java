@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** JDBC 式门面：URL 双形态、活连接、LOAD_DRIVER 去重、会话托管与授权注入。 */
+/** JDBC 式门面：URL 双形态、活连接、LOAD 去重、会话托管与授权注入。 */
 class JdbcStyleFacadeTest {
 
     private MucpConfig config() {
@@ -80,7 +80,7 @@ class JdbcStyleFacadeTest {
         // 裸 host:port → 端口指纹补全 mysql → 目录默认 database-driver
         MucpConnector connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
         assertTrue(connection.isOpen());
-        assertNotNull(connection.session());
+        assertNull(connection.session(), "connect 只建连，会话属于会话层");
         assertEquals("database-connector", connection.connectorType());
         assertEquals("mysql", connection.systemType());
         assertNotNull(connection.nativeHandle());
@@ -115,8 +115,9 @@ class JdbcStyleFacadeTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpConnector connection = builder.connect("10.0.0.6:22", credential("vault://test/ssh"));
         MucpSessionManager sessions = builder.sessionManager();
+        MucpSession session = sessions.open(connection);
 
-        String sessionId = connection.session().getSessionId();
+        String sessionId = session.getSessionId();
         MucpSession got = sessions.get(sessionId);
         assertEquals("linux", got.getSystemType());
         assertNotNull(sessions.connector(sessionId));
@@ -148,9 +149,9 @@ class JdbcStyleFacadeTest {
     void authStateLandsInSessionForDataPlane() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpConnector connection = builder.connect("mucp:github//github.com:443",
+        MucpSession session = builder.build("mucp:github//github.com:443",
                 credential("vault://test/github"));
-        MucpSession session = connection.session();
+        MucpConnector connection = session.getConnection();
         assertNotNull(session.getAuthScheme());
         assertNotNull(session.getAuthTokenRef());
         // 授权态挂在活连接上，能力执行时注入请求头；tokenRef 不入 params

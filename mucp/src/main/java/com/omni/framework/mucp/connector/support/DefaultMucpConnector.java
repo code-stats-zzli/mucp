@@ -1,6 +1,5 @@
 package com.omni.framework.mucp.connector.support;
 
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.MucpDriver;
@@ -16,12 +15,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 默认活连接：持原生句柄与授权态，能力执行委托能力 SPI。 */
+/** 默认活连接：持原生句柄与授权态，能力执行委托能力 SPI；由驱动在 getConnection 时组装。 */
 public class DefaultMucpConnector implements MucpConnector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpConnector.class);
@@ -32,19 +30,17 @@ public class DefaultMucpConnector implements MucpConnector {
     private final AuthResult auth;
     private final MucpDriver driver;
     private final ConnectorSpi capability;
-    private final ConnectorConfig baseConfig;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile MucpSession session;
 
     public DefaultMucpConnector(MucpUrl url, Object nativeHandle, AuthResult auth,
-                                MucpDriver driver, ConnectorSpi capability, ConnectorConfig baseConfig) {
+                                MucpDriver driver, ConnectorSpi capability) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.auth = auth;
         this.driver = driver;
         this.capability = capability;
-        this.baseConfig = baseConfig;
     }
 
     @Override
@@ -68,7 +64,7 @@ public class DefaultMucpConnector implements MucpConnector {
     @Override
     public MucpSession session() { return session; }
 
-    /** 由 MucpSessionManager 在注册时挂载会话。 */
+    /** 由 MucpSessionManager 在托管会话时挂载。 */
     public void attachSession(MucpSession session) { this.session = session; }
 
     @Override
@@ -85,8 +81,8 @@ public class DefaultMucpConnector implements MucpConnector {
                     "连接未绑定能力层: " + url.getConnectorId());
         }
         long started = System.currentTimeMillis();
-        CapabilityInvocation invocation = capability.invoke(nativeHandle, url.endpoint(), capabilityName,
-                params == null ? Collections.<String, String>emptyMap() : params, dataConfig());
+        CapabilityInvocation invocation = capability.invoke(nativeHandle, url, auth, capabilityName,
+                params == null ? Collections.<String, String>emptyMap() : params);
         if (session != null) {
             invocation.setSessionId(session.getSessionId());
         }
@@ -101,38 +97,6 @@ public class DefaultMucpConnector implements MucpConnector {
     @Override
     public CapabilityInvocation invoke(String capabilityName) throws MucpException {
         return invoke(capabilityName, Collections.<String, String>emptyMap());
-    }
-
-    /**
-     * 数据面配置：基础配置 + 授权态（token / cookie）注入，
-     * web 连接器据此组装请求头；凭证原文不进入配置。
-     */
-    private ConnectorConfig dataConfig() {
-        Map<String, String> options = new LinkedHashMap<String, String>();
-        if (baseConfig != null) {
-            options.putAll(baseConfig.getOptions());
-        }
-        if (auth != null) {
-            put(options, "authScheme", auth.getAuthScheme());
-            put(options, "authTokenRef", auth.getTokenRef());
-            if ("form-cookie".equalsIgnoreCase(auth.getAuthScheme())
-                    || "cookie".equalsIgnoreCase(auth.getAuthScheme())) {
-                put(options, "cookie", auth.getTokenRef());
-            }
-        }
-        boolean mock = baseConfig != null && baseConfig.isMock();
-        int timeout = baseConfig == null ? 5000 : baseConfig.getTimeoutMs();
-        ConnectorConfig config = new ConnectorConfig(mock, timeout, options);
-        if (baseConfig != null) {
-            config.setAuthStrategy(baseConfig.getAuthStrategy());
-        }
-        return config;
-    }
-
-    private static void put(Map<String, String> options, String key, String value) {
-        if (value != null && !value.trim().isEmpty()) {
-            options.put(key, value);
-        }
     }
 
     private void ensureOpen() throws MucpException {

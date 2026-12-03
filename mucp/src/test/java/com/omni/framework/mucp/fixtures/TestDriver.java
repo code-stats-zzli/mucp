@@ -5,8 +5,6 @@ import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.url.MucpUrl;
 
-import java.util.Properties;
-
 /**
  * 测试用自定义驱动：验证 classpath 反射加载与"代码侧自声明"。
  *
@@ -29,8 +27,7 @@ public class TestDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props,
-                                Credential credential) {
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential) {
         return "test-handle";
     }
 

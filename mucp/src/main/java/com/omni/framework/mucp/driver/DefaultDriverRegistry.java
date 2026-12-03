@@ -234,6 +234,15 @@ public class DefaultDriverRegistry implements DriverRegistry {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "驱动 id 不能为空");
         }
         byId.put(descriptor.getId(), descriptor);
+        bind(descriptor.getDriver());
+    }
+
+    /** 装配驱动：注入授权代理与本连接器的能力层，之后 getConnection 才能一步建连 + 授权。 */
+    private void bind(MucpDriver driver) {
+        if (driver == null) {
+            return;
+        }
+        driver.bind(config.authBroker(), config.connectorRegistry().get(driver.connectorType()));
     }
 
     @Override

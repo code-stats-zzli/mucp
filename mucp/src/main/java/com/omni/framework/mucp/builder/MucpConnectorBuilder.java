@@ -1,19 +1,15 @@
 package com.omni.framework.mucp.builder;
 
 import com.omni.framework.mucp.MucpConfig;
-import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.resolver.EndpointResolver;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
-import com.omni.framework.mucp.session.DefaultMucpSessionManager;
-import com.omni.framework.mucp.session.MucpSessionManager;
 import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,18 +17,18 @@ import org.slf4j.LoggerFactory;
 import java.util.Properties;
 
 /**
- * 内部编排器：MUCP 六步模板。
+ * 内部编排器：把"URL → 活连接"拆成五步模板，会话不在本类职责内。
  *
  * <pre>
  *   1 PARSE    解析 URL（裸端点 / mucp: 协议 URL）
- *   2 PROBE    目录匹配 + 探针确认，结果只"补充或修正 URL"，不产出传输对象
+ *   2 PROBE    目录匹配 + 探针确认，结果只"补充或修正 URL"（connector/system/driver/端口/参数）
  *   3 VERIFY   驱动描述符签名校验
  *   4 LOAD     加载真实依赖（类路径 / 下载 / 自定义），已加载去重
- *   5 CONNECT  MucpDriverManager.getConnection(url, props) —— 建连与授权在内完成
- *   6 SESSION  创建会话并交给 MucpSessionManager 托管
+ *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连与授权都在驱动里完成
  * </pre>
  *
- * <p>上层拿到的 {@link MucpConnector} 一定已授权成功；HANDOFF 不在本类职责内。</p>
+ * <p>产出 {@link MucpConnector} 即活连接，已授权成功；会话由 {@code MucpSessionBuilder}
+ * 交给 {@code MucpSessionManager} 创建，HANDOFF 由上层应用负责。</p>
  */
 public class MucpConnectorBuilder {
 
@@ -40,45 +36,35 @@ public class MucpConnectorBuilder {
 
     private final MucpConfig config;
     private final MucpDriverManager driverManager;
-    private final MucpSessionManager sessionManager;
 
     public MucpConnectorBuilder(MucpConfig config) {
-        this(config, new MucpDriverManager(config), new DefaultMucpSessionManager(config));
+        this(config, new MucpDriverManager(config));
     }
 
-    public MucpConnectorBuilder(MucpConfig config, MucpDriverManager driverManager,
-                                MucpSessionManager sessionManager) {
+    public MucpConnectorBuilder(MucpConfig config, MucpDriverManager driverManager) {
         this.config = config;
         this.driverManager = driverManager;
-        this.sessionManager = sessionManager;
     }
 
-    /** 六步模板：URL + props → 已授权活连接（会话已托管）。 */
+    /** 五步模板：URL + props → 已授权活连接。 */
     public MucpConnector build(String url, Properties props) throws MucpException {
         long started = System.currentTimeMillis();
 
-        MucpUrl parsed = parse(url);                                 // 1 PARSE
-        MucpUrl resolved = probe(parsed, props);                     // 2 PROBE
-        DriverDescriptor driver = verify(resolved);                  // 3 VERIFY
-        driverManager.load(driver);                                  // 4 LOAD
-        MucpConnector connector = driverManager.getConnection(resolved, props);  // 5 CONNECT（含 AUTH）
-        openSession(connector);                                      // 6 SESSION
+        MucpUrl parsed = MucpUrl.parse(url);                     // 1 PARSE
+        MucpUrl resolved = probe(parsed, props);                 // 2 PROBE
+        DriverDescriptor driver = verify(resolved);              // 3 VERIFY
+        driverManager.load(driver);                              // 4 LOAD
+        MucpConnector connector = driverManager.getConnection(resolved);  // 5 CONNECT（含授权）
 
-        LOG.info("connector built system={} connector={} driver={} session={} elapsedMs={}",
+        LOG.info("connector built system={} connector={} driver={} elapsedMs={}",
                 resolved.getSystemType(), resolved.getConnectorId(), driver.getId(),
-                connector.session() == null ? null : connector.session().getSessionId(),
                 System.currentTimeMillis() - started);
         return connector;
     }
 
-    /** 1) PARSE：只拆 URL，不做任何推断。 */
-    private MucpUrl parse(String url) {
-        return MucpUrl.parse(url);
-    }
-
     /**
      * 2) PROBE：目录匹配 + 探针确认，把结论写回 URL。
-     * 探测只补充或修正信息，URL 仍是唯一向下传递的载体。
+     * 运行时开关（mock / 超时）也在这里落到参数段，驱动与连接器都从 URL 取。
      */
     private MucpUrl probe(MucpUrl url, Properties props) throws MucpException {
         ResolvedEndpoint resolved = resolve(url, props);
@@ -87,10 +73,12 @@ public class MucpConnectorBuilder {
                         resolved.getMucpDriverId(), resolved.getVersion(),
                         resolved.getCredentialRef(), resolved.getAuth(), resolved.getHomeUrl())
                 .withPort(resolved.getPort())
-                .withParam("driverClass", resolved.getDriverClassName());
+                .withParam("driverClass", resolved.getDriverClassName())
+                .withParam("mock", String.valueOf(config.isMock()))
+                .withParam("timeoutMs", String.valueOf(config.getRequestTimeoutMs()));
 
-        SystemDescriptor descriptor = config.probeEngine().probe(
-                probed.endpoint(), probed.getConnectorId(), probeConfig(probed));
+        // 连上去确认协议；识别不出时保留解析结论，后续以目录为准
+        SystemDescriptor descriptor = config.probeEngine().probe(probed);
         LOG.debug("probe system={} protocol={} confidence={}",
                 descriptor.getSystemType(), descriptor.getProtocol(), descriptor.getConfidence());
         return probed;
@@ -117,19 +105,6 @@ public class MucpConnectorBuilder {
         }
         IntegrityVerifier.verify(descriptor, config.getSigningSecret());
         return descriptor;
-    }
-
-    /** 6) SESSION：会话由 MucpSessionManager 创建并托管，1:1 绑定活连接。 */
-    private MucpSession openSession(MucpConnector connector) throws MucpException {
-        return sessionManager.open(connector);
-    }
-
-    private ConnectorConfig probeConfig(MucpUrl url) {
-        java.util.Map<String, String> options = new java.util.LinkedHashMap<String, String>();
-        if (url.getHomeUrl() != null && !url.getHomeUrl().trim().isEmpty()) {
-            options.put("homeUrl", url.getHomeUrl());
-        }
-        return new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
     }
 
     private static String credentialRef(MucpUrl url, Properties props) {
@@ -182,10 +157,6 @@ public class MucpConnectorBuilder {
         if (version != null) {
             endpoint.setVersion(version);
         }
-    }
-
-    public MucpSessionManager sessionManager() {
-        return sessionManager;
     }
 
     public MucpDriverManager driverManager() {

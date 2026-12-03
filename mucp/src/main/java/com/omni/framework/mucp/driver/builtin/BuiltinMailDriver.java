@@ -33,15 +33,15 @@ public class BuiltinMailDriver extends AbstractDriver {
     }
 
     @Override
-    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
-        if (isMock(props)) {
+        if (url.isMock()) {
             return "mock-imap-store";
         }
         Properties mailProps = new Properties();
-        mailProps.put("mail.imaps.ssl.enable", prop(props, "mail.ssl", "true"));
-        mailProps.put("mail.imaps.timeout", String.valueOf(timeout(props)));
-        mailProps.put("mail.imap.timeout", String.valueOf(timeout(props)));
+        mailProps.put("mail.imaps.ssl.enable", prop(url, "mail.ssl", "true"));
+        mailProps.put("mail.imaps.timeout", String.valueOf(url.timeoutMs()));
+        mailProps.put("mail.imap.timeout", String.valueOf(url.timeoutMs()));
         try {
             jakarta.mail.Session mailSession = jakarta.mail.Session.getInstance(mailProps);
             Store store = mailSession.getStore("imaps");

@@ -237,6 +237,24 @@ public final class MucpUrl {
         return value == null || value.trim().isEmpty() ? defaultValue : value;
     }
 
+    /** 是否 mock 运行：由上层在探测阶段写入参数段，驱动与连接器都从这里取。 */
+    public boolean isMock() {
+        return "true".equalsIgnoreCase(param("mock"));
+    }
+
+    /** 请求超时（毫秒）：同样由上层写入，缺失时用 5000。 */
+    public int timeoutMs() {
+        String value = param("timeoutMs");
+        if (value == null || value.trim().isEmpty()) {
+            return 5000;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return 5000;
+        }
+    }
+
     public String getRaw() { return raw; }
     public boolean isMucpScheme() { return mucpScheme; }
     public String getHint() { return hint; }

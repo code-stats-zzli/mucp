@@ -28,8 +28,9 @@ import java.util.Properties;
  *
  * <pre>
  *   MucpSessionBuilder.build(url, props)
- *     → MucpConnectorBuilder（六步 PROBE/RESOLVE/VERIFY/LOAD_DRIVER/AUTH/GET_CONNECTION）
- *       → MucpDriverManager.getConnection → MucpDriver.getConnection
+ *     → MucpConnectorBuilder（五步 PARSE/PROBE/VERIFY/LOAD/CONNECT）
+ *       → MucpDriverManager.getConnection → MucpDriver.getConnection（建连 + 授权）
+ *     → MucpSessionManager.open(connection)
  * </pre>
  *
  * <pre>
@@ -66,7 +67,7 @@ public final class Main {
 
         line('=');
         out(" MUCP Runtime " + VERSION + "  |  Model Unified Connection Protocol");
-        out(" 唯一入口 MucpSessionBuilder.build(url, props)  →  六步内化  →  活连接");
+        out(" 唯一入口 MucpSessionBuilder.build(url, props)  →  建连五步内化  →  活连接 + 会话");
         line('=');
 
         MucpConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
@@ -148,7 +149,7 @@ public final class Main {
                 }
                 out("  ELAPSED   " + (System.currentTimeMillis() - started) + "ms");
                 if (!brief) {
-                    out("  --- 说明: 六步与 trace 已内化到 Builder，上层只拿到活连接 ---");
+                    out("  --- 说明: 建连五步与授权已内化到 Builder/Driver，上层只拿到活连接 ---");
                 }
             } catch (MucpException e) {
                 failed++;
