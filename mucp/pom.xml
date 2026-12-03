@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.omni.framework</groupId>
         <artifactId>mucp-parent</artifactId>
-        <version>1.0.0</version>
+        <version>0.1.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
