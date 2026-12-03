@@ -17,16 +17,14 @@ import org.slf4j.LoggerFactory;
  * 抽象驱动基类：四类驱动共享同一个入口，只留两个钩子（建连、关闭）。
  *
  * <pre>
- *   getConnection(url, credential)        ← 唯一入口，也是唯一授权点，返回完整连接
- *     └─ openConnection(clazz, url, credential)   子类一步产出 MucpConnector
- *          ├─ 建原生句柄（数据库即 JDBC 连接，建连即认证）
- *          ├─ complete(handle, credential, url)   写入授权态 → 返回同一个连接
- *          └─ 返回即完整：不存在 AuthResult 之类的中间结果
+ *   getConnection(url, credential)        ← 唯一入口
+ *     ├─ authorize(url, credential)       授权方案是建连的输入：URL 写了策略就由策略补全
+ *     └─ openConnection(clazz, url, cred) 子类一步建连（建连即认证）并返回完整连接
  *   close(handle) → closeNative(handle)
  * </pre>
  *
- * <p>授权不是独立步骤：{@link #complete} 在连接对象上就地写入授权方案与令牌引用，
- * 方法返回时连接已完整，外部拿不到"已连接未授权"的状态。</p>
+ * <p>授权不是建连之后的动作，而是建连之前就确定的方案：它只是把 auth 策略的结果补充到 URL 上，
+ * 连接对象在构造时读这份信息，构造完成就是完整连接，之后没有任何授权入口。</p>
  *
  * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、授权方案都在 URL 上，
  * 不接收上层组装的配置对象。</p>
@@ -84,37 +82,30 @@ public abstract class AbstractDriver implements MucpDriver {
 
     @Override
     public final MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
-        return openConnection(resolveClass(url), url, credential);
+        // 1) 先定授权方案：URL 上写了 auth 策略才真正介入，它只补全 URL，不碰连接
+        MucpUrl authorized = authBroker == null ? url : authBroker.authorize(url, credential);
+        // 2) 再建连：子类建原生句柄（认证在此完成）并构造完整连接
+        return openConnection(resolveClass(authorized), authorized, credential);
     }
 
     /**
-     * 子类唯一钩子：一步建立并返回完整活连接。
+     * 子类唯一钩子：建原生句柄（建连本身即认证）并返回完整连接。
      *
-     * <p>实现里先拿到原生句柄，再交给 {@link #complete} 写入授权态即可；
-     * 不要再拆出"授权"这第二个返回值。</p>
+     * <p>实现里形如 {@code return connection(url, jdbcHandle);}——连接构造完即授权态齐全，
+     * 不要再补任何授权动作。</p>
      */
     protected abstract MucpConnector openConnection(Class<?> driverClass, MucpUrl url,
                                                     Credential credential) throws MucpException;
 
-    /**
-     * 完成连接：写入授权态并返回同一个连接对象。
-     *
-     * <p>URL 指定了策略 → 策略把授权态写进连接；未指定 → 驱动 {@link #authorize} 兜底。
-     * 两条路都不产生中间结果对象。</p>
-     */
-    protected final MucpConnector complete(Object nativeHandle, Credential credential, MucpUrl url)
-            throws MucpException {
-        DefaultMucpConnector connection = new DefaultMucpConnector(url, nativeHandle, this, capability);
-        boolean byStrategy = authBroker != null && authBroker.authorize(connection, credential, url);
-        if (!byStrategy) {
-            authorize(connection, credential, url);
-        }
-        if (!connection.isAuthorized()) {
-            throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "驱动未写入授权态: " + id() + " endpoint=" + url.getHost() + ":" + url.getPort());
-        }
-        LOG.debug("driver {} connection {} authorized scheme={}", id(), connection.id(), connection.authScheme());
-        return connection;
+    /** 构造完整连接：授权态从已解析的 URL 取，构造之后不再有写入入口。 */
+    protected final MucpConnector connection(MucpUrl url, Object nativeHandle) {
+        return new DefaultMucpConnector(url, nativeHandle, this, capability);
+    }
+
+    /** 本驱动的授权方案：URL 未指定策略时的兜底声明。 */
+    @Override
+    public String authScheme() {
+        return "none";
     }
 
     /** URL 上显式给了 driverClass 时以它为准，否则用 load() 的结果。 */
@@ -206,12 +197,6 @@ public abstract class AbstractDriver implements MucpDriver {
         } catch (ClassNotFoundException | LinkageError e) {
             return null;
         }
-    }
-
-    /** 驱动原生授权兜底：把授权方案写到连接上；默认无方案（建连本身即认证）。 */
-    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url)
-            throws MucpException {
-        connection.authorized("none", null, null);
     }
 
     @Override

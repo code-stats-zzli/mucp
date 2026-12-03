@@ -1,18 +1,17 @@
 package com.omni.framework.mucp.auth.strategy;
 
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 
 /**
- * 授权策略 SPI：把"如何拿到 token/cookie"从驱动中解耦。
+ * 授权策略 SPI：把"用哪种方案认证"从驱动中解耦。
  *
  * <p>内置兜底策略由 DefaultAuthStrategyRegistry 注册；自定义策略实现本接口并在
  * 配置 authStrategies 中以 className 反射加载，端点用 auth 指定策略 id。</p>
  *
- * <p>策略不返回任何授权结果对象：产物（方案 / 令牌引用 / 过期时间）直接写入传入的连接，
- * 调用方拿到的是同一个连接，没有"半授权"的中间态。凭证原文不得写入连接或日志。</p>
+ * <p>策略不接收连接、也不产生授权结果对象：产物直接补全到 {@link MucpUrl} 上
+ * （{@code withAuthorized}），驱动建连时从 URL 读取。凭证原文不得写入 URL 或日志。</p>
  */
 public interface AuthStrategy {
 
@@ -24,7 +23,10 @@ public interface AuthStrategy {
         return false;
     }
 
-    /** 执行一次授权，把授权态写入连接本身。授权失败直接抛异常。 */
-    void authenticate(MucpConnector connection, Credential credential, MucpUrl url)
-            throws MucpException;
+    /**
+     * 解析一次授权方案，返回补充了授权信息的 URL。授权失败直接抛异常。
+     *
+     * <p>这一步发生在建连之前，因此实现里只能使用 URL 与凭证，不能依赖原生连接。</p>
+     */
+    MucpUrl authenticate(MucpUrl url, Credential credential) throws MucpException;
 }

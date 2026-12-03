@@ -24,13 +24,13 @@ import java.util.Properties;
  *   2 PROBE    目录匹配 + 探针确认，结果只"补充或修正 URL"（connector/system/driver/端口/参数）
  *   3 VERIFY   驱动描述符签名校验
  *   4 LOAD     加载真实依赖（类路径 / 下载 / 自定义），已加载去重
- *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连与授权一次完成，无独立授权步骤
+ *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连（认证）后直接返回完整连接
  * </pre>
  *
- * <p>授权只在第 5 步内部发生：驱动不暴露认证方法、也没有授权结果对象，授权态就地写在
- * 连接上。本类不持有 {@code AuthBroker}，上层拿不到"已授权但未建连"的中间态。</p>
+ * <p>没有"授权"这一步：授权方案是建连的输入（URL 上的策略，缺省由驱动声明），
+ * 连接构造完成即带授权态。本类不持有 {@code AuthBroker}，上层拿不到"已连接未授权"的中间态。</p>
  *
- * <p>产出 {@link MucpConnector} 即活连接，已授权成功；会话由 {@code MucpSessionBuilder}
+ * <p>产出 {@link MucpConnector} 即活连接；会话由 {@code MucpSessionBuilder}
  * 交给 {@code MucpSessionManager} 创建，HANDOFF 由上层应用负责。</p>
  */
 public class MucpConnectorBuilder {
@@ -49,7 +49,7 @@ public class MucpConnectorBuilder {
         this.driverManager = driverManager;
     }
 
-    /** 五步模板：URL + props → 已授权活连接。 */
+    /** 五步模板：URL + props → 完整活连接。 */
     public MucpConnector build(String url, Properties props) throws MucpException {
         long started = System.currentTimeMillis();
 
@@ -57,7 +57,7 @@ public class MucpConnectorBuilder {
         MucpUrl resolved = probe(parsed, props);                 // 2 PROBE
         DriverDescriptor driver = verify(resolved);              // 3 VERIFY
         driverManager.load(driver);                              // 4 LOAD
-        MucpConnector connector = driverManager.getConnection(resolved);  // 5 CONNECT（含授权）
+        MucpConnector connector = driverManager.getConnection(resolved);  // 5 CONNECT（建连即认证）
 
         LOG.info("connector built system={} connector={} driver={} elapsedMs={}",
                 resolved.getSystemType(), resolved.getConnectorId(), driver.getId(),

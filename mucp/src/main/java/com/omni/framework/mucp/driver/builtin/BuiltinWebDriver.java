@@ -39,16 +39,22 @@ public class BuiltinWebDriver extends AbstractDriver {
         return "java.net.HttpURLConnection";
     }
 
+    /** Web 的授权方案是登录成功后持有的 Cookie 会话。 */
+    @Override
+    public String authScheme() {
+        return "form-cookie";
+    }
+
     @Override
     protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return complete(MOCK_HANDLE, credential, url);
+            return connection(url, MOCK_HANDLE);
         }
         CookieManager cookieManager = new CookieManager();
         CookieHandler.setDefault(cookieManager);
         login(url, credential);
-        return complete(cookieManager, credential, url);
+        return connection(url, cookieManager);
     }
 
     private void login(MucpUrl url, Credential credential) throws MucpException {
@@ -87,14 +93,6 @@ public class BuiltinWebDriver extends AbstractDriver {
                 http.disconnect();
             }
         }
-    }
-
-    @Override
-    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
-        String ref = MOCK_HANDLE.equals(connection.nativeHandle())
-                ? "tokenref://web/" + url.getHost()
-                : "sessionref://web/" + url.getHost() + ":" + url.getPort();
-        connection.authorized("form-cookie", ref, null);
     }
 
     @Override

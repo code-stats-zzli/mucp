@@ -29,7 +29,7 @@ public class TestDriver extends AbstractDriver {
 
     @Override
     protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential) {
-        return complete("test-handle", credential, url);
+        return connection(url, "test-handle");
     }
 
     @Override

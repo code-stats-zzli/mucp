@@ -30,13 +30,19 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
         return "database-connector";
     }
 
+    /** 数据库的授权方案就是建连时使用的账号密码。 */
+    @Override
+    public String authScheme() {
+        return "password";
+    }
+
     @Override
     protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return complete("mock-jdbc-handle", credential, url);
+            return connection(url, "mock-jdbc-handle");
         }
-        return complete(connectJdbc(driverClass, url, credential), credential, url);
+        return connection(url, connectJdbc(driverClass, url, credential));
     }
 
     private Object connectJdbc(Class<?> driverClass, MucpUrl url, Credential credential)
@@ -63,12 +69,6 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "JDBC 驱动实例化失败: " + driverClass.getName(), e);
         }
-    }
-
-    @Override
-    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
-        connection.authorized("password",
-                "sessionref://database/" + url.getHost() + ":" + url.getPort(), null);
     }
 
     /** 依据系统类型生成默认 JDBC URL；未指定时按 mysql 兼容。 */

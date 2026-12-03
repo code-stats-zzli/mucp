@@ -2,7 +2,6 @@ package com.omni.framework.mucp.auth;
 
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
-import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
@@ -46,10 +45,10 @@ public class DefaultAuthBroker implements AuthBroker {
     }
 
     @Override
-    public boolean authorize(MucpConnector connection, Credential credential, MucpUrl url) throws MucpException {
+    public MucpUrl authorize(MucpUrl url, Credential credential) throws MucpException {
         String auth = url.getAuth();
         if (auth == null || auth.trim().isEmpty()) {
-            return false;
+            return url;
         }
         AuthStrategy strategy = strategies.get(auth);
         if (strategy == null) {
@@ -60,12 +59,12 @@ public class DefaultAuthBroker implements AuthBroker {
                 url.getHost() + ":" + url.getPort(), strategy.id(),
                 credential == null ? "-" : credential.describe());
 
-        strategy.authenticate(connection, credential, url);
-        if (!connection.isAuthorized()) {
+        MucpUrl authorized = strategy.authenticate(url, credential);
+        if (authorized == null || authorized.getAuthScheme() == null) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "授权策略未写入授权态: " + strategy.id()
+                    "授权策略未给出授权方案: " + strategy.id()
                             + " endpoint=" + url.getHost() + ":" + url.getPort());
         }
-        return true;
+        return authorized;
     }
 }

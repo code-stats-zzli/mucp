@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 默认活连接：原生句柄 + 授权态 + 能力层，都由连接自身持有。
  *
- * <p>没有独立的授权结果对象：授权方案、令牌引用、过期时间就是本类的字段，
- * 由驱动在 {@code getConnection} 内部写入，写入完成即返回给上层。</p>
+ * <p>授权态在构造时一次性就位（URL 上的策略结果优先，否则用驱动声明的方案），
+ * 之后没有任何写入入口——连接对象一旦存在就是完整的。</p>
  */
 public class DefaultMucpConnector implements MucpConnector {
 
@@ -35,10 +35,10 @@ public class DefaultMucpConnector implements MucpConnector {
     private final ConnectorSpi capability;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    /** 授权态：与连接同生共死，不单独包成结果对象。 */
-    private volatile String authScheme;
-    private volatile String authTokenRef;
-    private volatile String authExpiresAt;
+    /** 授权态：构造时确定，之后只读。 */
+    private final String authScheme;
+    private final String authTokenRef;
+    private final String authExpiresAt;
 
     private volatile MucpSession session;
 
@@ -47,6 +47,21 @@ public class DefaultMucpConnector implements MucpConnector {
         this.nativeHandle = nativeHandle;
         this.driver = driver;
         this.capability = capability;
+        this.authScheme = url.getAuthScheme() != null
+                ? url.getAuthScheme() : (driver == null ? null : driver.authScheme());
+        this.authTokenRef = url.getAuthTokenRef() != null
+                ? url.getAuthTokenRef() : defaultTokenRef(url);
+        this.authExpiresAt = url.getAuthExpiresAt();
+    }
+
+    /** 授权凭据引用：只是"哪条会话"的定位符，不含任何令牌原文。 */
+    private static String defaultTokenRef(MucpUrl url) {
+        String connector = url.getConnectorId() == null ? "mucp" : url.getConnectorId();
+        if (url.isMock()) {
+            return "tokenref://" + connector + "/" + url.getHost();
+        }
+        return "sessionref://" + connector + "/" + url.getHost()
+                + (url.getPort() == null ? "" : ":" + url.getPort());
     }
 
     @Override
@@ -74,14 +89,7 @@ public class DefaultMucpConnector implements MucpConnector {
     public String authExpiresAt() { return authExpiresAt; }
 
     @Override
-    public boolean isAuthorized() { return authScheme != null; }
-
-    @Override
-    public void authorized(String scheme, String tokenRef, String expiresAt) {
-        this.authScheme = scheme;
-        this.authTokenRef = tokenRef;
-        this.authExpiresAt = expiresAt;
-    }
+    public boolean isAuthorized() { return authScheme != null && nativeHandle != null; }
 
     @Override
     public MucpSession session() { return session; }

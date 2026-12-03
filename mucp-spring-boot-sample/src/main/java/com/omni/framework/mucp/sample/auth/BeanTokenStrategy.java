@@ -2,7 +2,6 @@ package com.omni.framework.mucp.sample.auth;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.time.Instant;
@@ -16,8 +15,8 @@ public class BeanTokenStrategy implements AuthStrategy {
     }
 
     @Override
-    public void authenticate(MucpConnector connection, Credential credential, MucpUrl url) {
-        connection.authorized(id(), "tokenref://bean-token/" + url.getHost(),
+    public MucpUrl authenticate(MucpUrl url, Credential credential) {
+        return url.withAuthorized(id(), "tokenref://bean-token/" + url.getHost(),
                 Instant.now().plusSeconds(1800).toString());
     }
 }

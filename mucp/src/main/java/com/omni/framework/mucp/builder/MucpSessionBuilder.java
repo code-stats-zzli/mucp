@@ -17,7 +17,7 @@ import java.util.Properties;
  *   MucpSessionBuilder
  *     → MucpConnectorBuilder            五步模板建连（PARSE/PROBE/VERIFY/LOAD/CONNECT）
  *       → MucpDriverManager.getConnection(url)
- *         → MucpDriver.getConnection(url, credential)   建连 + 授权，直接返回活连接
+ *         → MucpDriver.getConnection(url, credential)   建连（认证）后返回完整活连接
  *     → MucpSessionManager.open(connection)             会话是本层的事
  * </pre>
  *
@@ -38,7 +38,7 @@ public class MucpSessionBuilder {
         this.sessionManager = sessionManager;
     }
 
-    /** 构建会话：URL + props → 已授权活连接 → 交给会话管理器托管。 */
+    /** 构建会话：URL + props → 完整活连接 → 交给会话管理器托管。 */
     public MucpSession build(String url, Properties props) throws MucpException {
         return sessionManager.open(connect(url, props));
     }

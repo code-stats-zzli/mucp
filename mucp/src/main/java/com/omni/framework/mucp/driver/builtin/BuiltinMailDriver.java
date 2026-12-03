@@ -32,11 +32,17 @@ public class BuiltinMailDriver extends AbstractDriver {
         return "jakarta.mail.Session";
     }
 
+    /** 邮件的授权方案就是 IMAP 账号密码。 */
+    @Override
+    public String authScheme() {
+        return "imap-password";
+    }
+
     @Override
     protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (url.isMock()) {
-            return complete("mock-imap-store", credential, url);
+            return connection(url, "mock-imap-store");
         }
         Properties mailProps = new Properties();
         mailProps.put("mail.imaps.ssl.enable", prop(url, "mail.ssl", "true"));
@@ -48,17 +54,11 @@ public class BuiltinMailDriver extends AbstractDriver {
             store.connect(url.getHost(), url.getPort(),
                     credential == null ? null : credential.getUsername(),
                     credential == null ? null : credential.getSecret());
-            return complete(store, credential, url);
+            return connection(url, store);
         } catch (MessagingException | ClassCastException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "邮箱连接失败: " + url.getHost() + ":" + url.getPort(), e);
         }
-    }
-
-    @Override
-    protected void authorize(MucpConnector connection, Credential credential, MucpUrl url) {
-        connection.authorized("imap-password",
-                "sessionref://mail/" + url.getHost() + ":" + url.getPort(), null);
     }
 
     @Override

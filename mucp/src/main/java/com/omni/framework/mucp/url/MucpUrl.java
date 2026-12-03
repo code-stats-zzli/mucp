@@ -47,9 +47,15 @@ public final class MucpUrl {
     private final String auth;
     private final String homeUrl;
 
+    /** 授权方案：URL 指定策略时由策略写回，未指定时由驱动声明兜底。 */
+    private final String authScheme;
+    private final String authTokenRef;
+    private final String authExpiresAt;
+
     private MucpUrl(String raw, boolean mucpScheme, String hint, String host, Integer port,
                     String path, Map<String, String> params, String connectorId, String systemType,
-                    String driverId, String version, String credential, String auth, String homeUrl) {
+                    String driverId, String version, String credential, String auth, String homeUrl,
+                    String authScheme, String authTokenRef, String authExpiresAt) {
         this.raw = raw;
         this.mucpScheme = mucpScheme;
         this.hint = hint;
@@ -64,6 +70,9 @@ public final class MucpUrl {
         this.credential = credential;
         this.auth = auth;
         this.homeUrl = homeUrl;
+        this.authScheme = authScheme;
+        this.authTokenRef = authTokenRef;
+        this.authExpiresAt = authExpiresAt;
     }
 
     /** 解析 URL：裸端点或 mucp: 协议 URL；格式错误立即失败，不做猜测。 */
@@ -84,7 +93,7 @@ public final class MucpUrl {
         Map<String, String> safe = params == null
                 ? new LinkedHashMap<String, String>() : new LinkedHashMap<String, String>(params);
         return new MucpUrl(compose(hint, host, port, path, safe), true, hint, host, port,
-                path, safe, null, null, null, null, null, null, null);
+                path, safe, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static MucpUrl parseMucp(String value) {
@@ -121,7 +130,7 @@ public final class MucpUrl {
             throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "url 缺少 host: " + raw);
         }
         return new MucpUrl(raw, scheme, hint, host, port, path, parseParams(query),
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null);
     }
 
     /**
@@ -132,7 +141,19 @@ public final class MucpUrl {
                                 String version, String credential, String auth, String homeUrl) {
         return new MucpUrl(raw, mucpScheme, hint, host, port, path,
                 new LinkedHashMap<String, String>(params),
-                connectorId, systemType, driverId, version, credential, auth, homeUrl);
+                connectorId, systemType, driverId, version, credential, auth, homeUrl,
+                authScheme, authTokenRef, authExpiresAt);
+    }
+
+    /**
+     * 写入授权方案：由策略在执行时补全，是建连的输入而不是产物。
+     * 返回新实例，连接构造时从这里取授权态；凭证原文不得写入。
+     */
+    public MucpUrl withAuthorized(String authScheme, String authTokenRef, String authExpiresAt) {
+        return new MucpUrl(raw, mucpScheme, hint, host, port, path,
+                new LinkedHashMap<String, String>(params),
+                connectorId, systemType, driverId, version, credential, auth, homeUrl,
+                authScheme, authTokenRef, authExpiresAt);
     }
 
     /** 探测补充的零散信息（如型号版本段给出的 driverClass）写进参数段。 */
@@ -144,14 +165,16 @@ public final class MucpUrl {
             merged.put(key, value);
         }
         return new MucpUrl(raw, mucpScheme, hint, host, port, path, merged,
-                connectorId, systemType, driverId, version, credential, auth, homeUrl);
+                connectorId, systemType, driverId, version, credential, auth, homeUrl,
+                authScheme, authTokenRef, authExpiresAt);
     }
 
     /** 端口补全：目录给出默认端口时回写，避免下游再判空。 */
     public MucpUrl withPort(Integer port) {
         return new MucpUrl(raw, mucpScheme, hint, host, port, path,
                 new LinkedHashMap<String, String>(params),
-                connectorId, systemType, driverId, version, credential, auth, homeUrl);
+                connectorId, systemType, driverId, version, credential, auth, homeUrl,
+                authScheme, authTokenRef, authExpiresAt);
     }
 
     private static Integer parsePort(String value) {
@@ -269,6 +292,9 @@ public final class MucpUrl {
     public String getCredential() { return credential; }
     public String getAuth() { return auth; }
     public String getHomeUrl() { return homeUrl; }
+    public String getAuthScheme() { return authScheme; }
+    public String getAuthTokenRef() { return authTokenRef; }
+    public String getAuthExpiresAt() { return authExpiresAt; }
 
     @Override
     public String toString() {
