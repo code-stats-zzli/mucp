@@ -1,55 +1,45 @@
 package com.omni.framework.mucp.connector;
 
-import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
-import com.omni.framework.mucp.message.ConnectorManifest;
-import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.message.MucpSession;
 
 import java.util.List;
 import java.util.Map;
 
 /**
- * MUCP Connector SPI：统一能力层。
+ * MUCP 活连接：JDBC Connection 的对应物，也是 {@code Mucp.getConnection()} 的返回类型。
  *
- * <p>连接器只描述"这一类系统能做什么"（web / database / ssh / mail / queue），
- * 负责系统探测、能力清单和数据面执行；连接建立与授权由 {@code MucpDriver} 负责。
- * 一个连接器类型可以对接任意多个驱动（如 database 对接 mysql / oracle / postgresql）。</p>
- *
- * <p>新增连接器：实现本接口 + 在
- * {@code META-INF/services/com.omni.framework.mucp.connector.MucpConnector}
- * 中登记实现类全名。</p>
+ * <p>由六步模板产出，底层持有真实连接句柄，绑定能力层（{@link ConnectorSpi}）与会话认证态。
+ * 上层拿到它就能直接执行能力，不再传 sessionId、不再关心六步骤。</p>
  */
 public interface MucpConnector {
 
-    /** 连接器类型 id，如 web / database / ssh / mail。 */
+    /** 绑定的会话（认证态：token / cookie 由会话管理器托管）。 */
+    MucpSession session();
+
+    /** 该连接归属的能力类型（web / database / ssh / mail）。 */
     String id();
 
-    List<String> protocols();
+    /** 系统类型 / 连接器类型。 */
+    String systemType();
 
-    List<String> systemTypes();
+    String connectorType();
 
-    /** 该连接器统一暴露的能力名，如 fetchPage / query / exec / listMessages。 */
+    /** 该连接可用的能力名。 */
     List<String> capabilities();
 
-    /** 无副作用只读探测，带超时。 */
-    SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException;
+    /** 用已认证连接执行一次能力。 */
+    CapabilityInvocation invoke(String capability, Map<String, String> params) throws MucpException;
 
-    /** 能力线索，语义由 MCP Adapter 细化。 */
-    CapabilityHint describeCapabilities(Connection connection) throws MucpException;
+    /** 无参数能力。 */
+    CapabilityInvocation invoke(String capability) throws MucpException;
 
-    /**
-     * 数据面：用已认证连接执行一次具体能力。
-     * 默认拒绝，连接器按需覆盖；params 由调用方提供，不得包含凭证原文。
-     */
-    default CapabilityInvocation invoke(Connection connection, String capability,
-                                        Map<String, String> params, ConnectorConfig config) throws MucpException {
-        throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED,
-                "连接器 " + id() + " 不支持能力: " + capability);
-    }
+    /** 底层原生句柄（JDBC Connection / JSch Session / CookieManager 等）。 */
+    Object nativeHandle();
 
-    /** 返回该连接器对应的分发清单（用于完整性校验），允许为 null。 */
-    ConnectorManifest manifest();
+    boolean isOpen();
+
+    /** 幂等关闭：释放底层句柄并回收会话。 */
+    void close();
 }

@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.probe;
 
 import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.Endpoint;
@@ -32,7 +32,7 @@ public class DefaultProbeEngine implements ProbeEngine {
     public SystemDescriptor probe(Endpoint endpoint, String preferredConnector, ConnectorConfig config)
             throws MucpException {
         if (preferredConnector != null && !preferredConnector.trim().isEmpty()) {
-            MucpConnector connector = registry.get(preferredConnector.trim());
+            ConnectorSpi connector = registry.get(preferredConnector.trim());
             if (connector == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                         "指定的连接器不存在: " + preferredConnector);
@@ -40,12 +40,12 @@ public class DefaultProbeEngine implements ProbeEngine {
             return decorate(connector.probe(endpoint, config), connector);
         }
 
-        MucpConnector best = null;
+        ConnectorSpi best = null;
         SystemDescriptor bestDescriptor = null;
         int bestConfidence = -1;
 
-        Collection<MucpConnector> candidates = registry.all();
-        for (MucpConnector connector : candidates) {
+        Collection<ConnectorSpi> candidates = registry.all();
+        for (ConnectorSpi connector : candidates) {
             try {
                 SystemDescriptor descriptor = connector.probe(endpoint, config);
                 int confidence = descriptor.getConfidence() == null ? 0 : descriptor.getConfidence();
@@ -71,7 +71,7 @@ public class DefaultProbeEngine implements ProbeEngine {
         return decorate(bestDescriptor, best);
     }
 
-    private SystemDescriptor decorate(SystemDescriptor descriptor, MucpConnector connector) {
+    private SystemDescriptor decorate(SystemDescriptor descriptor, ConnectorSpi connector) {
         descriptor.setConnector(connector.id());
         descriptor.setConnectorVersion(connector.manifest().getVersion());
         return descriptor;

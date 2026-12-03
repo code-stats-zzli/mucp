@@ -2,14 +2,15 @@ package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
-import com.omni.framework.mucp.message.ConnectRequest;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
@@ -26,6 +27,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,20 +37,20 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 覆盖全流程、安全边界、SPI 发现、驱动注册与完整性校验。 */
-class MucpRuntimeTest {
+/** 覆盖全流程、安全边界、SPI 发现、驱动注册与完整性校验（MucpSessionBuilder 一条线）。 */
+class MucpCoreTest {
 
     private static final String SECRET = "mucp-dev-signing-secret-change-me";
 
     /** 内置目录 + 四类各一个端点；全是 mock，不联网。 */
-    private RuntimeConfig config() {
-        RuntimeConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
+    private MucpConfig config() {
+        MucpConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
         addEndpoint(config, "github", "web-connector", "github", null, null, "vault://test/github");
         addEndpoint(config, "mysql_demo", "database-connector", "mysql", null, "10.0.0.5", "vault://test/mysql");
         addEndpoint(config, "ssh_demo", "ssh-connector", "linux", null, "10.0.0.6", "vault://test/ssh");
         addEndpoint(config, "mail_demo", "mail-connector", "mail-163", null, null, "vault://test/mail");
         for (String key : new String[]{"github", "mysql", "ssh", "mail"}) {
-            RuntimeConfig.CredentialConfig credential = new RuntimeConfig.CredentialConfig();
+            MucpConfig.CredentialConfig credential = new MucpConfig.CredentialConfig();
             credential.setType("PASSWORD");
             credential.setUsername("<YOUR_USER>");
             credential.setSecret("<YOUR_SECRET>");
@@ -59,27 +61,26 @@ class MucpRuntimeTest {
 
     @Test
     void fullFlowSucceedsForFourFamilies() {
-        RuntimeConfig config = config();
-        MucpRuntime runtime = MucpRuntime.create(config);
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
         assertEquals(4, config.getResolved().size());
 
         for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
-            ConnectRequest request = new ConnectRequest();
-            request.setEndpointKey(entry.getKey());
-            request.setCredentialRef(entry.getValue().getCredentialRef());
-            MucpResult result = runtime.connect(request);
-
-            assertNotNull(result.getDescriptor().getConnector());
-            assertNotNull(result.getManifest());
-            assertNotNull(result.getAuthResult().getTokenRef());
-            assertNotNull(result.getCapabilityHint().getCapabilities());
-            assertNotNull(result.getSession());
-            assertNotNull(result.getHandoff());
-            assertTrue(result.getTrace().size() >= 5, "控制面 trace 应覆盖 connect 全链路");
-            assertTrue(result.getHandoff().getMcpServer().contains(result.getSession().getSessionId()));
-            assertEquals(entry.getValue().getConnectorId(), result.getSession().getConnector());
+            ResolvedEndpoint resolved = entry.getValue();
+            MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
+            assertNotNull(session.getSessionId());
+            assertNotNull(session.getConnection(), "会话必须绑定活连接");
+            assertEquals(resolved.getConnectorId(), session.getConnector());
+            assertNotNull(session.getAuthScheme());
+            assertNotNull(session.getAuthTokenRef());
+            assertNotNull(session.getExpiresAt());
+            MucpConnector connection = session.getConnection();
+            assertTrue(connection.isOpen());
+            assertTrue(connection.capabilities().size() > 0);
+            connection.close();
         }
-        runtime.closeAll();
+        builder.sessionManager().closeAll();
+        config.close();
     }
 
     @Test
@@ -100,7 +101,7 @@ class MucpRuntimeTest {
 
     @Test
     void configuredDriverOverridesCodeDeclaredOne() {
-        RuntimeConfig config = config();
+        MucpConfig config = config();
         MucpCatalog.Driver override = new MucpCatalog.Driver();
         override.setId("web-driver");
         override.setConnectorId("web-connector");
@@ -117,7 +118,7 @@ class MucpRuntimeTest {
 
     @Test
     void classpathDriverIsInstantiatedFromConfig() {
-        RuntimeConfig config = config();
+        MucpConfig config = config();
         MucpCatalog.Driver custom = new MucpCatalog.Driver();
         custom.setId("test-reflection-driver");
         custom.setConnectorId("web-connector");
@@ -134,7 +135,7 @@ class MucpRuntimeTest {
 
     @Test
     void classpathDriverWithMismatchedIdentityIsRejected() {
-        RuntimeConfig config = config();
+        MucpConfig config = config();
         MucpCatalog.Driver mismatched = new MucpCatalog.Driver();
         // 配置想把它当另一个 id 用，但注解里声明的是 test-reflection-driver
         mismatched.setId("renamed-driver");
@@ -150,7 +151,7 @@ class MucpRuntimeTest {
 
     @Test
     void downloadDriverWithoutIntegrityIsRejected() {
-        RuntimeConfig config = config();
+        MucpConfig config = config();
         MucpCatalog.Driver bad = new MucpCatalog.Driver();
         bad.setId("bad-download");
         bad.setConnectorId("web-connector");
@@ -183,23 +184,22 @@ class MucpRuntimeTest {
 
     @Test
     void plaintextCredentialRefIsRejected() {
-        ConnectRequest request = new ConnectRequest();
-        request.setEndpoint("github.com");
-        request.setPort(443);
-        request.setCredentialRef("plaintext-must-be-rejected");
-        MucpException exception = assertThrows(MucpException.class, request::validate);
+        MucpException exception = assertThrows(MucpException.class,
+                () -> new MucpSessionBuilder(config()).connect("mucp:github//github.com:443",
+                        "plaintext-must-be-rejected"));
         assertEquals(MucpErrorCode.MUCP_AUTH_REQUIRED, exception.getCode());
     }
 
     @Test
     void adhocConnectResolvesFromPortFingerprint() {
-        MucpRuntime runtime = MucpRuntime.create(config());
-        // 不写端点 key，只给 host + port：靠端口指纹判定连接器与型号
-        MucpResult result = runtime.connect(new ConnectRequest(
-                "10.0.0.5", 3306, "vault://test/mysql", null));
-        assertEquals("database-connector", result.getSession().getConnector());
-        assertEquals("mysql", result.getDescriptor().getSystemType());
-        runtime.closeAll();
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+        // 不写系统名，只给 host:port：靠端口指纹判定小类与连接器
+        MucpConnector connection = builder.connect("10.0.0.5:3306", "vault://test/mysql");
+        assertEquals("database-connector", connection.connectorType());
+        assertEquals("mysql", connection.systemType());
+        connection.close();
+        builder.sessionManager().closeAll();
     }
 
     @Test
@@ -212,20 +212,18 @@ class MucpRuntimeTest {
 
     @Test
     void capabilityInvocationReturnsMockData() {
-        RuntimeConfig config = config();
-        MucpRuntime runtime = MucpRuntime.create(config);
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
         for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
-            String connectorId = entry.getValue().getConnectorId();
-            ConnectRequest request = new ConnectRequest();
-            request.setEndpointKey(entry.getKey());
-            request.setCredentialRef(entry.getValue().getCredentialRef());
-            MucpResult result = runtime.connect(request);
+            ResolvedEndpoint resolved = entry.getValue();
+            String connectorId = resolved.getConnectorId();
+            MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
 
             String capability;
             Map<String, String> params = new HashMap<String, String>();
             if ("web-connector".equals(connectorId)) {
                 capability = "fetchPage";
-                params.put("url", entry.getValue().getHomeUrl());
+                params.put("url", resolved.getHomeUrl());
             } else if ("database-connector".equals(connectorId)) {
                 capability = "query";
                 params.put("sql", "SELECT 1 AS ok");
@@ -237,45 +235,48 @@ class MucpRuntimeTest {
                 params.put("folder", "INBOX");
             }
 
-            CapabilityInvocation invocation =
-                    runtime.invoke(result.getSession().getSessionId(), capability, params);
+            CapabilityInvocation invocation = session.getConnection().invoke(capability, params);
             assertTrue(invocation.isSuccess(), "能力调用失败: " + connectorId);
             assertEquals(capability, invocation.getCapability());
             assertEquals(connectorId, invocation.getConnectorId());
+            assertEquals(session.getSessionId(), invocation.getSessionId());
             assertEquals(Boolean.TRUE, ((Map<?, ?>) invocation.getData()).get("mock"));
+            session.getConnection().close();
         }
-        runtime.closeAll();
+        builder.sessionManager().closeAll();
     }
 
     @Test
     void unsupportedCapabilityIsRejected() {
-        MucpRuntime runtime = MucpRuntime.create(config());
-        MucpSession session = runtime.connect(keyRequest("github")).getSession();
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+        MucpConnector connection = builder.connect("mucp:github//github.com:443", "vault://test/github");
         MucpException exception = assertThrows(MucpException.class,
-                () -> runtime.invoke(session.getSessionId(), "dropTable",
-                        Collections.<String, String>emptyMap()));
+                () -> connection.invoke("dropTable", Collections.<String, String>emptyMap()));
         assertEquals(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED, exception.getCode());
-        runtime.closeAll();
+        connection.close();
+        builder.sessionManager().closeAll();
     }
 
     @Test
     void closedSessionIsRejected() {
-        MucpRuntime runtime = MucpRuntime.create(config());
-        MucpSession session = runtime.connect(keyRequest("github")).getSession();
-        runtime.close(session.getSessionId());
-        assertThrows(MucpException.class, () -> runtime.getSession(session.getSessionId()));
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+        MucpSession session = builder.build("mucp:github//github.com:443", "vault://test/github");
+        String sessionId = session.getSessionId();
+        builder.sessionManager().close(sessionId);
+        assertThrows(MucpException.class, () -> builder.sessionManager().get(sessionId));
         assertThrows(MucpException.class,
-                () -> runtime.invoke(session.getSessionId(), "fetchPage",
+                () -> builder.sessionManager().invoke(sessionId, "fetchPage",
                         Collections.<String, String>emptyMap()));
     }
 
     @Test
-    void unknownEndpointKeyIsRejected() {
-        MucpRuntime runtime = MucpRuntime.create(config());
+    void malformedUrlIsRejected() {
+        MucpSessionBuilder builder = new MucpSessionBuilder(config());
         MucpException exception = assertThrows(MucpException.class,
-                () -> runtime.connect(keyRequest("not-configured")));
+                () -> builder.build("foo://not-a-mucp-url", "vault://test/github"));
         assertEquals(MucpErrorCode.MUCP_EP_NOT_REACHABLE, exception.getCode());
-        runtime.closeAll();
     }
 
     @Test
@@ -295,7 +296,7 @@ class MucpRuntimeTest {
 
     @Test
     void authStrategyCanBeLoadedByClassName() {
-        RuntimeConfig config = config();
+        MucpConfig config = config();
         config.getCatalog().addAuthStrategy(authStrategy("test-oauth2",
                 "com.omni.framework.mucp.fixtures.TestAuthStrategy"));
         config.refreshAuthStrategies();
@@ -319,6 +320,33 @@ class MucpRuntimeTest {
         assertEquals("jakarta.mail.Session", registry.driver("mail-driver").load().getName());
     }
 
+    /** 由解析结果还原 mucp URL：只有 URL 是上层入口，差异项走 props。 */
+    private static String urlOf(ResolvedEndpoint resolved) {
+        StringBuilder url = new StringBuilder("mucp:");
+        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
+        if (resolved.getPort() != null) {
+            url.append(':').append(resolved.getPort());
+        }
+        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
+            url.append('/').append(resolved.getSubsystem());
+        }
+        return url.toString();
+    }
+
+    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
+        Map<String, String> props = new LinkedHashMap<String, String>();
+        if (resolved.getCredentialRef() != null) {
+            props.put("credential", resolved.getCredentialRef());
+        }
+        if (resolved.getMucpDriverId() != null) {
+            props.put("driver", resolved.getMucpDriverId());
+        }
+        if (resolved.getAuth() != null) {
+            props.put("auth", resolved.getAuth());
+        }
+        return props;
+    }
+
     private MucpCatalog.AuthStrategy authStrategy(String id, String className) {
         MucpCatalog.AuthStrategy strategy = new MucpCatalog.AuthStrategy();
         strategy.setId(id);
@@ -326,15 +354,9 @@ class MucpRuntimeTest {
         return strategy;
     }
 
-    private static ConnectRequest keyRequest(String key) {
-        ConnectRequest request = new ConnectRequest();
-        request.setEndpointKey(key);
-        return request;
-    }
-
-    private static void addEndpoint(RuntimeConfig config, String key, String connector,
+    private static void addEndpoint(MucpConfig config, String key, String connector,
                                     String system, String version, String host, String credential) {
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector(connector);
         endpoint.setSystem(system);
         endpoint.setVersion(version);
@@ -352,7 +374,7 @@ class MucpRuntimeTest {
     }
 
     private static String readResource(String resource) {
-        InputStream in = MucpRuntimeTest.class.getResourceAsStream(resource);
+        InputStream in = MucpCoreTest.class.getResourceAsStream(resource);
         assertNotNull(in, "资源不存在: " + resource);
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

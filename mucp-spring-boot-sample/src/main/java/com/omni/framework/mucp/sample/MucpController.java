@@ -1,15 +1,14 @@
 package com.omni.framework.mucp.sample;
 
-import com.omni.framework.mucp.MucpResult;
-import com.omni.framework.mucp.MucpRuntime;
-import com.omni.framework.mucp.RuntimeConfig;
-import com.omni.framework.mucp.builder.McpSessionBuilder;
-import com.omni.framework.mucp.connection.MucpConnection;
+import com.omni.framework.mucp.MucpConfig;
+import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
+import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
+import com.omni.framework.mucp.message.CapabilityHandoff;
+import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
-import com.omni.framework.mucp.message.ConnectRequest;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.sample.service.MucpCapabilityService;
@@ -29,32 +28,29 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 把 MUCP 的目录、端点解析、connect / invoke / session 暴露为可直接调用的 HTTP 接口。
+ * 把 MUCP 的目录、端点解析、会话构建与能力执行暴露为可直接调用的 HTTP 接口。
  *
- * <p>诊断类接口（/catalog、/endpoints、/drivers、/fingerprints）读的都是启动时
- * 已经算好并校验过的结果，不重新推断——配置错在启动期就该失败。</p>
+ * <p>所有建连都走 {@link MucpSessionBuilder}（唯一入口）：URL + props 进，会话 + 活连接出。
+ * 诊断类接口（/catalog、/endpoints、/drivers、/fingerprints）读的是启动时已经算好并校验过的结果，
+ * 不重新推断——配置错在启动期就该失败。</p>
  */
 @RestController
 public class MucpController {
 
-    private final MucpRuntime runtime;
-    private final RuntimeConfig config;
+    private final MucpSessionBuilder sessionBuilder;
+    private final MucpConfig config;
     private final DriverRegistry driverRegistry;
     private final MucpCapabilityService capabilityService;
     private final JdbcTemplate jdbc;
-    private final McpSessionBuilder sessionBuilder;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
-    private final Map<String, MucpConnection> jdbcStyleConnections = new ConcurrentHashMap<String, MucpConnection>();
 
-    public MucpController(MucpRuntime runtime, RuntimeConfig config, DriverRegistry driverRegistry,
-                          MucpCapabilityService capabilityService, JdbcTemplate jdbc,
-                          McpSessionBuilder sessionBuilder) {
-        this.runtime = runtime;
+    public MucpController(MucpSessionBuilder sessionBuilder, MucpConfig config, DriverRegistry driverRegistry,
+                          MucpCapabilityService capabilityService, JdbcTemplate jdbc) {
+        this.sessionBuilder = sessionBuilder;
         this.config = config;
         this.driverRegistry = driverRegistry;
         this.capabilityService = capabilityService;
         this.jdbc = jdbc;
-        this.sessionBuilder = sessionBuilder;
     }
 
     /** 目录：连接器 → 型号（协议/端口/授权/版本段）。 */
@@ -165,35 +161,37 @@ public class MucpController {
         return item;
     }
 
-    /** connect：PROBE → RESOLVE → VERIFY → AUTH → SESSION → HANDOFF。 */
+    /** connect：按配置端点建会话（六步内化），并把结果摘要返回。 */
     @PostMapping("/mucp/connect")
     public Map<String, Object> connect(@RequestParam String key) {
         ResolvedEndpoint resolved = config.resolved(key);
         if (resolved == null) {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
-        ConnectRequest request = new ConnectRequest();
-        request.setEndpointKey(key);
-        request.setCredentialRef(resolved.getCredentialRef());
-        MucpResult result = runtime.connect(request);
-        sessionsByKey.put(key, result.getSession().getSessionId());
+        long started = System.currentTimeMillis();
+        MucpSession session = sessionBuilder.build(urlOf(resolved), propsOf(resolved));
+        MucpConnector connection = session.getConnection();
+        sessionsByKey.put(key, session.getSessionId());
         audit(key, resolved);
 
+        // HANDOFF 属于上层应用：拿到活连接后自行移交 MCP Adapter
+        CapabilityHandoff handoff = config.handoffBridge().handoff(session,
+                new CapabilityHint(session.getSystemType(), resolved.getConnectorId(),
+                        connection.capabilities()));
+
         Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("requestId", result.getRequestId());
         body.put("connector", resolved.getConnectorId());
         body.put("system", resolved.getSystemKey());
-        body.put("protocol", result.getDescriptor().getProtocol());
+        body.put("protocol", resolved.getProtocol());
         body.put("mucpDriver", resolved.getMucpDriverId());
         body.put("driverClass", resolved.getDriverClassName());
-        body.put("auth", result.getAuthResult().getAuthScheme());
-        body.put("tokenRef", result.getAuthResult().getTokenRef());
-        body.put("sessionId", result.getSession().getSessionId());
-        body.put("mcpServer", result.getHandoff().getMcpServer());
-        body.put("capabilities", result.getHandoff().getCapabilities());
+        body.put("auth", session.getAuthScheme());
+        body.put("tokenRef", session.getAuthTokenRef());
+        body.put("sessionId", session.getSessionId());
+        body.put("mcpServer", handoff.getMcpServer());
+        body.put("capabilities", handoff.getCapabilities());
         body.put("sources", resolved.getSources());
-        body.put("traceSize", result.getTrace().size());
-        body.put("elapsedMs", result.getElapsedMs());
+        body.put("elapsedMs", System.currentTimeMillis() - started);
         return body;
     }
 
@@ -208,35 +206,27 @@ public class MucpController {
         }
         Map<String, String> params = new LinkedHashMap<String, String>(allParams);
         params.remove("capability");
-        CapabilityInvocation invocation = runtime.invoke(sessionId, capability, params);
-        Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("sessionId", invocation.getSessionId());
-        body.put("connectorId", invocation.getConnectorId());
-        body.put("capability", invocation.getCapability());
-        body.put("success", invocation.isSuccess());
-        body.put("data", invocation.getData());
-        body.put("error", invocation.getError());
-        body.put("elapsedMs", invocation.getElapsedMs());
-        return body;
+        CapabilityInvocation invocation = sessionBuilder.sessionManager().invoke(sessionId, capability, params);
+        return invocationBody(invocation);
     }
 
-    // ===== JDBC 式门面：一行 build(url)，无需 key / sessionId =====
+    // ===== JDBC 式门面：一行 build(url)，无需 key =====
 
     /**
      * JDBC 式取连接：mucp:协议//host:port/db?参数 或 host:port 裸端点。
-     * 底层探测 + 六步模板 + DriverManager 匹配真实驱动，返回活连接 id 供后续 invoke。
+     * 底层探测 + 六步模板 + DriverManager 匹配真实驱动，返回 sessionId 供后续 invoke。
      */
     @PostMapping("/mucp/jdbc/connect")
     public Map<String, Object> jdbcConnect(@RequestParam String url,
                                            @RequestParam(required = false) String credential) {
-        MucpConnection conn = sessionBuilder.build(url, credential);
-        jdbcStyleConnections.put(conn.session().getSessionId(), conn);
+        MucpSession session = sessionBuilder.build(url, credential);
+        MucpConnector connection = session.getConnection();
         Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("sessionId", conn.session().getSessionId());
-        body.put("systemType", conn.systemType());
-        body.put("connector", conn.connectorType());
-        body.put("auth", conn.session().getAuthScheme());
-        body.put("tokenRef", conn.session().getAuthTokenRef());
+        body.put("sessionId", session.getSessionId());
+        body.put("systemType", connection.systemType());
+        body.put("connector", connection.connectorType());
+        body.put("auth", session.getAuthScheme());
+        body.put("tokenRef", session.getAuthTokenRef());
         body.put("url", url);
         return body;
     }
@@ -246,21 +236,11 @@ public class MucpController {
     public Map<String, Object> jdbcInvoke(@PathVariable String sessionId,
                                           @RequestParam String capability,
                                           @RequestParam Map<String, String> allParams) {
-        MucpConnection conn = jdbcStyleConnections.get(sessionId);
-        if (conn == null) {
-            throw new IllegalStateException("未找到 JDBC 式活连接: " + sessionId);
-        }
         Map<String, String> params = new LinkedHashMap<String, String>(allParams);
         params.remove("capability");
-        CapabilityInvocation invocation = conn.invoke(capability, params);
-        Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("sessionId", invocation.getSessionId());
-        body.put("connectorId", invocation.getConnectorId());
-        body.put("capability", invocation.getCapability());
-        body.put("success", invocation.isSuccess());
-        body.put("data", invocation.getData());
-        body.put("error", invocation.getError());
-        return body;
+        CapabilityInvocation invocation = sessionBuilder.sessionManager()
+                .connector(sessionId).invoke(capability, params);
+        return invocationBody(invocation);
     }
 
     // ===== 四类语义化能力接口：控制器只解析参数并格式化响应 =====
@@ -312,16 +292,28 @@ public class MucpController {
         return body;
     }
 
+    private static Map<String, Object> invocationBody(CapabilityInvocation invocation) {
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("sessionId", invocation.getSessionId());
+        body.put("connectorId", invocation.getConnectorId());
+        body.put("capability", invocation.getCapability());
+        body.put("success", invocation.isSuccess());
+        body.put("data", invocation.getData());
+        body.put("error", invocation.getError());
+        body.put("elapsedMs", invocation.getElapsedMs());
+        return body;
+    }
+
     @GetMapping("/mucp/session/{sessionId}")
     public MucpSession session(@PathVariable String sessionId) {
-        return runtime.getSession(sessionId);
+        return sessionBuilder.sessionManager().get(sessionId);
     }
 
     @DeleteMapping("/mucp/session/{key}")
     public Map<String, Object> close(@PathVariable String key) {
         String sessionId = sessionsByKey.remove(key);
         if (sessionId != null) {
-            runtime.close(sessionId);
+            sessionBuilder.sessionManager().close(sessionId);
         }
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("closed", sessionId != null);
@@ -330,7 +322,7 @@ public class MucpController {
 
     @PostMapping("/mucp/closeAll")
     public Map<String, Object> closeAll() {
-        runtime.closeAll();
+        sessionBuilder.sessionManager().closeAll();
         sessionsByKey.clear();
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("closed", true);
@@ -339,10 +331,34 @@ public class MucpController {
 
     @PreDestroy
     public void shutdown() {
-        for (MucpConnection conn : jdbcStyleConnections.values()) {
-            conn.close();
+        sessionBuilder.sessionManager().closeAll();
+        sessionsByKey.clear();
+    }
+
+    /** 由解析结果还原 mucp URL：只有 URL 是上层入口，差异项走 props。 */
+    private static String urlOf(ResolvedEndpoint resolved) {
+        StringBuilder url = new StringBuilder("mucp:");
+        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
+        if (resolved.getPort() != null) {
+            url.append(':').append(resolved.getPort());
         }
-        jdbcStyleConnections.clear();
-        runtime.closeAll();
+        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
+            url.append('/').append(resolved.getSubsystem());
+        }
+        return url.toString();
+    }
+
+    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
+        Map<String, String> props = new LinkedHashMap<String, String>();
+        put(props, "credential", resolved.getCredentialRef());
+        put(props, "driver", resolved.getMucpDriverId());
+        put(props, "auth", resolved.getAuth());
+        return props;
+    }
+
+    private static void put(Map<String, String> props, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            props.put(key, value);
+        }
     }
 }

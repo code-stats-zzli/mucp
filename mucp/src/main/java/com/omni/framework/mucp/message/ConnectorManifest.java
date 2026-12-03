@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  *
  * <p>清单只描述"连接器是什么、能做什么"：身份、协议、系统类型、入口类、权限、
  * 能力线索、高危操作。驱动的类名/版本/下载 URL/哈希/签名属于驱动自身的配置
- * （{@code RuntimeConfig.DriverConfig}），不进入本清单。</p>
+ * （{@code MucpConfig.DriverConfig}），不进入本清单。</p>
  */
 public class ConnectorManifest {
 

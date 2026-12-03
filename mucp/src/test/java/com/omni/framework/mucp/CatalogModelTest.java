@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CatalogModelTest {
 
-    private RuntimeConfig config() {
+    private MucpConfig config() {
         return YamlConfigLoader.loadFromClasspath(YamlConfigLoader.BUILTIN_CATALOG);
     }
 
@@ -104,8 +104,8 @@ class CatalogModelTest {
 
     @Test
     void minimalEndpointGetsEverythingFromCatalog() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector("web-connector");
         endpoint.setSystem("github");
         endpoint.setCredential("vault://test/github");
@@ -126,8 +126,8 @@ class CatalogModelTest {
 
     @Test
     void connectorOnlyFallsBackToDefaultSystem() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector("database-connector");
         endpoint.setEndpoint("10.0.0.9");
         config.endpointsForWrite().put("db", endpoint);
@@ -143,7 +143,7 @@ class CatalogModelTest {
 
     @Test
     void versionBandSelectsDriverClass() {
-        RuntimeConfig config = config();
+        MucpConfig config = config();
         config.endpointsForWrite().put("new", mysqlEndpoint("8.0.36"));
         config.endpointsForWrite().put("old", mysqlEndpoint("5.7.44"));
         EndpointResolver.resolveAll(config);
@@ -154,8 +154,8 @@ class CatalogModelTest {
 
     @Test
     void explicitFieldWinsAndIsMarkedAsUser() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = mysqlEndpoint(null);
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = mysqlEndpoint(null);
         endpoint.setPort(3399);
         endpoint.setProtocol("mariadb");
         endpoint.setAuth("basic");
@@ -173,8 +173,8 @@ class CatalogModelTest {
 
     @Test
     void driverMustBelongToRequestedConnector() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = mysqlEndpoint(null);
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = mysqlEndpoint(null);
         endpoint.setMucpDriver("ssh-driver");
         config.endpointsForWrite().put("wrong", endpoint);
 
@@ -185,8 +185,8 @@ class CatalogModelTest {
 
     @Test
     void unsupportedPortIsRejectedWithHint() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setEndpoint("10.0.0.7");
         endpoint.setPort(6379);
         config.endpointsForWrite().put("redis", endpoint);
@@ -198,8 +198,8 @@ class CatalogModelTest {
 
     @Test
     void urlOnlyEndpointInfersConnectorSystemAndHost() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setUrl("jdbc:postgresql://10.0.0.6:5432/app");
         endpoint.setCredential("vault://test/pg");
         config.endpointsForWrite().put("pg", endpoint);
@@ -215,8 +215,8 @@ class CatalogModelTest {
 
     @Test
     void portOnlyEndpointUsesFingerprintRule() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setEndpoint("10.0.0.8");
         endpoint.setPort(22);
         config.endpointsForWrite().put("ssh", endpoint);
@@ -230,8 +230,8 @@ class CatalogModelTest {
 
     @Test
     void mailSystemCarriesSendEndpoint() {
-        RuntimeConfig config = config();
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+        MucpConfig config = config();
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector("mail-connector");
         endpoint.setSystem("mail-163");
         config.endpointsForWrite().put("mail", endpoint);
@@ -319,8 +319,8 @@ class CatalogModelTest {
         assertTrue(exception.getMessage().contains("类名重复"));
     }
 
-    private RuntimeConfig.EndpointConfig mysqlEndpoint(String version) {
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+    private MucpConfig.EndpointConfig mysqlEndpoint(String version) {
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector("database-connector");
         endpoint.setSystem("mysql");
         endpoint.setVersion(version);

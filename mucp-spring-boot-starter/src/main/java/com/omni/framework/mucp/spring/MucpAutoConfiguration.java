@@ -1,25 +1,23 @@
 package com.omni.framework.mucp.spring;
 
-import com.omni.framework.mucp.DefaultMucpRuntime;
-import com.omni.framework.mucp.McpConfig;
-import com.omni.framework.mucp.MucpRuntime;
-import com.omni.framework.mucp.RuntimeConfig;
-import com.omni.framework.mucp.builder.McpSessionBuilder;
-import com.omni.framework.mucp.builder.MucpConnectorBuilder;
-import com.omni.framework.mucp.driver.MucpDriverManager;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.builder.MucpConnectorBuilder;
+import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.driver.MucpDriver;
+import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
+import com.omni.framework.mucp.session.DefaultMucpSessionManager;
 import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
@@ -35,25 +33,31 @@ import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 
 /**
- * MUCP 自动装配：连接器注册表 + 驱动注册表 + 授权策略注册表 + 运行时。
+ * MUCP 自动装配：配置 → 注册表（连接器 / 驱动 / 授权策略）→ 驱动管理器 → 六步编排器 → 会话构建器。
  *
- * <p>装配顺序刻意写死：配置（含 customizer）→ 校验 → 驱动注册（会比对代码侧声明
- * 与目录声明）→ 运行时。驱动 bean 与代码侧自声明同权，身份仍以 {@code @MucpDriverBinding}
- * 为准，不允许"按类型猜"。</p>
+ * <p>装配顺序刻意写死：配置（含 customizer）→ 校验 → 驱动注册（会比对代码侧声明与目录声明）
+ * → 编排器。驱动 bean 与代码侧自声明同权，身份仍以 {@code @MucpDriverBinding} 为准，
+ * 不允许"按类型猜"。</p>
+ *
+ * <p>上层应用只需要注入 {@link MucpSessionBuilder}：</p>
+ * <pre>{@code
+ *   MucpSession session = sessionBuilder.build("mucp:mysql://host:3306/db", props);
+ *   session.getConnection().invoke("query", params);
+ * }</pre>
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnClass(MucpRuntime.class)
+@ConditionalOnClass(MucpSessionBuilder.class)
 @AutoConfigureAfter({DataSourceAutoConfiguration.class, SqlInitializationAutoConfiguration.class})
 @EnableConfigurationProperties(MucpProperties.class)
 public class MucpAutoConfiguration {
 
     @Bean
-    @ConditionalOnMissingBean(RuntimeConfig.class)
-    public RuntimeConfig mucpRuntimeConfig(MucpProperties properties,
-                                           Environment environment,
-                                           ObjectProvider<MucpDriver> drivers,
-                                           ObjectProvider<MucpDriverCustomizer> customizers) {
-        RuntimeConfig config = MucpConfigAdapter.toRuntimeConfig(properties, environment);
+    @ConditionalOnMissingBean(MucpConfig.class)
+    public MucpConfig mucpConfig(MucpProperties properties,
+                                 Environment environment,
+                                 ObjectProvider<MucpDriver> drivers,
+                                 ObjectProvider<MucpDriverCustomizer> customizers) {
+        MucpConfig config = MucpConfigAdapter.toMucpConfig(properties, environment);
         // Bean 驱动要先登记进目录，端点才能合法引用它（端点解析在下一步就做）
         drivers.orderedStream().forEach(driver -> config.getCatalog().addDriver(specOf(driver)));
         customizers.orderedStream().forEach(customizer -> customizer.customize(config));
@@ -62,74 +66,58 @@ public class MucpAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ConnectorRegistry.class)
-    public ConnectorRegistry mucpConnectorRegistry(ObjectProvider<MucpConnector> connectors) {
+    public ConnectorRegistry mucpConnectorRegistry(ObjectProvider<ConnectorSpi> connectors,
+                                                   MucpConfig config) {
         ConnectorRegistry registry = new ServiceLoaderConnectorRegistry();
         connectors.orderedStream().forEach(registry::register);
+        config.setConnectorRegistry(registry);
         return registry;
     }
 
     @Bean
     @ConditionalOnMissingBean(DriverRegistry.class)
     @DependsOnDatabaseInitialization
-    public DriverRegistry mucpDriverRegistry(RuntimeConfig config,
+    public DriverRegistry mucpDriverRegistry(MucpConfig config,
                                              ObjectProvider<MucpDriver> drivers) {
         DefaultDriverRegistry registry = new DefaultDriverRegistry(config, false);
         // Spring Bean 形式的驱动：身份仍取自 @MucpDriverBinding，与代码侧声明同权
         drivers.orderedStream().forEach(driver -> registry.register(descriptor(driver)));
         registry.validate(config.getCatalog());
+        config.setDriverRegistry(registry);
         return registry;
     }
 
     @Bean
     @ConditionalOnMissingBean(DefaultAuthStrategyRegistry.class)
-    public DefaultAuthStrategyRegistry mucpAuthStrategyRegistry(RuntimeConfig config,
+    public DefaultAuthStrategyRegistry mucpAuthStrategyRegistry(MucpConfig config,
                                                                 ObjectProvider<AuthStrategy> strategies) {
         DefaultAuthStrategyRegistry registry = new DefaultAuthStrategyRegistry(config);
         strategies.orderedStream().forEach(registry::register);
+        config.setAuthStrategyRegistry(registry);
         return registry;
     }
 
-    @Bean
-    @ConditionalOnMissingBean(MucpRuntime.class)
-    public MucpRuntime mucpRuntime(RuntimeConfig config,
-                                   ConnectorRegistry connectorRegistry,
-                                   DriverRegistry driverRegistry,
-                                   DefaultAuthStrategyRegistry strategyRegistry) {
-        return new DefaultMucpRuntime(config, connectorRegistry, driverRegistry, strategyRegistry);
-    }
-
-    /** JDBC 式门面：配置容器持有运行时配置 + 全部注册器。 */
-    @Bean
-    @ConditionalOnMissingBean(McpConfig.class)
-    public McpConfig mucpMcpConfig(RuntimeConfig config,
-                                   ConnectorRegistry connectorRegistry,
-                                   DriverRegistry driverRegistry,
-                                   DefaultAuthStrategyRegistry strategyRegistry) {
-        return new McpConfig(config, connectorRegistry, driverRegistry, strategyRegistry);
-    }
-
-    /** 驱动管理器：LOAD_DRIVER 去重加载 + getConnection。 */
+    /** 驱动管理器：LOAD_DRIVER 去重加载 + GET_CONNECTION。 */
     @Bean
     @ConditionalOnMissingBean(MucpDriverManager.class)
-    public MucpDriverManager mucpDriverManager(McpConfig mcpConfig) {
-        return new MucpDriverManager(mcpConfig);
+    public MucpDriverManager mucpDriverManager(MucpConfig config) {
+        return new MucpDriverManager(config);
     }
 
-    /** 内部六步编排器。 */
+    /** 内部六步编排器：PROBE → RESOLVE → VERIFY → LOAD_DRIVER → AUTH → GET_CONNECTION。 */
     @Bean
     @ConditionalOnMissingBean(MucpConnectorBuilder.class)
-    public MucpConnectorBuilder mucpConnectorBuilder(McpConfig mcpConfig,
+    public MucpConnectorBuilder mucpConnectorBuilder(MucpConfig config,
                                                      MucpDriverManager driverManager) {
-        return new MucpConnectorBuilder(mcpConfig, driverManager,
-                new com.omni.framework.mucp.session.DefaultMucpSessionManager(mcpConfig));
+        return new MucpConnectorBuilder(config, driverManager, new DefaultMucpSessionManager(config));
     }
 
-    /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿活连接。 */
+    /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿会话与活连接。 */
     @Bean
-    @ConditionalOnMissingBean(McpSessionBuilder.class)
-    public McpSessionBuilder mucpSessionBuilder(McpConfig mcpConfig,
-                                                MucpConnectorBuilder connectorBuilder) {
-        return new McpSessionBuilder(mcpConfig, connectorBuilder);
+    @ConditionalOnMissingBean(MucpSessionBuilder.class)
+    public MucpSessionBuilder mucpSessionBuilder(MucpConfig config,
+                                                 MucpConnectorBuilder connectorBuilder) {
+        return new MucpSessionBuilder(config, connectorBuilder);
     }
 
     /** 驱动 Bean 必须显式声明 id 与 connector，否则启动失败。 */

@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.catalog.Fingerprints;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -31,16 +31,16 @@ public final class EndpointResolver {
     private EndpointResolver() {
     }
 
-    public static RuntimeConfig resolveAll(RuntimeConfig config) {
+    public static MucpConfig resolveAll(MucpConfig config) {
         Map<String, ResolvedEndpoint> resolved = config.resolvedForWrite();
         resolved.clear();
-        for (Map.Entry<String, RuntimeConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
+        for (Map.Entry<String, MucpConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
             resolved.put(entry.getKey(), resolve(entry.getKey(), entry.getValue(), config.getCatalog()));
         }
         return config;
     }
 
-    public static ResolvedEndpoint resolve(String key, RuntimeConfig.EndpointConfig endpoint,
+    public static ResolvedEndpoint resolve(String key, MucpConfig.EndpointConfig endpoint,
                                            MucpCatalog catalog) {
         if (endpoint == null) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE, "端点 " + key + " 配置为空");
@@ -206,7 +206,7 @@ public final class EndpointResolver {
         result.setSubsystem(system.getSubsystem());
 
         // 9) 邮件发信端点
-        RuntimeConfig.SendRef send = endpoint.getSend();
+        MucpConfig.SendRef send = endpoint.getSend();
         if (send != null) {
             result.setSendProtocol(send.getProtocol());
             result.setSendHost(send.getHost());

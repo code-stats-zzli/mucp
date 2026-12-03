@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.handoff;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHandoff;
@@ -16,9 +16,9 @@ public class DefaultHandoffBridge implements HandoffBridge {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultHandoffBridge.class);
 
-    private final RuntimeConfig config;
+    private final MucpConfig config;
 
-    public DefaultHandoffBridge(RuntimeConfig config) {
+    public DefaultHandoffBridge(MucpConfig config) {
         this.config = config;
     }
 

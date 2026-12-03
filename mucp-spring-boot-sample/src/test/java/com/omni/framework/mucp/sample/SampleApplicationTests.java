@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.sample;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
@@ -28,7 +28,7 @@ class SampleApplicationTests {
     private TestRestTemplate rest;
 
     @Autowired
-    private RuntimeConfig config;
+    private MucpConfig config;
 
     @Autowired
     private DriverRegistry driverRegistry;

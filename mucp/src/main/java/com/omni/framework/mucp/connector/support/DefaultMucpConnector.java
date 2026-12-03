@@ -1,7 +1,8 @@
-package com.omni.framework.mucp.connection;
+package com.omni.framework.mucp.connector.support;
 
-import com.omni.framework.mucp.McpConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.connector.ConnectorConfig;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -13,73 +14,69 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 默认活连接：委托连接器执行能力，授权信息从会话注入。 */
-public class DefaultMucpConnection implements MucpConnection {
+/** 默认活连接：委托能力 SPI 执行，授权态从会话注入。 */
+public class DefaultMucpConnector implements MucpConnector {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpConnection.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpConnector.class);
 
-    private final McpConfig mcp;
+    private final MucpConfig config;
     private final Connection nativeConnection;
-    private final MucpConnector connector;
+    private final ConnectorSpi capability;
     private final MucpSession session;
     private final ConnectorConfig connectorConfig;
     private final String driverId;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    public DefaultMucpConnection(McpConfig mcp, Connection nativeConnection, MucpConnector connector,
-                                 MucpSession session, ConnectorConfig connectorConfig, String driverId) {
-        this.mcp = mcp;
+    public DefaultMucpConnector(MucpConfig config, Connection nativeConnection, ConnectorSpi capability,
+                                MucpSession session, ConnectorConfig connectorConfig, String driverId) {
+        this.config = config;
         this.nativeConnection = nativeConnection;
-        this.connector = connector;
+        this.capability = capability;
         this.session = session;
         this.connectorConfig = connectorConfig;
         this.driverId = driverId;
     }
 
     @Override
-    public MucpSession session() {
-        return session;
-    }
+    public MucpSession session() { return session; }
 
     @Override
-    public MucpConnector connector() {
-        return connector;
-    }
+    public String id() { return capability == null ? null : capability.id(); }
 
     @Override
-    public String systemType() {
-        return session == null ? null : session.getSystemType();
-    }
+    public String systemType() { return session == null ? null : session.getSystemType(); }
 
     @Override
-    public String connectorType() {
-        return connector == null ? null : connector.id();
-    }
+    public String connectorType() { return id(); }
 
     @Override
-    public CapabilityInvocation invoke(String capability, Map<String, String> params) throws MucpException {
+    public List<String> capabilities() { return capability == null ? null : capability.capabilities(); }
+
+    @Override
+    public CapabilityInvocation invoke(String capabilityName, Map<String, String> params) throws MucpException {
         ensureOpen();
         long started = System.currentTimeMillis();
         ConnectorConfig invokeConfig = buildInvokeConfig();
-        CapabilityInvocation invocation = connector.invoke(nativeConnection, capability,
+        CapabilityInvocation invocation = capability.invoke(nativeConnection, capabilityName,
                 params == null ? Collections.<String, String>emptyMap() : params, invokeConfig);
         if (session != null) {
             invocation.setSessionId(session.getSessionId());
         }
-        invocation.setConnectorId(connector.id());
+        invocation.setConnectorId(capability.id());
         invocation.setElapsedMs(System.currentTimeMillis() - started);
-        LOG.info("connection invoke session={} connector={} capability={} success={}",
-                session == null ? null : session.getSessionId(), connector.id(), capability,
+        LOG.info("connector invoke session={} connector={} capability={} success={}",
+                session == null ? null : session.getSessionId(), capability.id(), capabilityName,
                 invocation.isSuccess());
         return invocation;
     }
 
     @Override
-    public CapabilityInvocation invoke(String capability) throws MucpException {
-        return invoke(capability, Collections.<String, String>emptyMap());
+    public CapabilityInvocation invoke(String capabilityName) throws MucpException {
+        return invoke(capabilityName, Collections.<String, String>emptyMap());
     }
 
     /**
@@ -137,11 +134,11 @@ public class DefaultMucpConnection implements MucpConnection {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        mcp.closeConnection(driverId, nativeConnection);
+        config.closeConnection(driverId, nativeConnection);
         if (session != null) {
-            mcp.sessionManager().close(session.getSessionId());
+            config.sessionManager().close(session.getSessionId());
         }
-        LOG.info("connection closed session={} driver={}",
+        LOG.info("connector closed session={} driver={}",
                 session == null ? null : session.getSessionId(), driverId);
     }
 }

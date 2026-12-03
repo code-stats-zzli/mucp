@@ -1,15 +1,15 @@
 package com.omni.framework.mucp.auth;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 
 /** 参考实现：从本地测试配置解析凭证（如 vault://test/github → credentials.github）。 */
 public class ConfigCredentialVault implements CredentialVault {
 
-    private final RuntimeConfig config;
+    private final MucpConfig config;
 
-    public ConfigCredentialVault(RuntimeConfig config) {
+    public ConfigCredentialVault(MucpConfig config) {
         this.config = config;
     }
 
@@ -24,7 +24,7 @@ public class ConfigCredentialVault implements CredentialVault {
                     "credentialRef 格式非法: " + credentialRef);
         }
         String key = credentialRef.substring(slash + 1);
-        RuntimeConfig.CredentialConfig entry = config.getCredentials().get(key);
+        MucpConfig.CredentialConfig entry = config.getCredentials().get(key);
         if (entry == null) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_REQUIRED,
                     "凭证引用未在配置中找到: " + credentialRef);

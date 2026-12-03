@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 
 import java.util.Collection;
 
@@ -10,14 +10,14 @@ import java.util.Collection;
  */
 public interface ConnectorRegistry {
 
-    MucpConnector get(String id);
+    ConnectorSpi get(String id);
 
-    Collection<MucpConnector> all();
+    Collection<ConnectorSpi> all();
 
-    Collection<MucpConnector> findBySystemType(String systemType);
+    Collection<ConnectorSpi> findBySystemType(String systemType);
 
-    Collection<MucpConnector> findByProtocol(String protocol);
+    Collection<ConnectorSpi> findByProtocol(String protocol);
 
     /** 运行期注册/覆盖连接器（Spring Bean 或程序化扩展）。 */
-    void register(MucpConnector connector);
+    void register(ConnectorSpi connector);
 }

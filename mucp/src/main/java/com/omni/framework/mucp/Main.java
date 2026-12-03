@@ -1,13 +1,13 @@
 package com.omni.framework.mucp;
 
+import com.omni.framework.mucp.builder.MucpSessionBuilder;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHandoff;
+import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
-import com.omni.framework.mucp.message.ConnectRequest;
-import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
-import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
@@ -23,12 +23,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * MUCP 测试入口：跑通 Probe → Resolve → Verify → Auth → Session → Handoff 全链路。
+ * MUCP 命令行入口：走 MucpSessionBuilder 一条线。
  *
  * <pre>
- * java -jar target/mucp-1.0.0-exec.jar                       # 内置目录 + 内置演示端点（mock）
- * java -jar target/mucp-1.0.0-exec.jar --brief                # 只打印阶段摘要
- * java -jar target/mucp-1.0.0-exec.jar config/mucp-test.yml   # 用自己的端点覆盖内置目录
+ *   MucpSessionBuilder.build(url, props)
+ *     → MucpConnectorBuilder（六步 PROBE/RESOLVE/VERIFY/LOAD_DRIVER/AUTH/GET_CONNECTION）
+ *       → MucpDriverManager.getConnection → MucpDriver.getConnection
+ * </pre>
+ *
+ * <pre>
+ * java -jar target/mucp-*-exec.jar                 # 内置目录 + 内置演示端点（mock）
+ * java -jar target/mucp-*-exec.jar --brief         # 只打印阶段摘要
+ * java -jar target/mucp-*-exec.jar config/mucp-test.yml
  * </pre>
  */
 public final class Main {
@@ -59,10 +65,10 @@ public final class Main {
 
         line('=');
         out(" MUCP Runtime " + VERSION + "  |  Model Unified Connection Protocol");
-        out(" 统一接入控制面 · Probe / Resolve / Verify / Auth / Session / Handoff");
+        out(" 唯一入口 MucpSessionBuilder.build(url, props)  →  六步内化  →  活连接");
         line('=');
 
-        RuntimeConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
+        MucpConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
         if (new File(configPath).isFile()) {
             config = YamlConfigLoader.load(configPath);
             out(" 配置来源: " + configPath + "（覆盖内置目录）");
@@ -80,11 +86,11 @@ public final class Main {
         out("");
         out("[连接器] ServiceLoader 发现 " + registry.all().size()
                 + " 个（新增实现类 + SPI 注册即可扩展）:");
-        for (MucpConnector connector : registry.all()) {
+        for (ConnectorSpi connector : registry.all()) {
             out("  - " + connector.id() + "  protocols=" + connector.protocols());
         }
 
-        MucpRuntime runtime = MucpRuntime.create(config);
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
         int total = config.getResolved().size();
         int success = 0;
         int failed = 0;
@@ -104,61 +110,84 @@ public final class Main {
                             ? "(驱动内置默认)" : resolved.getDriverClassName())
                     + "  auth=" + resolved.getAuth()
                     + "  sources=" + resolved.getSources());
+            long started = System.currentTimeMillis();
             try {
-                ConnectRequest request = new ConnectRequest();
-                request.setEndpointKey(entry.getKey());
-                request.setCredentialRef(resolved.getCredentialRef());
-                MucpResult result = runtime.connect(request);
-
-                SystemDescriptor descriptor = result.getDescriptor();
-                out("  PROBE     systemType=" + descriptor.getSystemType()
-                        + "  protocol=" + descriptor.getProtocol()
-                        + "  confidence=" + descriptor.getConfidence()
-                        + "  banner=" + descriptor.getBanner());
-                ConnectorManifest manifest = result.getManifest();
-                out("  RESOLVE   connector=" + manifest.getId() + "@" + manifest.getVersion()
-                        + "  protocols=" + manifest.getProtocols());
-                out("  VERIFY    manifest OK | driver signature OK | permissions=" + manifest.getPermissions());
-                out("  AUTH      scheme=" + result.getAuthResult().getAuthScheme()
-                        + "  tokenRef=" + result.getAuthResult().getTokenRef() + "（凭证已脱敏）");
-                MucpSession session = result.getSession();
+                MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
+                MucpConnector connection = session.getConnection();
+                out("  PROBE     systemType=" + session.getSystemType()
+                        + "  protocol=" + resolved.getProtocol());
+                out("  RESOLVE   connector=" + session.getConnector()
+                        + "  capabilities=" + connection.capabilities());
+                out("  VERIFY    driver signature OK");
+                out("  LOAD      driver=" + resolved.getMucpDriverId() + "  loaded=true");
+                out("  AUTH      scheme=" + session.getAuthScheme()
+                        + "  tokenRef=" + session.getAuthTokenRef() + "（凭证已脱敏）");
                 out("  SESSION   " + session.getSessionId() + "  expiresAt=" + session.getExpiresAt());
-                CapabilityHandoff handoff = result.getHandoff();
+
+                // HANDOFF 属于上层应用：拿到活连接后自行移交
+                CapabilityHandoff handoff = config.handoffBridge().handoff(session,
+                        new CapabilityHint(session.getSystemType(), resolved.getConnectorId(),
+                                connection.capabilities()));
                 out("  HANDOFF   " + handoff.getMcpServer()
                         + "  capabilities=" + handoff.getCapabilities());
 
-                // 数据面：用刚建立的会话真正执行一次能力，输出返回结果
-                String capability = capabilityFor(manifest.getId());
-                if (capability != null) {
-                    CapabilityInvocation invocation = runtime.invoke(session.getSessionId(),
-                            capability, paramsFor(manifest.getId(), resolved));
+                // 数据面：直接用活连接执行一次能力
+                String capability = capabilityFor(resolved.getConnectorId());
+                if (capability == null) {
+                    failed++;
+                    out("  ERROR     未知连接器能力映射: " + resolved.getConnectorId());
+                } else {
+                    CapabilityInvocation invocation = connection.invoke(capability,
+                            paramsFor(resolved.getConnectorId(), resolved));
                     out("  INVOKE    " + capability + "  success=" + invocation.isSuccess()
                             + "  elapsedMs=" + invocation.getElapsedMs()
                             + "  data=" + shortJson(JsonUtil.write(invocation.getData())));
-                } else {
-                    failed++;
-                    out("  ERROR     未知连接器能力映射: " + manifest.getId());
+                    connection.close();
+                    success++;
                 }
-                out("  ELAPSED   " + result.getElapsedMs() + "ms");
-
+                out("  ELAPSED   " + (System.currentTimeMillis() - started) + "ms");
                 if (!brief) {
-                    out("  --- 控制面消息 trace (" + result.getTrace().size() + ") ---");
-                    for (String message : result.getTrace()) {
-                        out("  " + message);
-                    }
+                    out("  --- 说明: 六步与 trace 已内化到 Builder，上层只拿到活连接 ---");
                 }
-                success++;
             } catch (MucpException e) {
                 failed++;
                 out("  ERROR     " + JsonUtil.write(e.toErrorEnvelope()));
             }
         }
 
-        runtime.closeAll();
+        builder.sessionManager().closeAll();
         out("");
         line('=');
         out(" 汇总: 成功 " + success + " / " + total + "，失败 " + failed + "，活动会话已全部回收");
         line('=');
+    }
+
+    /** 由解析结果还原 mucp URL：系统小类 + host + port + 库名。 */
+    private static String urlOf(ResolvedEndpoint resolved) {
+        StringBuilder url = new StringBuilder("mucp:");
+        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
+        if (resolved.getPort() != null) {
+            url.append(':').append(resolved.getPort());
+        }
+        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
+            url.append('/').append(resolved.getSubsystem());
+        }
+        return url.toString();
+    }
+
+    /** 解析结果里无法塞进 URL 的差异（驱动 / 认证 / 凭证）通过 props 传。 */
+    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
+        Map<String, String> props = new LinkedHashMap<String, String>();
+        put(props, "credential", resolved.getCredentialRef());
+        put(props, "driver", resolved.getMucpDriverId());
+        put(props, "auth", resolved.getAuth());
+        return props;
+    }
+
+    private static void put(Map<String, String> props, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            props.put(key, value);
+        }
     }
 
     /** 内置演示端点：四类各一个，只写 system + 凭证引用，其余由目录补齐。 */

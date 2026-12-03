@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -11,7 +11,7 @@ import com.omni.framework.mucp.util.Hashes;
  * 供应链校验：校验对象已从"连接器清单"迁移到"驱动描述符"。
  *
  * <p>连接器 manifest 只描述能力，不含哈希/签名/下载地址；下载 URL、SHA-256、
- * HMAC 签名属于驱动自身配置（{@link RuntimeConfig.DriverConfig}）。因此：
+ * HMAC 签名属于驱动自身配置（{@link MucpConfig.DriverConfig}）。因此：
  * <ul>
  *   <li>{@link #verify(DriverDescriptor, String)} 校验驱动描述签名（builtin/classpath
  *       来源无签名时视为内置可信，跳过）；</li>

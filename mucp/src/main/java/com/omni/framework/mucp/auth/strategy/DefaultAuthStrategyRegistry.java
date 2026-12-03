@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.auth.strategy;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 
@@ -15,9 +15,9 @@ import java.util.Map;
 public class DefaultAuthStrategyRegistry {
 
     private final Map<String, AuthStrategy> strategies = new LinkedHashMap<String, AuthStrategy>();
-    private final RuntimeConfig config;
+    private final MucpConfig config;
 
-    public DefaultAuthStrategyRegistry(RuntimeConfig config) {
+    public DefaultAuthStrategyRegistry(MucpConfig config) {
         this.config = config;
         register(DefaultAuthStrategies.FORM_COOKIE);
         register(DefaultAuthStrategies.TOKEN_HEADER);
@@ -28,7 +28,7 @@ public class DefaultAuthStrategyRegistry {
     }
 
     private void loadConfigured() {
-        for (RuntimeConfig.AuthStrategyConfig entry : config.getAuthStrategies().values()) {
+        for (MucpConfig.AuthStrategyConfig entry : config.getAuthStrategies().values()) {
             if (entry.getId() == null || entry.getClassName() == null) {
                 continue;
             }

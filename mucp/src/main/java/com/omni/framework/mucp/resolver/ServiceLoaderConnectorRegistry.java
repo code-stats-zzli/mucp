@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,32 +15,32 @@ import java.util.ServiceLoader;
  */
 public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
 
-    private final Map<String, MucpConnector> connectors = new LinkedHashMap<String, MucpConnector>();
+    private final Map<String, ConnectorSpi> connectors = new LinkedHashMap<String, ConnectorSpi>();
 
     public ServiceLoaderConnectorRegistry() {
-        ServiceLoader<MucpConnector> loader = ServiceLoader.load(MucpConnector.class);
-        for (MucpConnector connector : loader) {
+        ServiceLoader<ConnectorSpi> loader = ServiceLoader.load(ConnectorSpi.class);
+        for (ConnectorSpi connector : loader) {
             connectors.put(connector.id(), connector);
         }
     }
 
     @Override
-    public MucpConnector get(String id) {
+    public ConnectorSpi get(String id) {
         return id == null ? null : connectors.get(id);
     }
 
     @Override
-    public Collection<MucpConnector> all() {
-        return new ArrayList<MucpConnector>(connectors.values());
+    public Collection<ConnectorSpi> all() {
+        return new ArrayList<ConnectorSpi>(connectors.values());
     }
 
     @Override
-    public Collection<MucpConnector> findBySystemType(String systemType) {
-        List<MucpConnector> result = new ArrayList<MucpConnector>();
+    public Collection<ConnectorSpi> findBySystemType(String systemType) {
+        List<ConnectorSpi> result = new ArrayList<ConnectorSpi>();
         if (systemType == null) {
             return result;
         }
-        for (MucpConnector connector : connectors.values()) {
+        for (ConnectorSpi connector : connectors.values()) {
             if (connector.systemTypes().contains(systemType)) {
                 result.add(connector);
             }
@@ -49,12 +49,12 @@ public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
     }
 
     @Override
-    public Collection<MucpConnector> findByProtocol(String protocol) {
-        List<MucpConnector> result = new ArrayList<MucpConnector>();
+    public Collection<ConnectorSpi> findByProtocol(String protocol) {
+        List<ConnectorSpi> result = new ArrayList<ConnectorSpi>();
         if (protocol == null) {
             return result;
         }
-        for (MucpConnector connector : connectors.values()) {
+        for (ConnectorSpi connector : connectors.values()) {
             if (connector.protocols().contains(protocol)) {
                 result.add(connector);
             }
@@ -63,7 +63,7 @@ public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
     }
 
     @Override
-    public void register(MucpConnector connector) {
+    public void register(ConnectorSpi connector) {
         if (connector != null && connector.id() != null) {
             connectors.put(connector.id(), connector);
         }

@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.ConnectorManifest;
@@ -28,7 +28,7 @@ public class ConnectorResolver {
             return downloader.download(descriptor.getConnector());
         }
 
-        Collection<MucpConnector> candidates = null;
+        Collection<ConnectorSpi> candidates = null;
         if (descriptor.getSystemType() != null) {
             candidates = registry.findBySystemType(descriptor.getSystemType());
         }
@@ -41,7 +41,7 @@ public class ConnectorResolver {
                             + " protocol=" + descriptor.getProtocol() + " 找到连接器；请人工指定");
         }
 
-        MucpConnector first = candidates.iterator().next();
+        ConnectorSpi first = candidates.iterator().next();
         return downloader.download(first.id());
     }
 }

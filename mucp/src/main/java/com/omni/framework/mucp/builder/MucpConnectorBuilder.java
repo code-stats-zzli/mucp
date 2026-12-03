@@ -1,12 +1,12 @@
 package com.omni.framework.mucp.builder;
 
-import com.omni.framework.mucp.McpConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.connection.DefaultMucpConnection;
-import com.omni.framework.mucp.connection.MucpConnection;
 import com.omni.framework.mucp.connector.ConnectorConfig;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.support.DefaultMucpConnector;
 import com.omni.framework.mucp.connector.support.ManagedConnection;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.MucpDriverManager;
@@ -37,30 +37,30 @@ import java.util.Map;
  * <p>PROBE → RESOLVE → VERIFY → LOAD_DRIVER → AUTH → GET_CONNECTION。
  * HANDOFF 不在本类职责内——那是上层应用拿到活连接之后的事。</p>
  *
- * <p>本类持有 {@link McpConfig}（配置 + 目录配置 + 全部注册器），
- * 产出一个 {@link MucpConnection} 并注册到 {@link MucpSessionManager}。</p>
+ * <p>持有 {@link MucpConfig}（配置 + 目录 + 全部注册器），产出 {@link MucpConnector}
+ * 活连接并注册到 {@link MucpSessionManager}。</p>
  */
 public class MucpConnectorBuilder {
 
     private static final Logger LOG = LoggerFactory.getLogger(MucpConnectorBuilder.class);
 
-    private final McpConfig mcp;
+    private final MucpConfig config;
     private final MucpDriverManager driverManager;
     private final MucpSessionManager sessionManager;
 
-    public MucpConnectorBuilder(McpConfig mcp) {
-        this(mcp, new MucpDriverManager(mcp), new DefaultMucpSessionManager(mcp));
+    public MucpConnectorBuilder(MucpConfig config) {
+        this(config, new MucpDriverManager(config), new DefaultMucpSessionManager(config));
     }
 
-    public MucpConnectorBuilder(McpConfig mcp, MucpDriverManager driverManager,
+    public MucpConnectorBuilder(MucpConfig config, MucpDriverManager driverManager,
                                 MucpSessionManager sessionManager) {
-        this.mcp = mcp;
+        this.config = config;
         this.driverManager = driverManager;
         this.sessionManager = sessionManager;
     }
 
     /** 六步骤模板：URL + props → 活连接（已注册会话）。 */
-    public MucpConnection build(MucpUrl url, Map<String, String> props) throws MucpException {
+    public MucpConnector build(MucpUrl url, Map<String, String> props) throws MucpException {
         long started = System.currentTimeMillis();
         List<String> trace = new ArrayList<String>();
 
@@ -70,29 +70,29 @@ public class MucpConnectorBuilder {
 
         Endpoint endpoint = Endpoint.of(resolved.getHost(), resolved.getPort());
         String connectorType = resolved.getConnectorId();
-        MucpConnector connector = mcp.connectorRegistry().get(connectorType);
-        if (connector == null) {
+        ConnectorSpi capability = config.connectorRegistry().get(connectorType);
+        if (capability == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "连接器未加载: " + connectorType);
         }
         ConnectorConfig connectorConfig = buildConnectorConfig(resolved);
 
         // 1) PROBE：连上去确认协议；探测不出时回落到解析结果
-        SystemDescriptor descriptor = probe(endpoint, connectorType, resolved, connector, connectorConfig);
+        SystemDescriptor descriptor = probe(endpoint, connectorType, resolved, capability, connectorConfig);
         trace.add(descriptor.toJson());
 
         // 2) RESOLVE：连接器能力清单 + manifest 合法性
-        ConnectorManifest manifest = mcp.connectorResolver().resolve(descriptor);
+        ConnectorManifest manifest = config.connectorResolver().resolve(descriptor);
         IntegrityVerifier.validate(manifest);
         trace.add(JsonUtil.write(resolveMessage(manifest)));
 
         // 3) VERIFY：驱动描述符签名/摘要校验（download 来源在 LOAD_DRIVER 再做包校验）
-        DriverDescriptor driverDescriptor = mcp.driverRegistry().descriptor(resolved.getMucpDriverId());
+        DriverDescriptor driverDescriptor = config.driverRegistry().descriptor(resolved.getMucpDriverId());
         if (driverDescriptor == null || driverDescriptor.getDriver() == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "驱动未注册: " + resolved.getMucpDriverId());
         }
-        IntegrityVerifier.verify(driverDescriptor, mcp.runtime().getSigningSecret());
+        IntegrityVerifier.verify(driverDescriptor, config.getSigningSecret());
 
         // 4) LOAD_DRIVER：确保真实依赖存在（类路径 / 下载 / 自定义），已加载的去重
         driverManager.load(driverDescriptor);
@@ -102,15 +102,15 @@ public class MucpConnectorBuilder {
         if (nativeConnection instanceof ManagedConnection) {
             ((ManagedConnection) nativeConnection).setDriverKey(driverDescriptor.getId());
         }
-        AuthResult authResult = mcp.authBroker().authenticate(
+        AuthResult authResult = config.authBroker().authenticate(
                 driverDescriptor.getDriver(), nativeConnection, resolved.getCredentialRef(), connectorConfig);
 
         // 6) GET_CONNECTION：会话 + 活连接，注册进 SessionManager（HANDOFF 留给上层）
         MucpSession session = createSession(descriptor, authResult, endpoint, resolved, connectorType, nativeConnection);
         trace.add(JsonUtil.write(sessionMessage(session)));
 
-        MucpConnection connection = new DefaultMucpConnection(
-                mcp, nativeConnection, connector, session, connectorConfig, driverDescriptor.getId());
+        MucpConnector connection = new DefaultMucpConnector(
+                config, nativeConnection, capability, session, connectorConfig, driverDescriptor.getId());
         sessionManager.register(session, connection);
 
         long elapsed = System.currentTimeMillis() - started;
@@ -121,14 +121,14 @@ public class MucpConnectorBuilder {
     }
 
     private SystemDescriptor probe(Endpoint endpoint, String connectorType, ResolvedEndpoint resolved,
-                                   MucpConnector connector, ConnectorConfig connectorConfig) {
-        SystemDescriptor descriptor = mcp.probeEngine().probe(endpoint, connectorType, connectorConfig);
+                                   ConnectorSpi capability, ConnectorConfig connectorConfig) {
+        SystemDescriptor descriptor = config.probeEngine().probe(endpoint, connectorType, connectorConfig);
         if ("unknown".equalsIgnoreCase(descriptor.getSystemType())) {
             descriptor = new SystemDescriptor(resolved.getSystemKey(), resolved.getProtocol(),
                     resolved.getVersion(), 100);
             descriptor.setConnector(connectorType);
-            if (connector.manifest() != null) {
-                descriptor.setConnectorVersion(connector.manifest().getVersion());
+            if (capability.manifest() != null) {
+                descriptor.setConnectorVersion(capability.manifest().getVersion());
             }
         }
         return descriptor;
@@ -151,20 +151,19 @@ public class MucpConnectorBuilder {
                 put(options, "send.port", String.valueOf(resolved.getSendPort()));
             }
         }
-        ConnectorConfig config = new ConnectorConfig(mcp.runtime().isMock(),
-                mcp.runtime().getRequestTimeoutMs(), options);
+        ConnectorConfig cfg = new ConnectorConfig(config.isMock(), config.getRequestTimeoutMs(), options);
         String strategyId = resolved.getAuth();
         if (strategyId != null && !strategyId.trim().isEmpty()) {
-            AuthStrategy strategy = mcp.authStrategyRegistry().get(strategyId);
-            config.setAuthStrategy(strategy);
+            AuthStrategy strategy = config.authStrategyRegistry().get(strategyId);
+            cfg.setAuthStrategy(strategy);
         }
-        return config;
+        return cfg;
     }
 
     private MucpSession createSession(SystemDescriptor descriptor, AuthResult authResult, Endpoint endpoint,
                                       ResolvedEndpoint resolved, String connectorType, Connection nativeConnection)
             throws MucpException {
-        MucpSession session = mcp.sessionManager().create(descriptor, authResult, endpoint,
+        MucpSession session = config.sessionManager().create(descriptor, authResult, endpoint,
                 resolved.getCredentialRef(), nativeConnection.id());
         session.setConnector(connectorType);
         session.setAuthScheme(authResult.getAuthScheme());

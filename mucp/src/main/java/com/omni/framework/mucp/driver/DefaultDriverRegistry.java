@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.driver;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -39,13 +39,13 @@ public class DefaultDriverRegistry implements DriverRegistry {
 
     private final Map<String, DriverDescriptor> byId = new LinkedHashMap<String, DriverDescriptor>();
     private final List<URLClassLoader> externalLoaders = new ArrayList<URLClassLoader>();
-    private final RuntimeConfig config;
+    private final MucpConfig config;
 
-    public DefaultDriverRegistry(RuntimeConfig config) {
+    public DefaultDriverRegistry(MucpConfig config) {
         this(config, true);
     }
 
-    public DefaultDriverRegistry(RuntimeConfig config, boolean validate) {
+    public DefaultDriverRegistry(MucpConfig config, boolean validate) {
         this.config = config;
         MucpCatalog catalog = config.getCatalog();
         scanCodeDeclared();

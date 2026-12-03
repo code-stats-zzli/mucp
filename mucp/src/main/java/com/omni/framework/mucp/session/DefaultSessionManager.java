@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.session;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
@@ -20,10 +20,10 @@ public class DefaultSessionManager implements SessionManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultSessionManager.class);
 
-    private final RuntimeConfig config;
+    private final MucpConfig config;
     private final Map<String, MucpSession> sessions = new ConcurrentHashMap<String, MucpSession>();
 
-    public DefaultSessionManager(RuntimeConfig config) {
+    public DefaultSessionManager(MucpConfig config) {
         this.config = config;
     }
 

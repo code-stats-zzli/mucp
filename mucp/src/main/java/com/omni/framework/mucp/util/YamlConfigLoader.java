@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.util;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.catalog.CatalogLoader;
 import com.omni.framework.mucp.resolver.EndpointResolver;
 
@@ -30,8 +30,8 @@ public final class YamlConfigLoader {
     }
 
     /** 命令行 / 独立运行：内置目录打底，再用文件覆盖。 */
-    public static RuntimeConfig load(String path) {
-        RuntimeConfig config = loadBase("classpath:" + BUILTIN_CATALOG);
+    public static MucpConfig load(String path) {
+        MucpConfig config = loadBase("classpath:" + BUILTIN_CATALOG);
         if (path != null && !path.trim().isEmpty()) {
             File file = new File(path.trim());
             if (file.isFile()) {
@@ -47,15 +47,15 @@ public final class YamlConfigLoader {
         return finish(config);
     }
 
-    public static RuntimeConfig loadFromClasspath(String resource) {
-        RuntimeConfig config = loadBase("classpath:" + resource);
+    public static MucpConfig loadFromClasspath(String resource) {
+        MucpConfig config = loadBase("classpath:" + resource);
         applyOverrides(config);
         return finish(config);
     }
 
     /** 只读基础配置，不做校验与端点解析：留给上层继续覆盖。 */
-    public static RuntimeConfig loadBase(String source) {
-        RuntimeConfig config = new RuntimeConfig();
+    public static MucpConfig loadBase(String source) {
+        MucpConfig config = new MucpConfig();
         if (source == null || source.trim().isEmpty()) {
             config.setConfigPath("none");
             return config;
@@ -89,14 +89,14 @@ public final class YamlConfigLoader {
     }
 
     /** 收尾：授权策略视图 → 校验 → 端点解析。 */
-    public static RuntimeConfig finish(RuntimeConfig config) {
+    public static MucpConfig finish(MucpConfig config) {
         config.refreshAuthStrategies();
         config.validate();
         EndpointResolver.resolveAll(config);
         return config;
     }
 
-    private static void loadInto(RuntimeConfig config, InputStream in) throws IOException {
+    private static void loadInto(MucpConfig config, InputStream in) throws IOException {
         try {
             Object root = new org.yaml.snakeyaml.Yaml().load(in);
             if (root instanceof Map) {
@@ -108,7 +108,7 @@ public final class YamlConfigLoader {
     }
 
     /** 上层覆盖入口：一份 YAML 结构（文件或 Spring Environment 里的 mucp.* 树）。 */
-    public static void applyRaw(RuntimeConfig config, Map<String, Object> root) {
+    public static void applyRaw(MucpConfig config, Map<String, Object> root) {
         Map<String, Object> runtime = child(root, "runtime");
         Boolean mock = bool(runtime.get("mock"));
         if (mock != null) {
@@ -134,17 +134,17 @@ public final class YamlConfigLoader {
         CatalogLoader.mergeInto(config.getCatalog(), root);
 
         for (Map.Entry<String, Object> entry : child(root, "endpoints").entrySet()) {
-            RuntimeConfig.EndpointConfig incoming = endpoint(asMap(entry.getValue()));
-            RuntimeConfig.EndpointConfig existing = config.endpointsForWrite().get(entry.getKey());
+            MucpConfig.EndpointConfig incoming = endpoint(asMap(entry.getValue()));
+            MucpConfig.EndpointConfig existing = config.endpointsForWrite().get(entry.getKey());
             config.endpointsForWrite().put(entry.getKey(),
                     existing == null ? incoming : mergeEndpoint(existing, incoming));
         }
 
         for (Map.Entry<String, Object> entry : child(root, "credentials").entrySet()) {
             Map<String, Object> values = asMap(entry.getValue());
-            RuntimeConfig.CredentialConfig existing = config.credentialsForWrite().get(entry.getKey());
-            RuntimeConfig.CredentialConfig credential = existing == null
-                    ? new RuntimeConfig.CredentialConfig() : existing;
+            MucpConfig.CredentialConfig existing = config.credentialsForWrite().get(entry.getKey());
+            MucpConfig.CredentialConfig credential = existing == null
+                    ? new MucpConfig.CredentialConfig() : existing;
             String type = str(values.get("type"));
             if (type != null) {
                 credential.setType(type);
@@ -162,8 +162,8 @@ public final class YamlConfigLoader {
     }
 
     /** 端点逐字段覆盖：上层没写的字段保留下层值，不会被整条冲掉。 */
-    private static RuntimeConfig.EndpointConfig mergeEndpoint(RuntimeConfig.EndpointConfig base,
-                                                             RuntimeConfig.EndpointConfig other) {
+    private static MucpConfig.EndpointConfig mergeEndpoint(MucpConfig.EndpointConfig base,
+                                                             MucpConfig.EndpointConfig other) {
         if (other.getConnector() != null) {
             base.setConnector(other.getConnector());
         }
@@ -206,8 +206,8 @@ public final class YamlConfigLoader {
         return base;
     }
 
-    private static RuntimeConfig.EndpointConfig endpoint(Map<String, Object> values) {
-        RuntimeConfig.EndpointConfig endpoint = new RuntimeConfig.EndpointConfig();
+    private static MucpConfig.EndpointConfig endpoint(Map<String, Object> values) {
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector(str(values.get("connector")));
         endpoint.setSystem(str(values.get("system")));
         endpoint.setVersion(str(values.get("version")));
@@ -224,7 +224,7 @@ public final class YamlConfigLoader {
         endpoint.setHomeUrl(str(values.get("homeUrl")));
         Map<String, Object> send = child(values, "send");
         if (!send.isEmpty()) {
-            RuntimeConfig.SendRef sendRef = new RuntimeConfig.SendRef();
+            MucpConfig.SendRef sendRef = new MucpConfig.SendRef();
             sendRef.setProtocol(str(send.get("protocol")));
             sendRef.setHost(str(send.get("host")));
             sendRef.setPort(integer(send.get("port")));
@@ -233,7 +233,7 @@ public final class YamlConfigLoader {
         return endpoint;
     }
 
-    private static void applyOverrides(RuntimeConfig config) {
+    private static void applyOverrides(MucpConfig config) {
         String mock = firstNonBlank(System.getenv("MUCP_MOCK"), System.getProperty("mucp.mock"));
         if (mock != null) {
             config.setMock(Boolean.parseBoolean(mock));

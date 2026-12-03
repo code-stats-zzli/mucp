@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.sample;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.sample.auth.BeanTokenStrategy;
 import com.omni.framework.mucp.sample.driver.SampleDbDriver;
@@ -35,7 +35,7 @@ public class SampleDriverConfiguration {
     public MucpDriverCustomizer sampleCustomizer() {
         return new MucpDriverCustomizer() {
             @Override
-            public void customize(RuntimeConfig config) {
+            public void customize(MucpConfig config) {
                 MucpCatalog catalog = config.getCatalog();
 
                 // 1) 加一个 classpath 驱动（与写在 application.yml 里等价，只是来源是代码）

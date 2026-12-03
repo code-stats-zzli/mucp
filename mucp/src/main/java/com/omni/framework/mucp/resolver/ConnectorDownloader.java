@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.ConnectorManifest;
@@ -19,7 +19,7 @@ public class ConnectorDownloader {
     }
 
     public ConnectorManifest download(String connectorId) throws MucpException {
-        MucpConnector connector = registry.get(connectorId);
+        ConnectorSpi connector = registry.get(connectorId);
         if (connector == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "Registry 中未找到连接器: " + connectorId);

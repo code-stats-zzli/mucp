@@ -1,12 +1,12 @@
 package com.omni.framework.mucp.sample.service;
 
-import com.omni.framework.mucp.MucpResult;
-import com.omni.framework.mucp.MucpRuntime;
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
+import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
-import com.omni.framework.mucp.message.ConnectRequest;
+import com.omni.framework.mucp.message.MucpSession;
+import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
@@ -16,41 +16,40 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 业务能力服务层：把通用 {@code runtime.invoke(sessionId, capability, params)}
+ * 业务能力服务层：把通用 {@code sessionManager.invoke(sessionId, capability, params)}
  * 封装成四类语义方法，供业务代码/控制器直接调用。
  *
- * <p>职责边界：本类不依赖任何 HTTP 类型（Controller 才处理 Request/Response），
- * 只负责"连接 → 调用能力 → 校验结果 → 转成强类型数据"。</p>
+ * <p>建连统一走 {@link MucpSessionBuilder#build}：URL + props 进，会话 + 活连接出，
+ * 六步骤全部内化。本类不依赖任何 HTTP 类型（Controller 才处理 Request/Response）。</p>
  */
 @Service
 public class MucpCapabilityService {
 
-    private final MucpRuntime runtime;
-    private final RuntimeConfig config;
+    private final MucpSessionBuilder sessionBuilder;
+    private final MucpConfig config;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
 
-    public MucpCapabilityService(MucpRuntime runtime, RuntimeConfig config) {
-        this.runtime = runtime;
+    public MucpCapabilityService(MucpSessionBuilder sessionBuilder, MucpConfig config) {
+        this.sessionBuilder = sessionBuilder;
         this.config = config;
     }
 
     /** 显式连接：业务可在启动或调度时预热会话。 */
     public synchronized String connect(String key) {
-        if (config.resolved(key) == null) {
+        ResolvedEndpoint resolved = config.resolved(key);
+        if (resolved == null) {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
-        // 只传 key：host/port/驱动/授权全部用启动时解析并校验过的结果
-        ConnectRequest request = new ConnectRequest();
-        request.setEndpointKey(key);
-        MucpResult result = runtime.connect(request);
-        sessionsByKey.put(key, result.getSession().getSessionId());
-        return result.getSession().getSessionId();
+        // URL 只带系统/主机/端口/库；驱动、认证、凭证等差异走 props
+        MucpSession session = sessionBuilder.build(urlOf(resolved), propsOf(resolved));
+        sessionsByKey.put(key, session.getSessionId());
+        return session.getSessionId();
     }
 
     public String close(String key) {
         String sessionId = sessionsByKey.remove(key);
         if (sessionId != null) {
-            runtime.close(sessionId);
+            sessionBuilder.sessionManager().close(sessionId);
         }
         return sessionId;
     }
@@ -120,13 +119,41 @@ public class MucpCapabilityService {
             sessionId = connect(key);
         }
         try {
-            return dataOf(runtime.invoke(sessionId, capability, params));
+            return dataOf(sessionBuilder.sessionManager().invoke(sessionId, capability, params));
         } catch (MucpException e) {
             if (e.getCode() == MucpErrorCode.MUCP_SESSION_EXPIRED) {
                 sessionId = connect(key);
-                return dataOf(runtime.invoke(sessionId, capability, params));
+                return dataOf(sessionBuilder.sessionManager().invoke(sessionId, capability, params));
             }
             throw e;
+        }
+    }
+
+    /** 由解析结果还原 mucp URL。 */
+    private static String urlOf(ResolvedEndpoint resolved) {
+        StringBuilder url = new StringBuilder("mucp:");
+        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
+        if (resolved.getPort() != null) {
+            url.append(':').append(resolved.getPort());
+        }
+        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
+            url.append('/').append(resolved.getSubsystem());
+        }
+        return url.toString();
+    }
+
+    /** 解析结果里塞不进 URL 的差异项。 */
+    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
+        Map<String, String> props = new LinkedHashMap<String, String>();
+        put(props, "credential", resolved.getCredentialRef());
+        put(props, "driver", resolved.getMucpDriverId());
+        put(props, "auth", resolved.getAuth());
+        return props;
+    }
+
+    private static void put(Map<String, String> props, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            props.put(key, value);
         }
     }
 

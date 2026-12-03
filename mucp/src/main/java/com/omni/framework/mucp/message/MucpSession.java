@@ -25,6 +25,8 @@ public class MucpSession {
     /** 会话级授权态：仅内存持有，供数据面连接器注入请求；不写入任何协议消息。 */
     private transient String authToken;
     private transient String cookie;
+    /** 会话绑定的活连接：仅内存持有，上层拿到会话即可执行能力。 */
+    private transient com.omni.framework.mucp.connector.MucpConnector connection;
     private State state = State.ACTIVE;
 
     public boolean isExpired() {
@@ -143,6 +145,15 @@ public class MucpSession {
 
     public void setCookie(String cookie) {
         this.cookie = cookie;
+    }
+
+    /** 会话绑定的活连接；由 MucpConnectorBuilder 在 GET_CONNECTION 阶段挂载。 */
+    public com.omni.framework.mucp.connector.MucpConnector getConnection() {
+        return connection;
+    }
+
+    public void setConnection(com.omni.framework.mucp.connector.MucpConnector connection) {
+        this.connection = connection;
     }
 
     public State getState() {

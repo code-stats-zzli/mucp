@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.spring;
 
-import com.omni.framework.mucp.RuntimeConfig;
+import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.springframework.core.env.Environment;
 
@@ -22,8 +22,8 @@ public final class MucpConfigAdapter {
     }
 
     /** 组装但<b>不校验</b>：留给 customizer 改完再统一 finish。 */
-    public static RuntimeConfig toRuntimeConfig(MucpProperties properties, Environment environment) {
-        RuntimeConfig config = YamlConfigLoader.loadBase(properties.getBaseConfig());
+    public static MucpConfig toMucpConfig(MucpProperties properties, Environment environment) {
+        MucpConfig config = YamlConfigLoader.loadBase(properties.getBaseConfig());
 
         String overlay = properties.getOverlayConfig();
         if (overlay != null && !overlay.trim().isEmpty()) {
@@ -38,7 +38,7 @@ public final class MucpConfigAdapter {
         return config;
     }
 
-    private static void applyFile(RuntimeConfig config, String source) {
+    private static void applyFile(MucpConfig config, String source) {
         String path = source.startsWith("file:") ? source.substring("file:".length()) : source;
         File file = new File(path);
         if (!file.isFile()) {
