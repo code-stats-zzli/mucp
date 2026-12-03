@@ -2,12 +2,10 @@ package com.omni.framework.mucp.fixtures;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
-import com.omni.framework.mucp.connector.support.ManagedConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
-import com.omni.framework.mucp.message.AuthResult;
-import com.omni.framework.mucp.message.Endpoint;
+import com.omni.framework.mucp.url.MucpUrl;
+
+import java.util.Properties;
 
 /**
  * 测试用自定义驱动：验证 classpath 反射加载与"代码侧自声明"。
@@ -31,13 +29,9 @@ public class TestDriver extends AbstractDriver {
     }
 
     @Override
-    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config) {
-        return new ManagedConnection(connectorType(), endpoint, "test-handle");
-    }
-
-    @Override
-    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config) {
-        return AuthResult.success("test", "tokenref://test/" + connection.id(), null);
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props,
+                                Credential credential) {
+        return "test-handle";
     }
 
     @Override

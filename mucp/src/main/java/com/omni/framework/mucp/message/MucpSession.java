@@ -22,9 +22,6 @@ public class MucpSession {
     private String authTokenRef;
     /** 认证方案（form-cookie / token-header / basic ...），来自 AuthResult。 */
     private String authScheme;
-    /** 会话级授权态：仅内存持有，供数据面连接器注入请求；不写入任何协议消息。 */
-    private transient String authToken;
-    private transient String cookie;
     /** 会话绑定的活连接：仅内存持有，上层拿到会话即可执行能力。 */
     private transient com.omni.framework.mucp.connector.MucpConnector connection;
     private State state = State.ACTIVE;
@@ -131,23 +128,7 @@ public class MucpSession {
         this.authScheme = authScheme;
     }
 
-    public String getAuthToken() {
-        return authToken;
-    }
-
-    public void setAuthToken(String authToken) {
-        this.authToken = authToken;
-    }
-
-    public String getCookie() {
-        return cookie;
-    }
-
-    public void setCookie(String cookie) {
-        this.cookie = cookie;
-    }
-
-    /** 会话绑定的活连接；由 MucpConnectorBuilder 在 GET_CONNECTION 阶段挂载。 */
+    /** 会话绑定的活连接；由 MucpSessionManager 在托管会话时挂载。 */
     public com.omni.framework.mucp.connector.MucpConnector getConnection() {
         return connection;
     }

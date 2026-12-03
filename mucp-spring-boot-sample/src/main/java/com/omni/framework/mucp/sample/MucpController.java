@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -219,7 +220,11 @@ public class MucpController {
     @PostMapping("/mucp/jdbc/connect")
     public Map<String, Object> jdbcConnect(@RequestParam String url,
                                            @RequestParam(required = false) String credential) {
-        MucpSession session = sessionBuilder.build(url, credential);
+        Properties props = new Properties();
+        if (credential != null && !credential.trim().isEmpty()) {
+            props.setProperty("credential", credential);
+        }
+        MucpSession session = sessionBuilder.build(url, props);
         MucpConnector connection = session.getConnection();
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("sessionId", session.getSessionId());
@@ -348,17 +353,17 @@ public class MucpController {
         return url.toString();
     }
 
-    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
-        Map<String, String> props = new LinkedHashMap<String, String>();
+    private static Properties propsOf(ResolvedEndpoint resolved) {
+        Properties props = new Properties();
         put(props, "credential", resolved.getCredentialRef());
         put(props, "driver", resolved.getMucpDriverId());
         put(props, "auth", resolved.getAuth());
         return props;
     }
 
-    private static void put(Map<String, String> props, String key, String value) {
+    private static void put(Properties props, String key, String value) {
         if (value != null && !value.trim().isEmpty()) {
-            props.put(key, value);
+            props.setProperty(key, value);
         }
     }
 }

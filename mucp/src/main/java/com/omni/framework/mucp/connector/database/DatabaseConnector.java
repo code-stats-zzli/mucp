@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.connector.database;
 
 import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
@@ -41,10 +40,10 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Connection connection, String capability,
+    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
                                        Map<String, String> params, ConnectorConfig config) throws MucpException {
         if (!"query".equals(capability)) {
-            return super.invoke(connection, capability, params, config);
+            return super.invoke(nativeHandle, endpoint, capability, params, config);
         }
         String sql = params.get("sql");
         if (sql == null || sql.trim().isEmpty()) {
@@ -67,7 +66,7 @@ public class DatabaseConnector extends AbstractConnector {
             data.put("mock", true);
             return CapabilityInvocation.ok(capability, data);
         }
-        java.sql.Connection jdbc = (java.sql.Connection) connection.nativeHandle();
+        java.sql.Connection jdbc = (java.sql.Connection) nativeHandle;
         if (jdbc == null) {
             return CapabilityInvocation.fail(capability, "数据库连接未建立");
         }
@@ -107,7 +106,7 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityHint describeCapabilities(Connection connection) throws MucpException {
+    public CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException {
         return new CapabilityHint("database", id(), manifest().getCapabilityHint());
     }
 }

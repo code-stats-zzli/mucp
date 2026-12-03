@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.connector.mail;
 
 import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -57,10 +56,10 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Connection connection, String capability,
+    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
                                        Map<String, String> params, ConnectorConfig config) throws MucpException {
         if (!"listMessages".equals(capability)) {
-            return super.invoke(connection, capability, params, config);
+            return super.invoke(nativeHandle, endpoint, capability, params, config);
         }
         String folderName = params.get("folder");
         if (folderName == null || folderName.isEmpty()) {
@@ -90,7 +89,7 @@ public class MailConnector extends AbstractConnector {
             data.put("mock", true);
             return CapabilityInvocation.ok(capability, data);
         }
-        Store store = (Store) connection.nativeHandle();
+        Store store = (Store) nativeHandle;
         if (store == null || !store.isConnected()) {
             return CapabilityInvocation.fail(capability, "邮箱会话未建立或已断开");
         }
@@ -127,7 +126,7 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityHint describeCapabilities(Connection connection) throws MucpException {
+    public CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException {
         return new CapabilityHint("mail", id(), manifest().getCapabilityHint());
     }
 }

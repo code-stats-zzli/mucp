@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.connector.web;
 
 import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -64,15 +63,15 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Connection connection, String capability,
+    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
                                        Map<String, String> params, ConnectorConfig config) throws MucpException {
         if (!"fetchPage".equals(capability)) {
-            return super.invoke(connection, capability, params, config);
+            return super.invoke(nativeHandle, endpoint, capability, params, config);
         }
-        String protocol = connection.endpoint().getPort() == 443 ? "https" : "http";
+        String protocol = endpoint.getPort() == 443 ? "https" : "http";
         String url = params.get("url");
         if (url == null || url.isEmpty()) {
-            url = config.option("homeUrl", protocol + "://" + connection.endpoint());
+            url = config.option("homeUrl", protocol + "://" + endpoint);
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("url", url);
@@ -91,7 +90,6 @@ public class WebConnector extends AbstractConnector {
             conn.setConnectTimeout(config.getTimeoutMs());
             conn.setReadTimeout(config.getTimeoutMs());
             conn.setRequestMethod("GET");
-            // 数据面授权注入：从会话态取 token/cookie 组装请求头（不传凭证原文）
             applyAuthorization(conn, config);
             int code = conn.getResponseCode();
             StringBuilder body = new StringBuilder();
@@ -121,9 +119,9 @@ public class WebConnector extends AbstractConnector {
     }
 
     /**
-     * 从 ConnectorConfig 的会话态注入授权请求头：
+     * 从 ConnectorConfig 的授权态注入请求头：
      * form-cookie → Cookie；token-header/bearer → Authorization。
-     * 值来自会话内托管的安全引用，绝不从入参 params 读取。
+     * 值来自连接托管的授权结果，绝不从入参 params 读取。
      */
     private static void applyAuthorization(HttpURLConnection conn, ConnectorConfig config) {
         String cookie = config.option("cookie");
@@ -142,7 +140,7 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityHint describeCapabilities(Connection connection) throws MucpException {
+    public CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException {
         return new CapabilityHint("web", id(), manifest().getCapabilityHint());
     }
 }

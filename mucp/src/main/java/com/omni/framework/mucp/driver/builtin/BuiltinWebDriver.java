@@ -2,15 +2,13 @@ package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
-import com.omni.framework.mucp.connector.support.ManagedConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
-import com.omni.framework.mucp.message.Endpoint;
+import com.omni.framework.mucp.url.MucpUrl;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.CookieManager;
@@ -18,11 +16,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
+import java.util.Properties;
 
-/** Web 内置驱动：建立 Cookie 会话 + 表单登录授权。 */
+/** Web 内置驱动：建立 Cookie 会话 + 表单登录，登录成功即授权成功。 */
 @MucpDriverBinding(id = "web-driver", connector = "web-connector", defaultDriver = true)
 public class BuiltinWebDriver extends AbstractDriver {
+
+    private static final String MOCK_HANDLE = "mock-web-cookie-session";
 
     @Override
     public String id() {
@@ -41,33 +41,31 @@ public class BuiltinWebDriver extends AbstractDriver {
     }
 
     @Override
-    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
             throws MucpException {
-        if (config.isMock()) {
-            return new ManagedConnection(connectorType(), endpoint, "mock-web-cookie-session");
+        if (isMock(props)) {
+            return MOCK_HANDLE;
         }
         CookieManager cookieManager = new CookieManager();
         CookieHandler.setDefault(cookieManager);
-        return new ManagedConnection(connectorType(), endpoint, cookieManager);
+        login(url, props, credential);
+        return cookieManager;
     }
 
-    @Override
-    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config) throws MucpException {
-        if (config.isMock()) {
-            return AuthResult.success("form-cookie", "tokenref://web/" + connection.id(),
-                    Instant.now().plusSeconds(3600).toString());
+    private void login(MucpUrl url, Properties props, Credential credential) throws MucpException {
+        if (credential == null || credential.getUsername() == null) {
+            return;
         }
         HttpURLConnection http = null;
         try {
-            Endpoint endpoint = connection.endpoint();
-            String protocol = endpoint.getPort() == 443 ? "https" : "http";
-            String loginUrl = config.option("loginUrl", config.option("homeUrl",
-                    protocol + "://" + endpoint));
-            String body = encode(config.option("web.usernameField", "username")) + "=" + encode(credential.getUsername())
-                    + "&" + encode(config.option("web.passwordField", "password")) + "=" + encode(credential.getSecret());
+            String loginUrl = prop(props, "loginUrl", prop(props, "homeUrl", homeUrl(url)));
+            String body = encode(prop(props, "web.usernameField", "username")) + "="
+                    + encode(credential.getUsername()) + "&"
+                    + encode(prop(props, "web.passwordField", "password")) + "="
+                    + encode(credential.getSecret());
             http = (HttpURLConnection) new URL(loginUrl).openConnection();
-            http.setConnectTimeout(config.getTimeoutMs());
-            http.setReadTimeout(config.getTimeoutMs());
+            http.setConnectTimeout(timeout(props));
+            http.setReadTimeout(timeout(props));
             http.setRequestMethod("POST");
             http.setDoOutput(true);
             http.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
@@ -79,13 +77,12 @@ public class BuiltinWebDriver extends AbstractDriver {
             }
             int code = http.getResponseCode();
             if (code >= 400) {
-                return AuthResult.failure("Web 登录返回 HTTP " + code);
+                throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
+                        "Web 登录返回 HTTP " + code + ": " + loginUrl);
             }
-            return AuthResult.success("form-cookie", "sessionref://web/" + connection.id(),
-                    Instant.now().plusSeconds(1800).toString());
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "Web 认证失败: " + connection.endpoint(), e);
+                    "Web 认证失败: " + url.getHost() + ":" + url.getPort(), e);
         } finally {
             if (http != null) {
                 http.disconnect();
@@ -94,8 +91,22 @@ public class BuiltinWebDriver extends AbstractDriver {
     }
 
     @Override
-    protected void closeNative(Object handle) {
+    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
+        String ref = MOCK_HANDLE.equals(nativeHandle)
+                ? "tokenref://web/" + url.getHost()
+                : "sessionref://web/" + url.getHost() + ":" + url.getPort();
+        return AuthResult.success("form-cookie", ref);
+    }
+
+    @Override
+    protected void closeNative(Object nativeHandle) {
         // Cookie 会话由 CookieManager 过期策略管理，无需显式释放
+    }
+
+    private static String homeUrl(MucpUrl url) {
+        String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
+        return protocol + "://" + url.getHost()
+                + (url.getPort() == null ? "" : ":" + url.getPort());
     }
 
     private static String encode(String value) {

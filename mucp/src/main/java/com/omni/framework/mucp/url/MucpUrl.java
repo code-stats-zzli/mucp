@@ -11,17 +11,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * MUCP 连接 URL：底层统一入口。
+ * MUCP 连接 URL：整条链路唯一的传输格式，等价 JDBC 的 url。
  *
- * <p>支持两种形态：
+ * <p>两段结构：
  * <ul>
- *   <li>裸端点：{@code host:port}（协议位为空，由 PROBE 推断）</li>
- *   <li>MUCP 协议 URL：{@code mucp:mysql://localhost:3306/demo?useSSL=false}
- *       或 {@code mucp:github//github.com} —— {@code hint} 只是提示（大类或小类均可），
- *       真实类型由探测补全。</li>
+ *   <li>用户段：{@code mucp:mysql://localhost:3306/demo?useSSL=false} 或裸 {@code host:port}，
+ *       只描述用户写了什么，不做推断。</li>
+ *   <li>补充段：{@link #withResolved} 在解析与探测之后写回 connector / system / driver 等。
+ *       探测只"补充或修正 URL 上的信息"，不另造传输对象往下传。</li>
  * </ul>
- *
- * <p>URL 只负责拆解，不做任何推断；系统类型、连接器、驱动一律交给下游 Builder。
  */
 public final class MucpUrl {
 
@@ -41,8 +39,17 @@ public final class MucpUrl {
     private final String path;
     private final Map<String, String> params;
 
-    private MucpUrl(String raw, boolean mucpScheme, String hint, String host,
-                    Integer port, String path, Map<String, String> params) {
+    private final String connectorId;
+    private final String systemType;
+    private final String driverId;
+    private final String version;
+    private final String credential;
+    private final String auth;
+    private final String homeUrl;
+
+    private MucpUrl(String raw, boolean mucpScheme, String hint, String host, Integer port,
+                    String path, Map<String, String> params, String connectorId, String systemType,
+                    String driverId, String version, String credential, String auth, String homeUrl) {
         this.raw = raw;
         this.mucpScheme = mucpScheme;
         this.hint = hint;
@@ -50,12 +57,19 @@ public final class MucpUrl {
         this.port = port;
         this.path = path;
         this.params = Collections.unmodifiableMap(params);
+        this.connectorId = connectorId;
+        this.systemType = systemType;
+        this.driverId = driverId;
+        this.version = version;
+        this.credential = credential;
+        this.auth = auth;
+        this.homeUrl = homeUrl;
     }
 
     /** 解析 URL：裸端点或 mucp: 协议 URL；格式错误立即失败，不做猜测。 */
     public static MucpUrl parse(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE, "url 不能为空");
+            throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "url 不能为空");
         }
         String value = raw.trim();
         if (value.toLowerCase().startsWith("mucp:")) {
@@ -64,31 +78,37 @@ public final class MucpUrl {
         return parseBare(value);
     }
 
+    /** 由结构化字段直接构造（配置端点转换用），不经字符串解析。 */
+    public static MucpUrl of(String host, Integer port, String path, String hint,
+                             Map<String, String> params) {
+        Map<String, String> safe = params == null
+                ? new LinkedHashMap<String, String>() : new LinkedHashMap<String, String>(params);
+        return new MucpUrl(compose(hint, host, port, path, safe), true, hint, host, port,
+                path, safe, null, null, null, null, null, null, null);
+    }
+
     private static MucpUrl parseMucp(String value) {
         Matcher hinted = MUCP_HINT.matcher(value);
         if (hinted.matches()) {
-            String authority = hinted.group(2);
-            return build(value, true, hinted.group(1), authority,
+            return build(value, true, hinted.group(1), hinted.group(2),
                     hinted.group(3), hinted.group(4));
         }
         Matcher bare = MUCP_BARE.matcher(value);
         if (bare.matches()) {
             return build(value, true, null, bare.group(1), bare.group(2), bare.group(3));
         }
-        throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+        throw new MucpException(MucpErrorCode.MUCP_URL_INVALID,
                 "mucp URL 格式非法（应为 mucp:协议//host:port/db?参数）: " + value);
     }
 
     private static MucpUrl parseBare(String value) {
-        Matcher hostPort = HOST_PORT.matcher(value);
-        if (hostPort.matches()) {
-            return build(value, false, null, hostPort.group(1) + ":" + hostPort.group(2),
-                    null, null);
+        if (HOST_PORT.matcher(value).matches()) {
+            return build(value, false, null, value, null, null);
         }
         if (value.indexOf(':') < 0 && value.indexOf('/') < 0 && value.indexOf('?') < 0) {
             return build(value, false, null, value, null, null);
         }
-        throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
+        throw new MucpException(MucpErrorCode.MUCP_URL_INVALID,
                 "端点 URL 格式非法（应为 host:port 或 mucp:协议//...）: " + value);
     }
 
@@ -98,25 +118,51 @@ public final class MucpUrl {
         String host = hostPort.matches() ? hostPort.group(1) : authority;
         Integer port = hostPort.matches() ? parsePort(hostPort.group(2)) : null;
         if (host == null || host.trim().isEmpty()) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "url 缺少 host: " + raw);
+            throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "url 缺少 host: " + raw);
         }
-        if (scheme && port == null && hint != null && hint.matches("(?i)mysql|pg|postgres|postgresql|oracle|sqlserver|mssql|redis|mongo|amqp|smtp|imap|pop3")) {
-            // 已知带默认端口的协议位允许不写端口，由目录补全
+        return new MucpUrl(raw, scheme, hint, host, port, path, parseParams(query),
+                null, null, null, null, null, null, null);
+    }
+
+    /**
+     * 解析/探测补全：把 connector / system / driver 等写回 URL。
+     * 返回新实例，原 URL 不变——探测只补充或修正，不改写用户输入。
+     */
+    public MucpUrl withResolved(String connectorId, String systemType, String driverId,
+                                String version, String credential, String auth, String homeUrl) {
+        return new MucpUrl(raw, mucpScheme, hint, host, port, path,
+                new LinkedHashMap<String, String>(params),
+                connectorId, systemType, driverId, version, credential, auth, homeUrl);
+    }
+
+    /** 探测补充的零散信息（如型号版本段给出的 driverClass）写进参数段。 */
+    public MucpUrl withParam(String key, String value) {
+        Map<String, String> merged = new LinkedHashMap<String, String>(params);
+        if (value == null || value.trim().isEmpty()) {
+            merged.remove(key);
+        } else {
+            merged.put(key, value);
         }
-        return new MucpUrl(raw, scheme, hint, host, port, path, parseParams(query));
+        return new MucpUrl(raw, mucpScheme, hint, host, port, path, merged,
+                connectorId, systemType, driverId, version, credential, auth, homeUrl);
+    }
+
+    /** 端口补全：目录给出默认端口时回写，避免下游再判空。 */
+    public MucpUrl withPort(Integer port) {
+        return new MucpUrl(raw, mucpScheme, hint, host, port, path,
+                new LinkedHashMap<String, String>(params),
+                connectorId, systemType, driverId, version, credential, auth, homeUrl);
     }
 
     private static Integer parsePort(String value) {
         try {
             int port = Integer.parseInt(value);
             if (port < 1 || port > 65535) {
-                throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                        "端口越界: " + value);
+                throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "端口越界: " + value);
             }
             return port;
         } catch (NumberFormatException e) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE, "端口非法: " + value);
+            throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "端口非法: " + value);
         }
     }
 
@@ -147,13 +193,48 @@ public final class MucpUrl {
         }
     }
 
-    /** 转成控制面 Endpoint。 */
-    public Endpoint toEndpoint() {
+    private static String compose(String hint, String host, Integer port, String path,
+                                  Map<String, String> params) {
+        StringBuilder url = new StringBuilder("mucp:");
+        if (hint != null && !hint.trim().isEmpty()) {
+            url.append(hint);
+        }
+        url.append("://").append(host);
+        if (port != null) {
+            url.append(':').append(port);
+        }
+        if (path != null && !path.trim().isEmpty()) {
+            url.append('/').append(path);
+        }
+        if (!params.isEmpty()) {
+            url.append('?');
+            boolean first = true;
+            for (Map.Entry<String, String> entry : params.entrySet()) {
+                if (!first) {
+                    url.append('&');
+                }
+                url.append(entry.getKey()).append('=').append(entry.getValue());
+                first = false;
+            }
+        }
+        return url.toString();
+    }
+
+    /** 控制面 Endpoint：端口必须在解析与探测之后已经确定。 */
+    public Endpoint endpoint() {
         if (port == null) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "url 缺少端口且无法从目录补全: " + raw);
+            throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "url 缺少端口: " + raw);
         }
         return Endpoint.of(host, port);
+    }
+
+    public String param(String key) {
+        return params.get(key);
+    }
+
+    public String param(String key, String defaultValue) {
+        String value = params.get(key);
+        return value == null || value.trim().isEmpty() ? defaultValue : value;
     }
 
     public String getRaw() { return raw; }
@@ -163,6 +244,13 @@ public final class MucpUrl {
     public Integer getPort() { return port; }
     public String getPath() { return path; }
     public Map<String, String> getParams() { return params; }
+    public String getConnectorId() { return connectorId; }
+    public String getSystemType() { return systemType; }
+    public String getDriverId() { return driverId; }
+    public String getVersion() { return version; }
+    public String getCredential() { return credential; }
+    public String getAuth() { return auth; }
+    public String getHomeUrl() { return homeUrl; }
 
     @Override
     public String toString() {

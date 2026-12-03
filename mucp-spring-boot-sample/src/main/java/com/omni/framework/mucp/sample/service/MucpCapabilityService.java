@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -143,17 +144,17 @@ public class MucpCapabilityService {
     }
 
     /** 解析结果里塞不进 URL 的差异项。 */
-    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
-        Map<String, String> props = new LinkedHashMap<String, String>();
+    private static Properties propsOf(ResolvedEndpoint resolved) {
+        Properties props = new Properties();
         put(props, "credential", resolved.getCredentialRef());
         put(props, "driver", resolved.getMucpDriverId());
         put(props, "auth", resolved.getAuth());
         return props;
     }
 
-    private static void put(Map<String, String> props, String key, String value) {
+    private static void put(Properties props, String key, String value) {
         if (value != null && !value.trim().isEmpty()) {
-            props.put(key, value);
+            props.setProperty(key, value);
         }
     }
 

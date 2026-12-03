@@ -21,6 +21,7 @@ import java.io.PrintStream;
 import java.io.UnsupportedEncodingException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 
 /**
  * MUCP 命令行入口：走 MucpSessionBuilder 一条线。
@@ -176,17 +177,17 @@ public final class Main {
     }
 
     /** 解析结果里无法塞进 URL 的差异（驱动 / 认证 / 凭证）通过 props 传。 */
-    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
-        Map<String, String> props = new LinkedHashMap<String, String>();
+    private static Properties propsOf(ResolvedEndpoint resolved) {
+        Properties props = new Properties();
         put(props, "credential", resolved.getCredentialRef());
         put(props, "driver", resolved.getMucpDriverId());
         put(props, "auth", resolved.getAuth());
         return props;
     }
 
-    private static void put(Map<String, String> props, String key, String value) {
+    private static void put(Properties props, String key, String value) {
         if (value != null && !value.trim().isEmpty()) {
-            props.put(key, value);
+            props.setProperty(key, value);
         }
     }
 

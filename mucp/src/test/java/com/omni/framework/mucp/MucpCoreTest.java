@@ -27,8 +27,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -184,9 +184,10 @@ class MucpCoreTest {
 
     @Test
     void plaintextCredentialRefIsRejected() {
+        Properties props = new Properties();
+        props.setProperty("credential", "plaintext-must-be-rejected");
         MucpException exception = assertThrows(MucpException.class,
-                () -> new MucpSessionBuilder(config()).connect("mucp:github//github.com:443",
-                        "plaintext-must-be-rejected"));
+                () -> new MucpSessionBuilder(config()).connect("mucp:github//github.com:443", props));
         assertEquals(MucpErrorCode.MUCP_AUTH_REQUIRED, exception.getCode());
     }
 
@@ -195,7 +196,7 @@ class MucpCoreTest {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         // 不写系统名，只给 host:port：靠端口指纹判定小类与连接器
-        MucpConnector connection = builder.connect("10.0.0.5:3306", "vault://test/mysql");
+        MucpConnector connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
         assertEquals("database-connector", connection.connectorType());
         assertEquals("mysql", connection.systemType());
         connection.close();
@@ -250,7 +251,7 @@ class MucpCoreTest {
     void unsupportedCapabilityIsRejected() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpConnector connection = builder.connect("mucp:github//github.com:443", "vault://test/github");
+        MucpConnector connection = builder.connect("mucp:github//github.com:443", credential("vault://test/github"));
         MucpException exception = assertThrows(MucpException.class,
                 () -> connection.invoke("dropTable", Collections.<String, String>emptyMap()));
         assertEquals(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED, exception.getCode());
@@ -262,7 +263,7 @@ class MucpCoreTest {
     void closedSessionIsRejected() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpSession session = builder.build("mucp:github//github.com:443", "vault://test/github");
+        MucpSession session = builder.build("mucp:github//github.com:443", credential("vault://test/github"));
         String sessionId = session.getSessionId();
         builder.sessionManager().close(sessionId);
         assertThrows(MucpException.class, () -> builder.sessionManager().get(sessionId));
@@ -275,8 +276,8 @@ class MucpCoreTest {
     void malformedUrlIsRejected() {
         MucpSessionBuilder builder = new MucpSessionBuilder(config());
         MucpException exception = assertThrows(MucpException.class,
-                () -> builder.build("foo://not-a-mucp-url", "vault://test/github"));
-        assertEquals(MucpErrorCode.MUCP_EP_NOT_REACHABLE, exception.getCode());
+                () -> builder.build("foo://not-a-mucp-url", credential("vault://test/github")));
+        assertEquals(MucpErrorCode.MUCP_URL_INVALID, exception.getCode());
     }
 
     @Test
@@ -333,17 +334,23 @@ class MucpCoreTest {
         return url.toString();
     }
 
-    private static Map<String, String> propsOf(ResolvedEndpoint resolved) {
-        Map<String, String> props = new LinkedHashMap<String, String>();
+    private static Properties propsOf(ResolvedEndpoint resolved) {
+        Properties props = new Properties();
         if (resolved.getCredentialRef() != null) {
-            props.put("credential", resolved.getCredentialRef());
+            props.setProperty("credential", resolved.getCredentialRef());
         }
         if (resolved.getMucpDriverId() != null) {
-            props.put("driver", resolved.getMucpDriverId());
+            props.setProperty("driver", resolved.getMucpDriverId());
         }
         if (resolved.getAuth() != null) {
-            props.put("auth", resolved.getAuth());
+            props.setProperty("auth", resolved.getAuth());
         }
+        return props;
+    }
+
+    private static Properties credential(String credentialRef) {
+        Properties props = new Properties();
+        props.setProperty("credential", credentialRef);
         return props;
     }
 

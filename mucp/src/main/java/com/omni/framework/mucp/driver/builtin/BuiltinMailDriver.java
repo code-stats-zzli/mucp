@@ -2,22 +2,17 @@ package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
-import com.omni.framework.mucp.connector.support.ManagedConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
-import com.omni.framework.mucp.message.Endpoint;
+import com.omni.framework.mucp.url.MucpUrl;
 import jakarta.mail.MessagingException;
-import jakarta.mail.Session;
 import jakarta.mail.Store;
 
-import java.time.Instant;
 import java.util.Properties;
 
-/** 邮件内置驱动：IMAP/IMAPS 会话建立与授权。 */
+/** 邮件内置驱动：IMAP/IMAPS 会话建立，Store 连上即授权成功。 */
 @MucpDriverBinding(id = "mail-driver", connector = "mail-connector", defaultDriver = true)
 public class BuiltinMailDriver extends AbstractDriver {
 
@@ -38,44 +33,38 @@ public class BuiltinMailDriver extends AbstractDriver {
     }
 
     @Override
-    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
             throws MucpException {
-        if (config.isMock()) {
-            return new ManagedConnection(connectorType(), endpoint, "mock-imap-store");
+        if (isMock(props)) {
+            return "mock-imap-store";
         }
-        Properties properties = new Properties();
-        properties.put("mail.imaps.ssl.enable", "true");
-        properties.put("mail.imaps.timeout", String.valueOf(config.getTimeoutMs()));
-        properties.put("mail.imap.timeout", String.valueOf(config.getTimeoutMs()));
-        return new ManagedConnection(connectorType(), endpoint, Session.getInstance(properties));
-    }
-
-    @Override
-    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config) throws MucpException {
-        if (config.isMock()) {
-            return AuthResult.success("imap-password", "tokenref://mail/" + connection.id(),
-                    Instant.now().plusSeconds(3600).toString());
-        }
+        Properties mailProps = new Properties();
+        mailProps.put("mail.imaps.ssl.enable", prop(props, "mail.ssl", "true"));
+        mailProps.put("mail.imaps.timeout", String.valueOf(timeout(props)));
+        mailProps.put("mail.imap.timeout", String.valueOf(timeout(props)));
         try {
-            Endpoint endpoint = connection.endpoint();
-            Session session = (Session) connection.nativeHandle();
-            Store store = session.getStore("imaps");
-            store.connect(endpoint.getHost(), endpoint.getPort(),
-                    credential.getUsername(), credential.getSecret());
-            ((ManagedConnection) connection).setNativeHandle(store);
-            return AuthResult.success("imap-password", "sessionref://mail/" + connection.id(),
-                    Instant.now().plusSeconds(1800).toString());
+            jakarta.mail.Session mailSession = jakarta.mail.Session.getInstance(mailProps);
+            Store store = mailSession.getStore("imaps");
+            store.connect(url.getHost(), url.getPort(),
+                    credential == null ? null : credential.getUsername(),
+                    credential == null ? null : credential.getSecret());
+            return store;
         } catch (MessagingException | ClassCastException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "邮箱认证失败: " + connection.endpoint(), e);
+                    "邮箱连接失败: " + url.getHost() + ":" + url.getPort(), e);
         }
     }
 
     @Override
-    protected void closeNative(Object handle) {
-        if (handle instanceof Store) {
+    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
+        return AuthResult.success("imap-password", "sessionref://mail/" + url.getHost() + ":" + url.getPort());
+    }
+
+    @Override
+    protected void closeNative(Object nativeHandle) {
+        if (nativeHandle instanceof Store) {
             try {
-                ((Store) handle).close();
+                ((Store) nativeHandle).close();
             } catch (MessagingException ignored) {
                 // 幂等关闭
             }

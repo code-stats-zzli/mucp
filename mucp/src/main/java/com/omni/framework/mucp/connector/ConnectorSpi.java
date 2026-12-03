@@ -14,12 +14,11 @@ import java.util.Map;
 /**
  * 连接器能力 SPI（内部扩展点）：web / database / ssh / mail 四类统一能力层。
  *
- * <p>只描述"这一类系统能做什么"——探测、能力清单、数据面执行；连接建立与授权由
- * {@code MucpDriver} 负责。一个能力类型可对接任意多个驱动。由 ServiceLoader 或
- * Spring Bean 注册进 {@link com.omni.framework.mucp.resolver.ConnectorRegistry}。</p>
+ * <p>只描述"这一类系统能做什么"——探测、能力清单、数据面执行；建连与授权由
+ * {@code MucpDriver} 负责。一个能力类型可对接任意多个驱动。</p>
  *
- * <p>对外的活连接对象是 {@link MucpConnector}，由 {@code Mucp.getConnection()} 产出，
- * 内部委托本 SPI 执行能力。</p>
+ * <p>数据面接收的是驱动建好的原生句柄（不引入额外连接抽象），
+ * 由 {@link MucpConnector} 在 {@code invoke} 时透传进来。</p>
  */
 public interface ConnectorSpi {
 
@@ -37,12 +36,10 @@ public interface ConnectorSpi {
     SystemDescriptor probe(Endpoint endpoint, ConnectorConfig config) throws MucpException;
 
     /** 能力线索，语义由 MCP Adapter 细化。 */
-    CapabilityHint describeCapabilities(Connection connection) throws MucpException;
+    CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException;
 
-    /**
-     * 数据面：用已认证连接执行一次具体能力。默认拒绝，连接器按需覆盖。
-     */
-    default CapabilityInvocation invoke(Connection connection, String capability,
+    /** 数据面：用已授权连接的原生句柄执行一次具体能力。默认拒绝，连接器按需覆盖。 */
+    default CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
                                         Map<String, String> params, ConnectorConfig config) throws MucpException {
         throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED,
                 "连接器 " + id() + " 不支持能力: " + capability);

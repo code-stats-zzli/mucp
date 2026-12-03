@@ -9,15 +9,15 @@ import java.util.Collection;
 import java.util.Map;
 
 /**
- * MUCP 会话管理器：统一托管所有会话与活连接。
+ * MUCP 会话管理器：会话生命周期与活连接的唯一托管方。
  *
- * <p>构建器产出会话后注册进来，上层从这里按 sessionId 取会话、拿活连接执行能力。
- * 会话与活连接 1:1 绑定，关闭时一并回收，杜绝 sessionId 泄漏。</p>
+ * <p>会话与活连接 1:1 绑定：{@link #open} 创建会话并挂载连接，
+ * {@link #close} 一并回收，不存在第二套 SessionManager。</p>
  */
 public interface MucpSessionManager {
 
-    /** 注册会话与活连接（1:1）。 */
-    void register(MucpSession session, MucpConnector connector);
+    /** 为已授权连接创建会话并托管（1:1）。 */
+    MucpSession open(MucpConnector connector) throws MucpException;
 
     /** 取会话（不存在或过期抛异常）。 */
     MucpSession get(String sessionId) throws MucpException;

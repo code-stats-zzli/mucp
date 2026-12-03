@@ -1,14 +1,17 @@
 package com.omni.framework.mucp.connector.support;
 
-import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.connector.ConnectorConfig;
 import com.omni.framework.mucp.connector.ConnectorSpi;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.message.AuthResult;
 import com.omni.framework.mucp.message.CapabilityInvocation;
+import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
+import com.omni.framework.mucp.url.MucpUrl;
+import com.omni.framework.mucp.util.Ids;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,40 +21,58 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 默认活连接：委托能力 SPI 执行，授权态从会话注入。 */
+/** 默认活连接：持原生句柄与授权态，能力执行委托能力 SPI。 */
 public class DefaultMucpConnector implements MucpConnector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpConnector.class);
 
-    private final MucpConfig config;
-    private final Connection nativeConnection;
+    private final String id = Ids.requestId().replace("req_", "conn_");
+    private final MucpUrl url;
+    private final Object nativeHandle;
+    private final AuthResult auth;
+    private final MucpDriver driver;
     private final ConnectorSpi capability;
-    private final MucpSession session;
-    private final ConnectorConfig connectorConfig;
-    private final String driverId;
+    private final ConnectorConfig baseConfig;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    public DefaultMucpConnector(MucpConfig config, Connection nativeConnection, ConnectorSpi capability,
-                                MucpSession session, ConnectorConfig connectorConfig, String driverId) {
-        this.config = config;
-        this.nativeConnection = nativeConnection;
+    private volatile MucpSession session;
+
+    public DefaultMucpConnector(MucpUrl url, Object nativeHandle, AuthResult auth,
+                                MucpDriver driver, ConnectorSpi capability, ConnectorConfig baseConfig) {
+        this.url = url;
+        this.nativeHandle = nativeHandle;
+        this.auth = auth;
+        this.driver = driver;
         this.capability = capability;
-        this.session = session;
-        this.connectorConfig = connectorConfig;
-        this.driverId = driverId;
+        this.baseConfig = baseConfig;
     }
+
+    @Override
+    public String id() { return id; }
+
+    @Override
+    public MucpUrl url() { return url; }
+
+    @Override
+    public Endpoint endpoint() { return url.endpoint(); }
+
+    @Override
+    public String systemType() { return url.getSystemType(); }
+
+    @Override
+    public String connectorType() { return url.getConnectorId(); }
+
+    @Override
+    public AuthResult auth() { return auth; }
 
     @Override
     public MucpSession session() { return session; }
 
-    @Override
-    public String id() { return capability == null ? null : capability.id(); }
+    /** 由 MucpSessionManager 在注册时挂载会话。 */
+    public void attachSession(MucpSession session) { this.session = session; }
 
     @Override
-    public String systemType() { return session == null ? null : session.getSystemType(); }
-
-    @Override
-    public String connectorType() { return id(); }
+    public Object nativeHandle() { return nativeHandle; }
 
     @Override
     public List<String> capabilities() { return capability == null ? null : capability.capabilities(); }
@@ -59,10 +80,13 @@ public class DefaultMucpConnector implements MucpConnector {
     @Override
     public CapabilityInvocation invoke(String capabilityName, Map<String, String> params) throws MucpException {
         ensureOpen();
+        if (capability == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "连接未绑定能力层: " + url.getConnectorId());
+        }
         long started = System.currentTimeMillis();
-        ConnectorConfig invokeConfig = buildInvokeConfig();
-        CapabilityInvocation invocation = capability.invoke(nativeConnection, capabilityName,
-                params == null ? Collections.<String, String>emptyMap() : params, invokeConfig);
+        CapabilityInvocation invocation = capability.invoke(nativeHandle, url.endpoint(), capabilityName,
+                params == null ? Collections.<String, String>emptyMap() : params, dataConfig());
         if (session != null) {
             invocation.setSessionId(session.getSessionId());
         }
@@ -80,26 +104,27 @@ public class DefaultMucpConnector implements MucpConnector {
     }
 
     /**
-     * 数据面配置：把会话里的认证态（tokenRef / authToken / cookie）注入给连接器，
-     * web 连接器据此组装请求头；凭证原文不写入配置。
+     * 数据面配置：基础配置 + 授权态（token / cookie）注入，
+     * web 连接器据此组装请求头；凭证原文不进入配置。
      */
-    private ConnectorConfig buildInvokeConfig() {
+    private ConnectorConfig dataConfig() {
         Map<String, String> options = new LinkedHashMap<String, String>();
-        if (connectorConfig != null) {
-            options.putAll(connectorConfig.getOptions());
+        if (baseConfig != null) {
+            options.putAll(baseConfig.getOptions());
         }
-        options.put("driverKey", driverId == null ? "" : driverId);
-        if (session != null) {
-            put(options, "authTokenRef", session.getAuthTokenRef());
-            put(options, "authToken", session.getAuthToken());
-            put(options, "cookie", session.getCookie());
-            put(options, "authScheme", session.getAuthScheme());
+        if (auth != null) {
+            put(options, "authScheme", auth.getAuthScheme());
+            put(options, "authTokenRef", auth.getTokenRef());
+            if ("form-cookie".equalsIgnoreCase(auth.getAuthScheme())
+                    || "cookie".equalsIgnoreCase(auth.getAuthScheme())) {
+                put(options, "cookie", auth.getTokenRef());
+            }
         }
-        boolean mock = connectorConfig != null && connectorConfig.isMock();
-        int timeout = connectorConfig == null ? 5000 : connectorConfig.getTimeoutMs();
+        boolean mock = baseConfig != null && baseConfig.isMock();
+        int timeout = baseConfig == null ? 5000 : baseConfig.getTimeoutMs();
         ConnectorConfig config = new ConnectorConfig(mock, timeout, options);
-        if (connectorConfig != null) {
-            config.setAuthStrategy(connectorConfig.getAuthStrategy());
+        if (baseConfig != null) {
+            config.setAuthStrategy(baseConfig.getAuthStrategy());
         }
         return config;
     }
@@ -114,19 +139,11 @@ public class DefaultMucpConnector implements MucpConnector {
         if (closed.get()) {
             throw new MucpException(MucpErrorCode.MUCP_SESSION_EXPIRED, "连接已关闭");
         }
-        if (nativeConnection == null || !nativeConnection.isOpen()) {
-            throw new MucpException(MucpErrorCode.MUCP_SESSION_EXPIRED, "底层连接已断开");
-        }
-    }
-
-    @Override
-    public Object nativeHandle() {
-        return nativeConnection == null ? null : nativeConnection.nativeHandle();
     }
 
     @Override
     public boolean isOpen() {
-        return !closed.get() && nativeConnection != null && nativeConnection.isOpen();
+        return !closed.get();
     }
 
     @Override
@@ -134,11 +151,10 @@ public class DefaultMucpConnector implements MucpConnector {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        config.closeConnection(driverId, nativeConnection);
-        if (session != null) {
-            config.sessionManager().close(session.getSessionId());
+        if (driver != null) {
+            driver.close(nativeHandle);
         }
-        LOG.info("connector closed session={} driver={}",
-                session == null ? null : session.getSessionId(), driverId);
+        LOG.info("connector closed id={} connector={} driver={}",
+                id, url.getConnectorId(), url.getDriverId());
     }
 }

@@ -5,7 +5,6 @@ import com.omni.framework.mucp.auth.ConfigCredentialVault;
 import com.omni.framework.mucp.auth.DefaultAuthBroker;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -19,8 +18,6 @@ import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.ConnectorResolver;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
-import com.omni.framework.mucp.session.DefaultSessionManager;
-import com.omni.framework.mucp.session.SessionManager;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -58,7 +55,6 @@ public class MucpConfig {
     private ProbeEngine probeEngine;
     private ConnectorResolver connectorResolver;
     private AuthBroker authBroker;
-    private SessionManager sessionManager;
     private HandoffBridge handoffBridge;
 
     /** 启动校验：运行时参数 + 目录（驱动绑定、唯一性、默认驱动）。 */
@@ -103,7 +99,10 @@ public class MucpConfig {
     public ResolvedEndpoint resolved(String key) { return key == null ? null : resolved.get(key); }
     public Map<String, ResolvedEndpoint> resolvedForWrite() { return resolved; }
     public boolean isMock() { return mock; }
-    public void setMock(boolean mock) { this.mock = mock; }
+    public void setMock(boolean mock) {
+        this.mock = mock;
+        this.authBroker = null;
+    }
     public int getRequestTimeoutMs() { return requestTimeoutMs; }
     public void setRequestTimeoutMs(int requestTimeoutMs) { this.requestTimeoutMs = requestTimeoutMs; }
     public int getSessionTtlMinutes() { return sessionTtlMinutes; }
@@ -160,15 +159,13 @@ public class MucpConfig {
     }
     public AuthBroker authBroker() {
         if (authBroker == null) {
-            authBroker = new DefaultAuthBroker(new ConfigCredentialVault(this));
+            authBroker = new DefaultAuthBroker(new ConfigCredentialVault(this), mock);
         }
         return authBroker;
     }
-    public SessionManager sessionManager() {
-        if (sessionManager == null) {
-            sessionManager = new DefaultSessionManager(this);
-        }
-        return sessionManager;
+    /** 运行时切换 mock 后重建认证代理，确保凭证兜底策略一致。 */
+    public void refreshAuthBroker() {
+        this.authBroker = null;
     }
     public HandoffBridge handoffBridge() {
         if (handoffBridge == null) {
@@ -212,17 +209,6 @@ public class MucpConfig {
     public void close() {
         if (driverRegistry instanceof DefaultDriverRegistry) {
             ((DefaultDriverRegistry) driverRegistry).close();
-        }
-    }
-
-    /** 供活连接释放底层句柄时回调：驱动 id → 关闭。 */
-    public void closeConnection(String driverId, Connection connection) {
-        if (driverId == null || connection == null) {
-            return;
-        }
-        com.omni.framework.mucp.driver.MucpDriver driver = driverRegistry().driver(driverId);
-        if (driver != null) {
-            driver.close(connection);
         }
     }
 

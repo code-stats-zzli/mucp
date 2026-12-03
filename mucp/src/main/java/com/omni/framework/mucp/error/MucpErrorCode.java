@@ -5,6 +5,7 @@ package com.omni.framework.mucp.error;
  */
 public enum MucpErrorCode {
 
+    MUCP_URL_INVALID("连接 URL 非法", false),
     MUCP_EP_NOT_REACHABLE("端点不可达", true),
     MUCP_PROTOCOL_UNKNOWN("无法识别协议（可人工指定连接器）", false),
     MUCP_CONNECTOR_NOT_FOUND("未找到连接器", false),

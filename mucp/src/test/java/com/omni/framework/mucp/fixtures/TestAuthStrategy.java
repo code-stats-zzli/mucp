@@ -3,8 +3,8 @@ package com.omni.framework.mucp.fixtures;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.message.AuthResult;
+import com.omni.framework.mucp.url.MucpUrl;
 
 import java.time.Instant;
 
@@ -19,8 +19,9 @@ public class TestAuthStrategy implements AuthStrategy {
     }
 
     @Override
-    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config) {
-        return AuthResult.success(ID, "tokenref://test-oauth2/" + connection.id(),
+    public AuthResult authenticate(Object nativeHandle, Credential credential, MucpUrl url,
+                                   ConnectorConfig config) {
+        return AuthResult.success(ID, "tokenref://test-oauth2/" + url.getHost(),
                 Instant.now().plusSeconds(600).toString());
     }
 }

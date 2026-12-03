@@ -5,18 +5,15 @@ import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
-import com.omni.framework.mucp.connector.support.ManagedConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.AuthResult;
-import com.omni.framework.mucp.message.Endpoint;
+import com.omni.framework.mucp.url.MucpUrl;
 
-import java.time.Instant;
+import java.util.Properties;
 
-/** SSH 内置驱动：JSch 会话建立与密码授权。 */
+/** SSH 内置驱动：JSch 会话建立，连接成功即授权成功。 */
 @MucpDriverBinding(id = "ssh-driver", connector = "ssh-connector", defaultDriver = true)
 public class BuiltinSshDriver extends AbstractDriver {
 
@@ -37,49 +34,38 @@ public class BuiltinSshDriver extends AbstractDriver {
     }
 
     @Override
-    protected Connection openConnection(Class<?> driverClass, Endpoint endpoint, ConnectorConfig config)
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Properties props, Credential credential)
             throws MucpException {
-        if (config.isMock()) {
-            return new ManagedConnection(connectorType(), endpoint, "mock-ssh-handle");
+        if (isMock(props)) {
+            return "mock-ssh-handle";
         }
+        String user = credential == null || credential.getUsername() == null
+                ? prop(props, "ssh.user", "root") : credential.getUsername();
         try {
             JSch jsch = new JSch();
-            Session session = jsch.getSession(config.option("ssh.user", "root"),
-                    endpoint.getHost(), endpoint.getPort());
+            Session session = jsch.getSession(user, url.getHost(), url.getPort());
             session.setConfig("StrictHostKeyChecking", "no");
-            session.setTimeout(config.getTimeoutMs());
-            return new ManagedConnection(connectorType(), endpoint, session);
-        } catch (JSchException e) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "SSH 会话初始化失败: " + endpoint, e);
-        }
-    }
-
-    @Override
-    public AuthResult authenticate(Connection connection, Credential credential, ConnectorConfig config) throws MucpException {
-        if (config.isMock()) {
-            return AuthResult.success(credential.getType().name().toLowerCase(),
-                    "tokenref://ssh/" + connection.id(),
-                    Instant.now().plusSeconds(3600).toString());
-        }
-        try {
-            Session session = (Session) connection.nativeHandle();
-            session.setPassword(credential.getSecret());
-            session.connect(config.getTimeoutMs());
-            return session.isConnected()
-                    ? AuthResult.success("password", "sessionref://ssh/" + connection.id(),
-                            Instant.now().plusSeconds(3600).toString())
-                    : AuthResult.failure("SSH 会话未建立");
+            session.setTimeout(timeout(props));
+            if (credential != null) {
+                session.setPassword(credential.getSecret());
+            }
+            session.connect(timeout(props));
+            return session;
         } catch (JSchException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "SSH 认证失败: " + connection.endpoint(), e);
+                    "SSH 连接失败: " + url.getHost() + ":" + url.getPort(), e);
         }
     }
 
     @Override
-    protected void closeNative(Object handle) {
-        if (handle instanceof Session) {
-            ((Session) handle).disconnect();
+    protected AuthResult authorize(Object nativeHandle, Credential credential, MucpUrl url) {
+        return AuthResult.success("password", "sessionref://ssh/" + url.getHost() + ":" + url.getPort());
+    }
+
+    @Override
+    protected void closeNative(Object nativeHandle) {
+        if (nativeHandle instanceof Session) {
+            ((Session) nativeHandle).disconnect();
         }
     }
 }

@@ -115,9 +115,8 @@ public class MucpAutoConfiguration {
     /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿会话与活连接。 */
     @Bean
     @ConditionalOnMissingBean(MucpSessionBuilder.class)
-    public MucpSessionBuilder mucpSessionBuilder(MucpConfig config,
-                                                 MucpConnectorBuilder connectorBuilder) {
-        return new MucpSessionBuilder(config, connectorBuilder);
+    public MucpSessionBuilder mucpSessionBuilder(MucpConnectorBuilder connectorBuilder) {
+        return new MucpSessionBuilder(connectorBuilder);
     }
 
     /** 驱动 Bean 必须显式声明 id 与 connector，否则启动失败。 */

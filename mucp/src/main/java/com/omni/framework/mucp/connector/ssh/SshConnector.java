@@ -4,7 +4,6 @@ import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
 import com.omni.framework.mucp.connector.ConnectorConfig;
-import com.omni.framework.mucp.connector.Connection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
@@ -36,10 +35,10 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(Connection connection, String capability,
+    public CapabilityInvocation invoke(Object nativeHandle, Endpoint endpoint, String capability,
                                        Map<String, String> params, ConnectorConfig config) throws MucpException {
         if (!"exec".equals(capability)) {
-            return super.invoke(connection, capability, params, config);
+            return super.invoke(nativeHandle, endpoint, capability, params, config);
         }
         String command = params.get("command");
         if (command == null || command.trim().isEmpty()) {
@@ -54,7 +53,7 @@ public class SshConnector extends AbstractConnector {
             data.put("mock", true);
             return CapabilityInvocation.ok(capability, data);
         }
-        Session session = (Session) connection.nativeHandle();
+        Session session = (Session) nativeHandle;
         if (session == null || !session.isConnected()) {
             return CapabilityInvocation.fail(capability, "SSH 会话未建立或已断开");
         }
@@ -90,7 +89,7 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityHint describeCapabilities(Connection connection) throws MucpException {
+    public CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException {
         return new CapabilityHint("ssh", id(), manifest().getCapabilityHint());
     }
 }

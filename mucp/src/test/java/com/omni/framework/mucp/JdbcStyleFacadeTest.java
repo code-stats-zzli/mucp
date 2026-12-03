@@ -8,7 +8,6 @@ import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.session.MucpSessionManager;
 import com.omni.framework.mucp.url.MucpUrl;
 import com.omni.framework.mucp.util.YamlConfigLoader;
@@ -17,11 +16,13 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,9 +68,9 @@ class JdbcStyleFacadeTest {
     void malformedUrlIsRejected() {
         assertThrows(MucpException.class, () -> MucpUrl.parse(""));
         MucpException e = assertThrows(MucpException.class, () -> MucpUrl.parse("mucp:://bad"));
-        assertEquals(MucpErrorCode.MUCP_EP_NOT_REACHABLE, e.getCode());
+        assertEquals(MucpErrorCode.MUCP_URL_INVALID, e.getCode());
         MucpException badPort = assertThrows(MucpException.class, () -> MucpUrl.parse("host:99999"));
-        assertEquals(MucpErrorCode.MUCP_EP_NOT_REACHABLE, badPort.getCode());
+        assertEquals(MucpErrorCode.MUCP_URL_INVALID, badPort.getCode());
     }
 
     @Test
@@ -77,7 +78,7 @@ class JdbcStyleFacadeTest {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         // 裸 host:port → 端口指纹补全 mysql → 目录默认 database-driver
-        MucpConnector connection = builder.connect("10.0.0.5:3306", "vault://test/mysql");
+        MucpConnector connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
         assertTrue(connection.isOpen());
         assertNotNull(connection.session());
         assertEquals("database-connector", connection.connectorType());
@@ -94,7 +95,7 @@ class JdbcStyleFacadeTest {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpSession session = builder.build(
-                "mucp:mysql://10.0.0.5:3306/demo?useSSL=false", "vault://test/mysql");
+                "mucp:mysql://10.0.0.5:3306/demo?useSSL=false", credential("vault://test/mysql"));
         MucpConnector connection = session.getConnection();
         Map<String, String> params = new HashMap<String, String>();
         params.put("sql", "SELECT 1");
@@ -112,14 +113,14 @@ class JdbcStyleFacadeTest {
     void sessionManagerUnifiesSessionsAndConnections() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpConnector connection = builder.connect("10.0.0.6:22", "vault://test/ssh");
+        MucpConnector connection = builder.connect("10.0.0.6:22", credential("vault://test/ssh"));
         MucpSessionManager sessions = builder.sessionManager();
 
         String sessionId = connection.session().getSessionId();
         MucpSession got = sessions.get(sessionId);
-        assertEquals("ssh", got.getSystemType());
+        assertEquals("linux", got.getSystemType());
         assertNotNull(sessions.connector(sessionId));
-        assertTrue(sessions.connector(sessionId) == connection, "会话与活连接必须 1:1");
+        assertSame(connection, sessions.connector(sessionId), "会话与活连接必须 1:1");
 
         CapabilityInvocation invocation = sessions.invoke(sessionId, "exec",
                 Collections.singletonMap("command", "echo ok"));
@@ -134,13 +135,12 @@ class JdbcStyleFacadeTest {
     void loadDriverDeduplicatesByDriverId() {
         MucpConfig config = config();
         MucpDriverManager manager = new MucpDriverManager(config);
-        ResolvedEndpoint resolved = manager.resolve(MucpUrl.parse("mucp:github//github.com:443"), null);
-        DriverDescriptor descriptor = manager.load(resolved);
+        DriverDescriptor descriptor = config.driverRegistry().descriptor("web-driver");
+        Class<?> first = manager.load(descriptor);
+        assertNotNull(first);
         assertEquals("web-driver", descriptor.getId());
-        assertEquals(1, manager.loadedDrivers().size());
-        // 再 load 一次不重复
-        manager.load(resolved);
-        assertEquals(1, manager.loadedDrivers().size());
+        // 再 load 一次复用同一个 Class，不重复加载
+        assertSame(first, manager.load(descriptor));
         config.close();
     }
 
@@ -148,12 +148,14 @@ class JdbcStyleFacadeTest {
     void authStateLandsInSessionForDataPlane() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpConnector connection = builder.connect("mucp:github//github.com:443", "vault://test/github");
+        MucpConnector connection = builder.connect("mucp:github//github.com:443",
+                credential("vault://test/github"));
         MucpSession session = connection.session();
         assertNotNull(session.getAuthScheme());
         assertNotNull(session.getAuthTokenRef());
-        // 授权态在内存会话里，供连接器注入；tokenRef 不入 params
-        assertNotNull(session.getAuthToken());
+        // 授权态挂在活连接上，能力执行时注入请求头；tokenRef 不入 params
+        assertNotNull(connection.auth());
+        assertEquals(session.getAuthTokenRef(), connection.auth().getTokenRef());
         connection.close();
         builder.sessionManager().closeAll();
         config.close();
@@ -162,14 +164,21 @@ class JdbcStyleFacadeTest {
     @Test
     void propsCanOverrideHintAndDriver() {
         MucpConfig config = config();
-        MucpDriverManager manager = new MucpDriverManager(config);
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
         // URL 只有 host:port，props 显式给 system
-        Map<String, String> props = new HashMap<String, String>();
-        props.put("systemType", "mysql");
-        ResolvedEndpoint resolved = manager.resolve(MucpUrl.parse("127.0.0.1:3306"), props);
-        assertEquals("mysql", resolved.getSystemKey());
-        assertEquals("database-connector", resolved.getConnectorId());
-        assertEquals("database-driver", resolved.getMucpDriverId());
+        Properties props = credential("vault://test/mysql");
+        props.setProperty("systemType", "mysql");
+        MucpConnector connection = builder.connect("127.0.0.1:3306", props);
+        assertEquals("mysql", connection.systemType());
+        assertEquals("database-connector", connection.connectorType());
+        connection.close();
+        builder.sessionManager().closeAll();
         config.close();
+    }
+
+    private static Properties credential(String credentialRef) {
+        Properties props = new Properties();
+        props.setProperty("credential", credentialRef);
+        return props;
     }
 }
