@@ -3,6 +3,7 @@ package com.omni.framework.mucp.connector.ssh;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
+import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
@@ -38,16 +39,21 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
+    protected String validate(String capability, Map<String, String> params) {
+        if ("exec".equals(capability)) {
+            String command = params.get("command");
+            if (command == null || command.trim().isEmpty()) {
+                return "缺少 command 参数";
+            }
+        }
+        return null;
+    }
+
+    @Override
     protected CapabilityInvocation execute(MucpConnection connection, String capability,
-                                           Map<String, String> params) throws MucpException {
-        MucpUrl url = connection.url();
-        if (!"exec".equals(capability)) {
-            return super.execute(connection, capability, params);
-        }
+                                           Map<String, String> params, AuthRequest request)
+            throws MucpException {
         String command = params.get("command");
-        if (command == null || command.trim().isEmpty()) {
-            return CapabilityInvocation.fail(capability, "缺少 command 参数");
-        }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("command", command);
         if (mock()) {

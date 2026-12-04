@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.connector.mail;
 
+import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -59,11 +60,8 @@ public class MailConnector extends AbstractConnector {
 
     @Override
     protected CapabilityInvocation execute(MucpConnection connection, String capability,
-                                           Map<String, String> params) throws MucpException {
-        MucpUrl url = connection.url();
-        if (!"listMessages".equals(capability)) {
-            return super.execute(connection, capability, params);
-        }
+                                           Map<String, String> params, AuthRequest request)
+            throws MucpException {
         String folderName = params.get("folder");
         if (folderName == null || folderName.isEmpty()) {
             folderName = "INBOX";

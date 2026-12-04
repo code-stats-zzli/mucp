@@ -154,7 +154,9 @@ public abstract class AbstractDriver implements MucpDriver {
             return () -> embedded;
         }
         AuthStrategy strategy = strategyFor(url);
-        AuthContext authenticated = AuthContext.login(strategy.login(url, credential), strategy);
+        // 建连期是唯一同时持有 URL、凭证、授权态与句柄的地方：续期所需的全部输入在此装配
+        AuthContext authenticated = AuthContext.login(
+                strategy.login(url, credential), strategy, url, credential);
         return adopt(handle, authenticated, credential);
     }
 

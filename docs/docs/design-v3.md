@@ -704,16 +704,17 @@ public class MqDriver extends AbstractDriver {
 新增域零行授权代码即有：URL `?auth=` 解析、域默认兜底、策略执行、携带方式、审计字段。
 要关掉写一行 `authMode()`；要换成协议内认证写 `EMBEDDED`。
 
-### 13.4 连接器侧同样只有一行
+### 13.4 连接器侧：授权同样是固定步骤
+
+`carryAuth` 不再只是"子类要记得调的工具"，而是骨架固定执行的步骤：
 
 ```java
-protected final void carryAuth(MucpConnection connection, AuthRequest request) throws MucpException {
-    connection.auth().carry(request);      // NONE / EMBEDDED 时是空操作
-}
+AuthRequest request = request(connection, capability, safeParams);
+if (request != null) carryAuth(connection, request);   // 骨架执行，子类无法跳过
 ```
 
-`WebConnector` 因此不再自己拼头：它只提供 method、target 与会话容器里的 Cookie，
-其余交给授权的携带方式。签名、多个头、query 参数都不需要改连接器。
+`WebConnector` 因此不再自己拼头：它只提供 method、target 与会话容器里的 Cookie。
+完整的七步模板、钩子表与 401 重试语义见 §15。
 
 ### 13.5 顺带修正
 
@@ -744,3 +745,95 @@ protected final void carryAuth(MucpConnection connection, AuthRequest request) t
 TTL 回收与 `closeAll` 都需要注册表，而会话不持有注册表。若让 `session.close()` 真正注销，
 它必须反向调用管理器——`message` 包依赖 `session` 包，分层倒置。所以关闭是
 `manager.close(session.getSessionId())`，会话只回答"我能执行什么"。
+
+---
+
+## 15. 能力调用模板与续期闭环（v3.3 落地）
+
+### 15.1 修掉的第二个同构问题
+
+§13 修的是"授权不在建连骨架里"。同一问题在数据面还存在：`AbstractConnector.invoke`
+虽然已是模板，却只固定了"校验 → execute → 回填 → 审计"；授权填充、过期预续期、
+401 重试都埋在 `WebConnector.execute` 里，`carryAuth` 只是个 protected 工具，
+骨架自己不调用它。新增连接器依然拿不到完整流程，只能得到一个"不支持"异常。
+
+修法与驱动侧对称：**骨架收权，子类只描述请求与发一次请求**。
+
+### 15.2 七步模板
+
+```java
+public final CapabilityInvocation invoke(MucpConnection connection, String capability,
+                                         Map<String, String> params) throws MucpException {
+    // 1 连接校验  2 能力名校验（manifest）  3 参数校验（validate 钩子）
+    if (authExpiring(connection) && renew(connection)) { /* 4 过期预续期 */ }
+
+    AuthRequest request = request(connection, capability, safeParams);   // 5 子类：组请求
+    if (request != null) carryAuth(connection, request);                  // 6 骨架：授权落位
+    CapabilityInvocation result = execute(connection, capability, safeParams, request);
+
+    if (authRejected(result) && renew(connection)) {                      // 7 骨架：续期重试一次
+        // 重建 request → 重新 carryAuth → 再执行一次
+    }
+    return record(connection, capability, result, started);               // 回填 + 审计
+}
+```
+
+| 钩子 | 默认 | 覆写者 |
+|---|---|---|
+| `supports` | manifest 能力名匹配 | 无需 |
+| `validate` | null（通过） | Database / SSH |
+| `authExpiring` | `state().expired()` 且有策略 | 无需 |
+| `request` | null（无请求对象） | Web |
+| `carryAuth` | final，调 `auth().carry` | 不可覆写 |
+| `execute(conn,cap,params,request)` | 桥到旧三参数 | 四个内置连接器 |
+| `authRejected` | data.status ∈ {401,403} | 无需 |
+| `renew` | `auth().renew()` | 无需 |
+| `record` | private | 不可覆写 |
+
+旧三参数 `execute` 保留为兼容桥，第三方连接器不会因这次改造编译失败。
+
+### 15.3 WebConnector 的职责收缩
+
+改造前它自己做：能力名判断、参数取值、mock、过期续期、Cookie 生成、`carryAuth`、
+发请求、401 重试、结果包装。改造后只剩 `request()` 与 `execute()` 两个钩子：
+
+- `request()` 写 method / target / 会话 Cookie，**不接触 token**；
+- `execute()` 用 `auth.resolvedTarget()` / `auth.headers()` 发一次 HTTP 往返；
+- `renewIfExpired` / `authorize` / `send` 里的 `carryAuth` / 自有的 401 重试全部删除。
+
+新增签名、多头、query token 都只改策略的 `carrier()`，连接器一行不动。
+
+### 15.4 续期闭环收进 AuthContext
+
+上一版把续期入口留在 `WebSession`，连接器骨架若要通用续期就会认识域类型。
+现在建连期把续期所需的全部东西装进 `AuthContext`：
+
+```java
+AuthContext.login(state, strategy, url, credential)
+           .with(session::authState, session::refresh);
+```
+
+| 字段 | 用途 |
+|---|---|
+| `state` / `stateSource` | 建连快照 + 实时读源 |
+| `stateSink` | 续期结果回填句柄 |
+| `strategy` / `url` / `credential` | 续期全部输入（凭证无 getter） |
+
+`renew()` 调策略重取、写回句柄、返回新值；没有策略时原值返回，
+因此所有连接器都可以无条件调用，不会 `instanceof` 探测句柄类型。
+
+### 15.5 关于默认值的取舍
+
+`AuthMode.LOGIN` 是默认，`request()` 默认 null、`renew()` 无策略时空操作——
+"跳过"始终是显式声明。代价是测试夹具 `CountingDriver` 原本只验证类加载，
+改造后真的执行了登录，因此显式声明了 `NONE`。这与 §13 的取舍一致：能力默认存在。
+
+### 15.6 验证
+
+- `mvn -o test`：**72/72**（mucp 64 + sample 8），`Main --brief` 4/4
+- 新增用例：`newConnectorInheritsFullInvokePipelineFromSkeleton`（只实现两个钩子的连接器，
+  断言 Bearer 头由骨架填充、审计字段回填、能力名/参数校验生效）
+- 新增用例：`authContextRenewsAndWritesBackToHandle`（策略被调用一次、结果回填句柄、连接读到最新态）
+- LIVE 登录分支另用本地 HTTP 服务实测：`POST /login` 收到表单体，返回 `Set-Cookie` 被解析为授权态
+
+完整架构说明见 `docs/docs/architecture.md`（非提纲版本，含组件地图、对象模型、错误模型与扩展指南）。

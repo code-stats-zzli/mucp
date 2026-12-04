@@ -59,12 +59,17 @@ public class BuiltinWebDriver extends AbstractDriver {
         return super.authenticate(url, credential, handle);
     }
 
-    /** Web 特有：授权态活在本连接的容器里，续期只更新容器。 */
+    /**
+     * Web 特有：授权态活在本连接的容器里。
+     * 这里只把状态读源和回填出口接到上下文上——续期本身由 {@link AuthContext#renew()} 完成，
+     * 连接器不需要认识会话容器。
+     */
     @Override
     protected Supplier<AuthContext> adopt(Object handle, AuthContext auth, Credential credential) {
         WebSession session = (WebSession) handle;
-        session.login(auth.state(), auth.strategy(), credential);
-        return () -> AuthContext.login(session.authState(), session.strategy());
+        session.login(auth.snapshot(), auth.strategy(), credential);
+        AuthContext live = auth.with(session::authState, session::refresh);
+        return () -> live;
     }
 
     @Override

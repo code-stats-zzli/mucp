@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.connector.database;
 
+import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
@@ -50,16 +51,21 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
+    protected String validate(String capability, Map<String, String> params) {
+        if ("query".equals(capability)) {
+            String sql = params.get("sql");
+            if (sql == null || sql.trim().isEmpty()) {
+                return "缺少 sql 参数";
+            }
+        }
+        return null;
+    }
+
+    @Override
     protected CapabilityInvocation execute(MucpConnection connection, String capability,
-                                           Map<String, String> params) throws MucpException {
-        MucpUrl url = connection.url();
-        if (!"query".equals(capability)) {
-            return super.execute(connection, capability, params);
-        }
+                                           Map<String, String> params, AuthRequest request)
+            throws MucpException {
         String sql = params.get("sql");
-        if (sql == null || sql.trim().isEmpty()) {
-            return CapabilityInvocation.fail(capability, "缺少 sql 参数");
-        }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("sql", sql);
         if (mock()) {

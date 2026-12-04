@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.connector.web;
 
 import com.omni.framework.mucp.auth.AuthRequest;
-import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -12,8 +11,6 @@ import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.url.MucpUrl;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -26,19 +23,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Web 连接器：统一能力层。负责首页探测与 fetchPage 能力执行。
+ * Web 连接器：首页探测与 fetchPage 能力执行。
  *
- * <p>认证填充只有一条通道：把"能被认证改动的部分"（方法 / 目标 / 头 / query）交给
- * {@link AuthRequest}，由连接的授权上下文统一写入。会话 Cookie 先由容器按目标地址生成，
- * 其余（Bearer / Basic / API Key / 自定义签名）由 {@code carryAuth} 落位——
- * 连接器不判断方案，新增携带方式也不用改这里。</p>
+ * <p>本类只回答两个问题：请求长什么样（{@link #request}），以及怎么把一次请求发出去
+ * （{@link #execute}）。授权填充、过期预续期、401 续期重试与审计回填都由
+ * {@link AbstractConnector} 的固定模板完成——这里没有一行 token / Cookie 方案判断。</p>
  *
- * <p>授权闭环：请求前发现已过期就主动续期；服务端返回 401/403 时续期并重试一次。
- * 续期只更新会话句柄，连接对象不变。</p>
+ * <p>会话 Cookie 从本连接的容器按目标地址生成，其余携带方式由连接的授权上下文写入
+ * {@link AuthRequest}。新增签名、query token 或多头授权都不需要改本类。</p>
  */
 public class WebConnector extends AbstractConnector {
-
-    private static final Logger LOG = LoggerFactory.getLogger(WebConnector.class);
 
     public WebConnector() {
         super("web-connector");
@@ -79,17 +73,30 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
+    /**
+     * 描述请求骨架：method / target / 会话 Cookie。
+     * 授权值不在这里写——骨架随后调用 carryAuth 统一落位。
+     */
+    @Override
+    protected AuthRequest request(MucpConnection connection, String capability,
+                                  Map<String, String> params) {
+        String target = target(connection, params);
+        AuthRequest request = AuthRequest.of("GET", target);
+        WebSession session = sessionOf(connection);
+        if (session != null) {
+            String cookie = session.cookieHeader(target);
+            if (cookie != null) {
+                request.header("Cookie", cookie);
+            }
+        }
+        return request;
+    }
+
+    /** 发一次请求；续期与重试由骨架控制，本方法只负责一次 HTTP 往返。 */
     @Override
     protected CapabilityInvocation execute(MucpConnection connection, String capability,
-                                           Map<String, String> params) throws MucpException {
-        MucpUrl url = connection.url();
-        if (!"fetchPage".equals(capability)) {
-            return super.execute(connection, capability, params);
-        }
-        String target = params.get("url");
-        if (target == null || target.isEmpty()) {
-            target = homeUrl(url);
-        }
+                                           Map<String, String> params, AuthRequest auth) {
+        String target = target(connection, params);
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("url", target);
         if (mock()) {
@@ -101,14 +108,8 @@ public class WebConnector extends AbstractConnector {
             data.put("mock", true);
             return CapabilityInvocation.ok(capability, data);
         }
-
         try {
-            renewIfExpired(connection);
-            Page page = send(connection, target);
-            if (page.needsAuth() && renew(connection)) {
-                // 服务端不认这份授权：续期一次再试，仍失败就如实返回
-                page = send(connection, target);
-            }
+            Page page = send(auth);
             data.put("status", page.status);
             data.put("contentType", page.contentType);
             data.put("bodyPreview", page.body);
@@ -120,9 +121,8 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
-    /** 一次真实请求：Cookie 从会话容器来，其余由连接的授权上下文写入。 */
-    private Page send(MucpConnection connection, String target) throws IOException, MucpException {
-        AuthRequest auth = authorize(connection, target);
+    /** 一次真实 HTTP 往返：只用骨架给的请求描述，不认识授权方案。 */
+    private Page send(AuthRequest auth) throws IOException {
         HttpURLConnection request = null;
         try {
             request = (HttpURLConnection) new URL(auth.resolvedTarget()).openConnection();
@@ -142,54 +142,18 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
-    /**
-     * 组装待授权请求：Cookie 只从会话容器来（容器按目标地址匹配），
-     * 其余交给连接的授权上下文——连接器不判断 token / API Key / 签名。
-     */
-    private AuthRequest authorize(MucpConnection connection, String target) throws MucpException {
-        AuthRequest request = AuthRequest.of("GET", target);
-        WebSession session = sessionOf(connection);
-        if (session != null) {
-            String cookie = session.cookieHeader(target);
-            if (cookie != null) {
-                request.header("Cookie", cookie);
-            }
-        }
-        carryAuth(connection, request);
-        return request;
-    }
-
-    /** 过期就主动续期，避免先打一次注定 401 的请求。 */
-    private void renewIfExpired(MucpConnection connection) {
-        WebSession session = sessionOf(connection);
-        if (session != null && session.needsRenewal()) {
-            renew(connection);
-        }
-    }
-
-    /** 续期一次；失败记录并返回 false，由调用方决定是否继续用旧授权。 */
-    private boolean renew(MucpConnection connection) {
-        WebSession session = sessionOf(connection);
-        if (session == null || session.strategy() == null) {
-            return false;
-        }
-        try {
-            AuthState renewed = session.renew();
-            boolean success = renewed != null && renewed.present();
-            LOG.info("auth renewed connector={} endpoint={} success={} expiresAt={}",
-                    connection.connectorType(), connection.url().endpoint(), success,
-                    renewed == null ? null : renewed.expiresAtIso());
-            return success;
-        } catch (MucpException e) {
-            LOG.warn("auth renew failed connector={} endpoint={} code={}",
-                    connection.connectorType(), connection.url().endpoint(), e.getCode());
-            return false;
-        }
-    }
-
     private static WebSession sessionOf(MucpConnection connection) {
         Object handle = connection.nativeHandle();
         return handle instanceof WebSession ? (WebSession) handle : null;
+    }
+
+    /** 目标地址：参数优先，缺省用首页。request 与 execute 共用，避免两次解释参数。 */
+    private static String target(MucpConnection connection, Map<String, String> params) {
+        String target = params.get("url");
+        if (target == null || target.isEmpty()) {
+            target = homeUrl(connection.url());
+        }
+        return target;
     }
 
     private static String homeUrl(MucpUrl url) {
@@ -250,11 +214,6 @@ public class WebConnector extends AbstractConnector {
             this.status = status;
             this.contentType = contentType;
             this.body = body == null ? "" : body;
-        }
-
-        private boolean needsAuth() {
-            return status == HttpURLConnection.HTTP_UNAUTHORIZED
-                    || status == HttpURLConnection.HTTP_FORBIDDEN;
         }
     }
 }

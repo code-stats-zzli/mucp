@@ -1,12 +1,14 @@
 package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.auth.AuthCarrier;
+import com.omni.framework.mucp.auth.AuthContext;
 import com.omni.framework.mucp.auth.AuthMode;
 import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.AuthStrategyRegistry;
+import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.auth.NoAuth;
 import com.omni.framework.mucp.auth.support.FormLoginOptions;
@@ -16,6 +18,8 @@ import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.CapabilityStatement;
 import com.omni.framework.mucp.connector.MucpConnection;
+import com.omni.framework.mucp.connector.support.AbstractConnector;
+import com.omni.framework.mucp.connector.support.DefaultConnection;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
@@ -23,13 +27,16 @@ import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.fixtures.CountingDriver;
 import com.omni.framework.mucp.fixtures.TestDriver;
+import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectorManifest;
+import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
 import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
+import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.url.MucpUrl;
 import com.omni.framework.mucp.util.Hashes;
 import com.omni.framework.mucp.util.JsonUtil;
@@ -47,6 +54,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -506,6 +514,121 @@ class MucpCoreTest {
         AuthRequest request = AuthRequest.of("GET", "https://example.com");
         AuthCarrier.byScheme().carry(request, state);
         assertEquals(expected, request.header(name));
+    }
+
+    /** 只实现 request + execute 的新连接器：授权填充、校验与审计由骨架给全。 */
+    private static final class SkeletonConnector extends AbstractConnector {
+        private AuthRequest lastRequest;
+        private int calls;
+
+        SkeletonConnector() {
+            super("web-connector");
+        }
+
+        @Override
+        public String id() {
+            return "skeleton-connector";
+        }
+
+        @Override
+        public ProbeVerdict probe(EndpointFacts facts) {
+            return null;
+        }
+
+        @Override
+        public CapabilityHint describeCapabilities(Endpoint endpoint) {
+            return null;
+        }
+
+        @Override
+        protected String validate(String capability, Map<String, String> params) {
+            return params.get("url") == null ? "缺少 url 参数" : null;
+        }
+
+        @Override
+        protected AuthRequest request(MucpConnection connection, String capability,
+                                      Map<String, String> params) {
+            AuthRequest request = AuthRequest.of("GET", params.get("url"));
+            request.header("X-Skeleton", "1");
+            return request;
+        }
+
+        @Override
+        protected CapabilityInvocation execute(MucpConnection connection, String capability,
+                                               Map<String, String> params, AuthRequest request) {
+            lastRequest = request;
+            calls++;
+            Map<String, Object> data = new LinkedHashMap<String, Object>();
+            data.put("url", params.get("url"));
+            data.put("status", 200);
+            return CapabilityInvocation.ok(capability, data);
+        }
+    }
+
+    @Test
+    void newConnectorInheritsFullInvokePipelineFromSkeleton() {
+        SkeletonConnector connector = new SkeletonConnector();
+        MucpUrl url = MucpUrl.parse("mucp:github://github.com?auth=token-header");
+        AuthContext auth = AuthContext.login(
+                AuthState.of(AuthScheme.BEARER, "tk-1", null, 0L),
+                new FormLoginStrategy("token-header"));
+        MucpConnection connection = new DefaultConnection(url, "handle", null, connector,
+                new RuntimeOptions(), () -> auth);
+
+        CapabilityInvocation result = connection.statement().invoke("fetchPage",
+                Collections.singletonMap("url", "https://example.com"));
+        assertTrue(result.isSuccess());
+        assertEquals("skeleton-connector", result.getConnectorId());
+        assertTrue(result.getElapsedMs() >= 0);
+        // 子类只写了请求骨架，Bearer 头是骨架按方案填的
+        assertEquals("1", connector.lastRequest.header("X-Skeleton"));
+        assertEquals("Bearer tk-1", connector.lastRequest.header("Authorization"));
+        assertEquals(1, connector.calls);
+
+        // 校验钩子与能力名校验也在骨架里
+        CapabilityInvocation invalid = connection.statement().invoke("fetchPage",
+                Collections.<String, String>emptyMap());
+        assertFalse(invalid.isSuccess());
+        assertThrows(MucpException.class, () -> connection.statement().invoke("noSuch",
+                Collections.singletonMap("url", "https://example.com")));
+    }
+
+    @Test
+    void authContextRenewsAndWritesBackToHandle() throws Exception {
+        final int[] calls = {0};
+        AuthStrategy renewing = new AuthStrategy() {
+            @Override
+            public String id() {
+                return "renewing";
+            }
+
+            @Override
+            public AuthState login(MucpUrl url, Credential credential) {
+                return AuthState.of(AuthScheme.BEARER, "old", null, 0L);
+            }
+
+            @Override
+            public AuthState renew(MucpUrl url, Credential credential, AuthState expired) {
+                calls[0]++;
+                return AuthState.of(AuthScheme.BEARER, "new", null, 0L);
+            }
+        };
+        AtomicReference<AuthState> holder = new AtomicReference<AuthState>(
+                AuthState.of(AuthScheme.BEARER, "old", null, 0L));
+        MucpUrl url = MucpUrl.parse("mucp:github://github.com");
+        Credential credential = new Credential("vault://test/renew",
+                Credential.Type.PASSWORD, "u", "p");
+        AuthContext context = AuthContext.login(holder.get(), renewing, url, credential)
+                .with(holder::get, holder::set);
+
+        assertTrue(context.renewable());
+        AuthState next = context.renew();
+        assertEquals("new", next.value());
+        assertEquals("new", holder.get().value(), "续期结果必须回填到句柄");
+        assertEquals("new", context.state().value(), "连接读到的必须是最新态");
+        assertEquals(1, calls[0]);
+        // 没有续期输入时是空操作，因此任意连接器都可以无条件调用
+        assertEquals(AuthScheme.NONE, AuthContext.none().renew().scheme());
     }
 
     @Test
