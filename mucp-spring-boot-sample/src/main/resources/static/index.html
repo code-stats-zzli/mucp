@@ -165,11 +165,25 @@ pre::-webkit-scrollbar-thumb{background:rgba(120,160,255,.24); border-radius:99p
 /* ---------- 实时试跑 ---------- */
 .runner{display:grid; grid-template-columns:1fr 1fr; gap:16px}
 @media(max-width:900px){.runner{grid-template-columns:1fr}}
-input[type=text]{
+input[type=text],input[type=password]{
   width:100%; padding:9px 12px; border-radius:9px; border:1px solid var(--line-strong);
   background:#060b16; color:var(--text); font-family:var(--mono); font-size:13px;
 }
-input[type=text]:focus{outline:none; border-color:var(--cyan); box-shadow:0 0 0 3px rgba(56,224,208,.14)}
+input[type=text]:focus,input[type=password]:focus{outline:none; border-color:var(--cyan); box-shadow:0 0 0 3px rgba(56,224,208,.14)}
+
+/* ---------- 四类场景测试 ---------- */
+.demo-form{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:4px}
+@media(max-width:900px){.demo-form{grid-template-columns:1fr}}
+.demo-form label{display:block; font-size:12.5px; color:var(--text-mute); margin-bottom:5px}
+.chips{display:flex; gap:8px; flex-wrap:wrap; margin:2px 0 14px}
+.chip{
+  padding:5px 10px; border-radius:999px; cursor:pointer; font-size:12.5px;
+  color:var(--text-dim); border:1px solid var(--line-strong); background:rgba(120,160,255,.05);
+}
+.chip:hover{color:var(--cyan); border-color:var(--cyan)}
+.demo-actions{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px}
+.demo-hint{margin:14px 0 0; color:var(--text-dim); font-size:13px; line-height:1.7}
+.demo-hint b{color:var(--warn)}
 .btn{
   padding:9px 18px; border-radius:9px; border:1px solid transparent; cursor:pointer; font-size:14px; font-weight:600;
   background:linear-gradient(135deg,var(--cyan),var(--blue)); color:#04121a;
@@ -196,6 +210,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
     <div class="logo"><span class="logo-mark">M</span><span>MUCP</span></div>
     <span class="pill" id="mockPill">运行时探测中…</span>
     <nav class="nav">
+      <a href="#demo">场景测试</a>
       <a href="#about">是什么</a>
       <a href="#flow">运行流程</a>
       <a href="#start">如何接入</a>
@@ -222,6 +237,49 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
       <span class="pill">四种驱动来源：builtin / classpath / download / database</span>
       <span class="pill">五种内置授权策略</span>
       <span class="pill">Spring Boot 2.7 · JDK 8+</span>
+    </div>
+  </section>
+
+  <!-- 0. 四类场景测试 -->
+  <section id="demo">
+    <div class="sec-h"><span class="no">00</span><h2>四类场景测试：输入账号密码，认证后返回数据</h2></div>
+    <p class="sec-desc">
+      选 Web / 数据库 / SSH / 邮箱，地址已给出常见公共示例，账号由页面预填。点「认证并调用」后，
+      请求会走完整的 MUCP 建连骨架（解析 → 探测 → 定稿 → 授权 → 会话 → 能力），返回授权摘要与真实能力数据。
+    </p>
+
+    <div class="card">
+      <div class="tabs" id="demoTabs"></div>
+      <div class="runner">
+        <div>
+          <div class="sub-h" style="margin-top:0">常见公共地址</div>
+          <div class="chips" id="demoExamples"></div>
+
+          <div class="sub-h">目标地址</div>
+          <input type="text" id="demoAddress" spellcheck="false">
+
+          <div class="demo-form">
+            <div><label for="demoUser">用户名</label><input type="text" id="demoUser" spellcheck="false"></div>
+            <div><label for="demoPass">密码</label><input type="password" id="demoPass" spellcheck="false"></div>
+          </div>
+
+          <div class="sub-h" id="demoParamLabel">能力参数</div>
+          <input type="text" id="demoParam" spellcheck="false">
+
+          <div class="demo-actions">
+            <button class="btn" id="demoRunBtn">认证并调用</button>
+            <button class="btn ghost" id="demoCloseBtn">清理会话</button>
+            <span class="meta" id="demoMeta"></span>
+          </div>
+          <p class="demo-hint" id="demoHint"></p>
+        </div>
+        <div>
+          <div class="code-head"><span class="dot"></span>认证结果与返回数据
+            <div class="copy" data-copy="#demoResp" style="margin-left:auto">复制</div>
+          </div>
+          <pre id="demoResp" style="min-height:320px">选择场景后点击「认证并调用」。</pre>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -297,7 +355,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
 <span class="j-null"># Spring Boot 示例（默认 MySQL；无 MySQL 时切 h2 内存库）</span>
 <span class="j-str">cd</span> mucp-spring-boot-sample
 <span class="j-str">mvn</span> spring-boot:run -Dspring-boot.run.profiles=h2
-<span class="j-null"># 启动后本页即位于 http://localhost:8080/</span></pre>
+<span class="j-null"># 启动后本页即位于 http://localhost:28080/</span></pre>
     </div>
 
     <div id="p-boot" class="pane" hidden>
@@ -539,45 +597,65 @@ runtime.closeAll();</pre>
   /* ---------------- 接口数据（实测抓取） ---------------- */
   var API = [
     {
+      id: 'demo-run', method: 'POST', path: '/mucp/demo/run?scenario=web', code: '200',
+      desc: '测试页面用的场景入口：提交场景、地址、用户名与密码，服务端校验演示账号后走完整授权骨架并返回能力数据。密码不回显、不写审计。',
+      params: [
+        ['scenario', 'query', '必填', 'web / database / ssh / mail'],
+        ['address', 'query', '选填', '公共地址，为空时用场景默认值'],
+        ['username', 'query', '必填', '页面预填的演示账号'],
+        ['password', 'query', '必填', '页面预填的演示密码'],
+        ['param', 'query', '选填', 'url / sql / command / folder']
+      ],
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/demo/run" -d "scenario=web&address=https%3A%2F%2Fhttpbin.org%2Fbasic-auth%2Fuser%2Fpasswd&username=user&password=passwd"',
+      resp: '{"scenario":"web","label":"Web 网页","capability":"fetchPage","mode":"DEMO-MOCK","success":true,"data":{"url":"https://httpbin.org/get","status":200,"bodyPreview":"mock page","mock":true},"auth":"cookie","tokenRef":"tokenref://mock/web","sessionId":"sess_demo","credentialRef":"vault://demo/tmp","elapsedMs":12}'
+    },
+    {
+      id: 'demo-scenarios', method: 'GET', path: '/mucp/demo/scenarios', code: '200',
+      desc: '四类场景元数据：公共地址预设、演示账号、能力参数名与当前 mock/LIVE 模式。页面初始化时读取，避免前端写死示例。',
+      params: [],
+      curl: 'curl -s http://localhost:28080/mucp/demo/scenarios',
+      resp: '{"mock":true,"mode":"DEMO-MOCK","scenarios":[{"id":"web","label":"Web 网页","address":"https://httpbin.org/basic-auth/user/passwd","username":"user","password":"passwd","capability":"fetchPage"},{"id":"database","label":"Database 数据库","address":"127.0.0.1:3306","username":"demo","password":"mucp123","capability":"query"}]}'
+    },
+    {
       id: 'endpoints', method: 'GET', path: '/mucp/endpoints', code: '200',
       desc: '列出当前配置的 endpoint、是否 mock、配置来源路径。相当于“我有哪些可连的东西”。',
       params: [],
-      curl: 'curl -s http://localhost:8080/mucp/endpoints',
+      curl: 'curl -s http://localhost:28080/mucp/endpoints',
       resp: '{"mock":true,"configPath":"spring-boot:classpath:mucp-default.yml","endpoints":{"github":{"endpoint":"github.com","port":443,"connector":"sample-web-driver","credentialRef":"vault://sample/github","systemType":"web","homeUrl":"https://github.com/login"},"gitee":{"endpoint":"gitee.com","port":443,"connector":"web-connector","credentialRef":"vault://sample/gitee","systemType":"web","homeUrl":"https://gitee.com/login"},"mail_163":{"endpoint":"imap.163.com","port":993,"connector":"mail-connector","credentialRef":"vault://test/mail_163","systemType":"mail","homeUrl":null},"mysql_local":{"endpoint":"127.0.0.1","port":3306,"connector":"database-connector","credentialRef":"vault://test/mysql_local","systemType":"mysql","homeUrl":null},"ssh_local":{"endpoint":"127.0.0.1","port":22,"connector":"ssh-connector","credentialRef":"vault://test/ssh_local","systemType":"ssh","homeUrl":null},"demo-db-web":{"endpoint":"demo.internal","port":8088,"connector":"db-web-driver","credentialRef":"vault://sample/demo","systemType":"web","homeUrl":"http://demo.internal:8088"},"spring-bean-demo":{"endpoint":"bean.internal","port":443,"connector":"spring-bean-web-driver","credentialRef":"vault://sample/bean","systemType":"web","homeUrl":"https://bean.internal/login"}}}'
     },
     {
       id: 'drivers', method: 'GET', path: '/mucp/drivers', code: '200',
       desc: '驱动注册表全量视图：来源、版本、优先级、是否内置、支持的 systemTypes 与绑定的授权策略。',
       params: [],
-      curl: 'curl -s http://localhost:8080/mucp/drivers',
+      curl: 'curl -s http://localhost:28080/mucp/drivers',
       resp: '{"drivers":[{"id":"ssh-connector","source":"builtin","version":"1.0.0","priority":10,"builtin":true,"systemTypes":["ssh","linux","unix"],"authStrategy":null},{"id":"database-connector","source":"builtin","version":"1.0.0","priority":10,"builtin":true,"systemTypes":["mysql","mariadb","database"],"authStrategy":null},{"id":"web-connector","source":"download","version":"2.0.0","priority":200,"builtin":false,"systemTypes":["web"],"authStrategy":"oauth2-demo"},{"id":"mail-connector","source":"builtin","version":"1.0.0","priority":10,"builtin":true,"systemTypes":["mail","163","qq-mail","exchange"],"authStrategy":null},{"id":"sample-web-driver","source":"classpath","version":"2.1.0","priority":100,"builtin":false,"systemTypes":["web"],"authStrategy":"bean-token"},{"id":"db-web-driver","source":"database","version":"3.0.0","priority":80,"builtin":false,"systemTypes":["web"],"authStrategy":"oauth2-demo"},{"id":"spring-bean-web-driver","source":"spring-bean","version":"bean","priority":500,"builtin":false,"systemTypes":["web","http-service"],"authStrategy":null}]}'
     },
     {
       id: 'fingerprints', method: 'GET', path: '/mucp/fingerprints?port=443', code: '200',
       desc: '端口指纹匹配。配置里的规则按 name 覆盖内置；返回 confidence 越高越可信，port 无匹配时回落 unknown。',
       params: [['port', 'query', '必填', '待判定的端口号']],
-      curl: 'curl -s "http://localhost:8080/mucp/fingerprints?port=443"',
+      curl: 'curl -s "http://localhost:28080/mucp/fingerprints?port=443"',
       resp: '{"port":443,"name":"https","systemType":"web","protocol":"https","confidence":99,"priority":60}'
     },
     {
       id: 'fingerprints2', method: 'GET', path: '/mucp/fingerprints?port=8088', code: '200',
       desc: '同一接口命中自定义规则 demo-web 的返回，说明“上层配置覆盖内置指纹”确实生效。',
       params: [['port', 'query', '必填', '待判定的端口号']],
-      curl: 'curl -s "http://localhost:8080/mucp/fingerprints?port=8088"',
+      curl: 'curl -s "http://localhost:28080/mucp/fingerprints?port=8088"',
       resp: '{"port":8088,"name":"demo-web","systemType":"web","protocol":"http","confidence":95,"priority":50}'
     },
     {
       id: 'connect', method: 'POST', path: '/mucp/connect?key=github', code: '200',
       desc: '跑完 PROBE → RESOLVE → VERIFY → AUTH → SESSION → HANDOFF，返回会话 id、认证方案、mcpServer 与能力清单。会话在服务端内存里按 key 记住，后续 invoke 直接用。',
       params: [['key', 'query', '必填', 'mucp.endpoints 下的 key']],
-      curl: 'curl -s -X POST "http://localhost:8080/mucp/connect?key=github"',
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/connect?key=github"',
       resp: '{"requestId":"req_fd80ef5068ac464fac1851e401ad1240","systemType":"web","protocol":"https","connector":"sample-web-driver","connectorVersion":"2.1.0","manifestId":"sample-web-driver","authScheme":"bean-token","tokenRef":"tokenref://bean-token/conn_067ef6bb63124361821790fcc7651c3f","sessionId":"sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","mcpServer":"mcp://mucp/local/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","capabilities":["fetchPage"],"traceSize":5,"elapsedMs":29}'
     },
     {
       id: 'connect-db', method: 'POST', path: '/mucp/connect?key=mysql_local', code: '200',
       desc: '换个系统类型看差异：MySQL 走 mysql-wire 协议、password 授权，能力清单变成 query / listTables / describeTable / explain。',
       params: [['key', 'query', '必填', 'mucp.endpoints 下的 key']],
-      curl: 'curl -s -X POST "http://localhost:8080/mucp/connect?key=mysql_local"',
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/connect?key=mysql_local"',
       resp: '{"requestId":"req_dd727066060d4a5ca0a5144eb4f4df8f","systemType":"mysql","protocol":"mysql-wire","connector":"database-connector","connectorVersion":"1.0.0","manifestId":"database-connector","authScheme":"password","tokenRef":"tokenref://database/conn_095acfc08b6e4c5d8f13023fbca7c391","sessionId":"sess_441728c64b6c459bb43035f18085f1a0-6a271785f574f8f5","mcpServer":"mcp://mucp/local/sess_441728c64b6c459bb43035f18085f1a0-6a271785f574f8f5","capabilities":["query","listTables","describeTable","explain"],"traceSize":5,"elapsedMs":4}'
     },
     {
@@ -588,7 +666,7 @@ runtime.closeAll();</pre>
         ['capability', 'query', '必填', '能力名，见下方能力对照'],
         ['url', 'query', '按能力', 'fetchPage 的目标地址']
       ],
-      curl: 'curl -s -X POST "http://localhost:8080/mucp/invoke/github?capability=fetchPage&url=https%3A%2F%2Fgithub.com%2Flogin"',
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/invoke/github?capability=fetchPage&url=https%3A%2F%2Fgithub.com%2Flogin"',
       resp: '{"sessionId":"sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","connectorId":"sample-web-driver","capability":"fetchPage","success":true,"data":{"url":"https://github.com/login","status":200,"contentType":"text/html; charset=UTF-8","bodyPreview":"<html><head><title>MUCP mock page</title></head><body>Authenticated session active</body></html>","bytes":2048,"mock":true},"error":null,"elapsedMs":0}'
     },
     {
@@ -599,35 +677,35 @@ runtime.closeAll();</pre>
         ['capability', 'query', '必填', 'query'],
         ['sql', 'query', '按能力', '要执行的查询语句']
       ],
-      curl: 'curl -s -X POST "http://localhost:8080/mucp/invoke/mysql_local?capability=query&sql=SELECT%20*%20FROM%20mucp_driver%20LIMIT%202"',
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/invoke/mysql_local?capability=query&sql=SELECT%20*%20FROM%20mucp_driver%20LIMIT%202"',
       resp: '{"sessionId":"sess_441728c64b6c459bb43035f18085f1a0-6a271785f574f8f5","connectorId":"database-connector","capability":"query","success":true,"data":{"sql":"SELECT * FROM mucp_driver LIMIT 2","rows":[{"id":1,"name":"alice"},{"id":2,"name":"bob"}],"rowCount":2,"mock":true},"error":null,"elapsedMs":0}'
     },
     {
       id: 'session', method: 'GET', path: '/mucp/session/{sessionId}', code: '200',
       desc: '会话详情：创建/过期时间、绑定的 endpoint 与凭证引用、能力发现地址、引擎连接引用、状态。expired 由 expiresAt 实时算出。',
       params: [['sessionId', 'path', '必填', 'connect 返回的 sessionId']],
-      curl: 'curl -s "http://localhost:8080/mucp/session/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621"',
+      curl: 'curl -s "http://localhost:28080/mucp/session/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621"',
       resp: '{"sessionId":"sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621","systemType":"web","connector":"sample-web-driver","endpoint":"github.com:443","credentialRef":"vault://sample/github","createdAt":"2026-12-01T09:55:17.594119600Z","expiresAt":"2026-12-01T10:25:17.594119600Z","capabilitiesEndpoint":"mucp://session/sess_3198c3b3494b4b04beace8da39e46456-caf6098e317e5621/capabilities","connectionRef":"conn_067ef6bb63124361821790fcc7651c3f","authTokenRef":"tokenref://bean-token/conn_067ef6bb63124361821790fcc7651c3f","state":"ACTIVE","expired":false}'
     },
     {
       id: 'close', method: 'DELETE', path: '/mucp/session/{key}', code: '200',
       desc: '按 endpoint key 关闭会话（内部映射到 sessionId）。返回 closed 表示是否真有会话被关掉，幂等。',
       params: [['key', 'path', '必填', 'endpoint key']],
-      curl: 'curl -s -X DELETE "http://localhost:8080/mucp/session/github"',
+      curl: 'curl -s -X DELETE "http://localhost:28080/mucp/session/github"',
       resp: '{"closed":true}'
     },
     {
       id: 'closeAll', method: 'POST', path: '/mucp/closeAll', code: '200',
       desc: '关闭全部会话并清空 key → sessionId 映射。应用 @PreDestroy 时也会走同一逻辑，避免残留。',
       params: [],
-      curl: 'curl -s -X POST "http://localhost:8080/mucp/closeAll"',
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/closeAll"',
       resp: '{"closed":true}'
     },
     {
       id: 'err', method: 'POST', path: '/mucp/invoke/{key}（未 connect）', code: '500',
       desc: '典型失败形态：没 connect 就 invoke，服务端抛 IllegalStateException，被 Spring 默认错误处理器兜成标准错误体——注意它不是 MUCP 信封，业务上应判 HTTP 状态码。',
       params: [['key', 'path', '必填', '尚未 connect 的 key']],
-      curl: 'curl -s -X POST "http://localhost:8080/mucp/invoke/gitee?capability=fetchPage&url=x"',
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/invoke/gitee?capability=fetchPage&url=x"',
       resp: '{"timestamp":"2026-12-01T09:55:27.884+00:00","status":500,"error":"Internal Server Error","path":"/mucp/invoke/gitee"}'
     }
   ];
@@ -747,7 +825,7 @@ runtime.closeAll();</pre>
       paint(show(url, res));
       setMeta('<span class="' + (res.status < 400 ? 'tag-ok' : 'tag-err') + '">HTTP ' + res.status + '</span><span>耗时 <b>' + res.ms + 'ms</b></span>');
     }).catch(function (e) {
-      paint('// 请求失败：' + e.message + '\n// 若以 file:// 直接打开本页，同源请求会被浏览器拦截；请从 http://localhost:8080/ 访问。');
+      paint('// 请求失败：' + e.message + '\n// 若以 file:// 直接打开本页，同源请求会被浏览器拦截；请从 http://localhost:28080/ 访问。');
     }).then(function () { runBtn.disabled = false; });
   });
 
@@ -782,6 +860,105 @@ runtime.closeAll();</pre>
         setMeta('<span class="tag-err">链路中断</span>');
       })
       .then(function () { runChain.disabled = false; });
+  });
+
+  /* ---------------- 四类场景测试 ---------------- */
+  var demoData = null;
+  var demoCurrent = null;
+  var demoTabsEl = document.getElementById('demoTabs');
+  var demoExamplesEl = document.getElementById('demoExamples');
+  var demoAddressEl = document.getElementById('demoAddress');
+  var demoUserEl = document.getElementById('demoUser');
+  var demoPassEl = document.getElementById('demoPass');
+  var demoParamEl = document.getElementById('demoParam');
+  var demoParamLabelEl = document.getElementById('demoParamLabel');
+  var demoHintEl = document.getElementById('demoHint');
+  var demoRunBtn = document.getElementById('demoRunBtn');
+  var demoCloseBtn = document.getElementById('demoCloseBtn');
+  var demoMetaEl = document.getElementById('demoMeta');
+  var demoRespEl = document.getElementById('demoResp');
+
+  function demoFind(id) {
+    var found = null;
+    (demoData ? demoData.scenarios : []).forEach(function (s) { if (s.id === id) { found = s; } });
+    return found;
+  }
+
+  function demoSelect(id) {
+    demoCurrent = demoFind(id);
+    if (!demoCurrent) { return; }
+    Array.prototype.forEach.call(demoTabsEl.children, function (tab) {
+      tab.classList.toggle('active', tab.getAttribute('data-id') === id);
+    });
+    demoExamplesEl.innerHTML = '';
+    demoCurrent.examples.forEach(function (ex) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = ex.label + ' · ' + ex.address;
+      chip.addEventListener('click', function () { demoAddressEl.value = ex.address; });
+      demoExamplesEl.appendChild(chip);
+    });
+    demoAddressEl.value = demoCurrent.address;
+    demoUserEl.value = demoCurrent.username;
+    demoPassEl.value = demoCurrent.password;
+    demoParamEl.value = demoCurrent.paramDefault;
+    demoParamLabelEl.textContent = demoCurrent.paramLabel;
+    demoHintEl.textContent = demoCurrent.hint
+      + ' 演示账号：' + demoCurrent.username + ' / ' + demoCurrent.password
+      + '（' + (demoData.mock ? 'mock 模式：校验账号后由策略生成授权态' : 'LIVE 模式：由域策略真实登录') + '）';
+    demoRespEl.textContent = '已选择「' + demoCurrent.label + '」，点「认证并调用」查看授权摘要与返回数据。';
+    demoMetaEl.innerHTML = '';
+  }
+
+  fetch('/mucp/demo/scenarios', { credentials: 'same-origin' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      demoData = d;
+      demoTabsEl.innerHTML = '';
+      d.scenarios.forEach(function (s) {
+        var tab = document.createElement('div');
+        tab.className = 'tab';
+        tab.setAttribute('data-id', s.id);
+        tab.textContent = s.label;
+        tab.addEventListener('click', function () { demoSelect(s.id); });
+        demoTabsEl.appendChild(tab);
+      });
+      demoSelect(d.scenarios[0].id);
+    })
+    .catch(function () {
+      demoHintEl.textContent = '场景元数据加载失败。请从 http://localhost:28080/ 访问，而不是直接打开文件。';
+    });
+
+  demoRunBtn.addEventListener('click', function () {
+    if (!demoCurrent) { return; }
+    demoRunBtn.disabled = true;
+    demoRespEl.textContent = '认证中…';
+    var body = 'scenario=' + encodeURIComponent(demoCurrent.id)
+      + '&address=' + encodeURIComponent(demoAddressEl.value.trim())
+      + '&username=' + encodeURIComponent(demoUserEl.value)
+      + '&password=' + encodeURIComponent(demoPassEl.value)
+      + '&param=' + encodeURIComponent(demoParamEl.value.trim());
+    post('/mucp/demo/run', body).then(function (res) {
+      var ok = false;
+      try { ok = JSON.parse(res.text).success === true; } catch (e) { ok = false; }
+      demoRespEl.innerHTML = hl(pretty(res.text));
+      demoMetaEl.innerHTML = '<span class="' + (ok ? 'tag-ok' : 'tag-err') + '">'
+        + (ok ? '认证成功' : '认证或调用失败') + '</span>'
+        + '<span>HTTP ' + res.status + '</span><span>耗时 <b>' + res.ms + 'ms</b></span>';
+    }).catch(function (e) {
+      demoRespEl.textContent = '请求失败：' + e.message;
+      demoMetaEl.innerHTML = '<span class="tag-err">请求失败</span>';
+    }).then(function () { demoRunBtn.disabled = false; });
+  });
+
+  demoCloseBtn.addEventListener('click', function () {
+    if (!demoCurrent) { return; }
+    post('/mucp/demo/close', 'scenario=' + encodeURIComponent(demoCurrent.id))
+      .then(function (res) {
+        demoRespEl.innerHTML = hl(pretty(res.text));
+        demoMetaEl.innerHTML = '<span class="tag-ok">会话已清理</span>';
+      });
   });
 })();
 </script>

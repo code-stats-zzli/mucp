@@ -11,6 +11,7 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.EndpointFacts;
+import com.omni.framework.mucp.sample.service.DemoScenarioService;
 import com.omni.framework.mucp.sample.service.MucpCapabilityService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -42,15 +43,18 @@ public class MucpController {
     private final MucpConfig config;
     private final DriverRegistry driverRegistry;
     private final MucpCapabilityService capabilityService;
+    private final DemoScenarioService demoScenarioService;
     private final JdbcTemplate jdbc;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
 
     public MucpController(MucpSessionBuilder sessionBuilder, MucpConfig config, DriverRegistry driverRegistry,
-                          MucpCapabilityService capabilityService, JdbcTemplate jdbc) {
+                          MucpCapabilityService capabilityService, DemoScenarioService demoScenarioService,
+                          JdbcTemplate jdbc) {
         this.sessionBuilder = sessionBuilder;
         this.config = config;
         this.driverRegistry = driverRegistry;
         this.capabilityService = capabilityService;
+        this.demoScenarioService = demoScenarioService;
         this.jdbc = jdbc;
     }
 
@@ -246,6 +250,29 @@ public class MucpController {
         params.remove("capability");
         CapabilityInvocation invocation = sessionBuilder.session(sessionId).invoke(capability, params);
         return invocationBody(invocation);
+    }
+
+    // ===== 测试页面：四类场景，输入用户名密码即可认证并返回数据 =====
+
+    /** 场景元数据：公共地址预设、演示账号、能力参数名由服务端下发，页面不写死。 */
+    @GetMapping("/mucp/demo/scenarios")
+    public Map<String, Object> demoScenarios() {
+        return demoScenarioService.scenarios();
+    }
+
+    /** 跑一次场景：明文密码只存在于本次请求，不进 URL / 会话输出 / 审计。 */
+    @PostMapping("/mucp/demo/run")
+    public Map<String, Object> demoRun(@RequestParam String scenario,
+                                       @RequestParam(required = false) String address,
+                                       @RequestParam(required = false) String username,
+                                       @RequestParam(required = false) String password,
+                                       @RequestParam(required = false) String param) {
+        return demoScenarioService.run(scenario, address, username, password, param);
+    }
+
+    @PostMapping("/mucp/demo/close")
+    public Map<String, Object> demoClose(@RequestParam String scenario) {
+        return demoScenarioService.close(scenario);
     }
 
     // ===== 四类语义化能力接口：控制器只解析参数并格式化响应 =====

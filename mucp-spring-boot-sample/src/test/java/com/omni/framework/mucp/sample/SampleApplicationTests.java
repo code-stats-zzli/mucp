@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
 import java.util.HashSet;
 import java.util.List;
@@ -16,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -212,5 +215,63 @@ class SampleApplicationTests {
 
         Map<String, Object> drivers = rest.getForObject("/mucp/drivers", Map.class);
         assertTrue(((List<?>) drivers.get("drivers")).size() >= 6);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void demoScenariosExposeFourFamiliesAndPublicAddresses() {
+        Map<String, Object> body = rest.getForObject("/mucp/demo/scenarios", Map.class);
+        assertEquals("DEMO-MOCK", body.get("mode"));
+        List<Map<String, Object>> scenarios = (List<Map<String, Object>>) body.get("scenarios");
+        assertEquals(4, scenarios.size());
+
+        Set<String> ids = new HashSet<String>();
+        for (Map<String, Object> scenario : scenarios) {
+            ids.add(String.valueOf(scenario.get("id")));
+            assertTrue(((List<?>) scenario.get("examples")).size() >= 2,
+                    "每个场景都要有常见公共地址: " + scenario.get("id"));
+            assertNotNull(scenario.get("username"));
+            assertNotNull(scenario.get("password"));
+        }
+        assertTrue(ids.containsAll(java.util.Arrays.asList("web", "database", "ssh", "mail")));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void demoRunAuthenticatesAndReturnsDataForFourFamilies() {
+        String[][] cases = {
+                {"web", "user", "passwd", "fetchPage"},
+                {"database", "demo", "mucp123", "query"},
+                {"ssh", "demo", "password", "exec"},
+                {"mail", "demo@163.com", "mucp-auth-code", "listMessages"}
+        };
+        for (String[] item : cases) {
+            MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+            form.add("scenario", item[0]);
+            form.add("username", item[1]);
+            form.add("password", item[2]);
+
+            Map<String, Object> result = rest.postForObject("/mucp/demo/run", form, Map.class);
+            assertEquals(Boolean.TRUE, result.get("success"), item[0] + " 场景失败: " + result.get("error"));
+            assertEquals(item[3], result.get("capability"), item[0]);
+            assertNotNull(result.get("auth"), item[0]);
+            assertNotNull(result.get("tokenRef"), item[0]);
+            assertNotNull(result.get("sessionId"), item[0]);
+            assertEquals(Boolean.TRUE, ((Map<String, Object>) result.get("data")).get("mock"), item[0]);
+            assertFalse(String.valueOf(result).contains(item[2]), "密码不得出现在返回结果里: " + item[0]);
+        }
+    }
+
+    @Test
+    void demoRunRejectsWrongPasswordWithoutBuildingSession() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("scenario", "web");
+        form.add("username", "user");
+        form.add("password", "wrong-password");
+
+        Map<String, Object> result = rest.postForObject("/mucp/demo/run", form, Map.class);
+        assertEquals(Boolean.FALSE, result.get("success"));
+        assertTrue(String.valueOf(result.get("error")).contains("演示账号校验失败"));
+        assertFalse(result.containsKey("sessionId"));
     }
 }

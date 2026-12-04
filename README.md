@@ -212,6 +212,11 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 
 业务库只用来演示 starter 与真实 `DataSource` 共存（`@DependsOnDatabaseInitialization` + `schema-h2.sql` 建审计表），和 MUCP 自己的端点配置无关。
 
+启动后打开 `http://localhost:28080/`，页面顶部的「四类场景测试」提供 Web / 数据库 / SSH / 邮箱：
+每个场景带常见公共地址预设和演示账号，输入用户名密码点「认证并调用」，服务端会校验演示账号、
+把密码作为一次性凭证注入，走完整建连与授权骨架，再返回授权摘要和能力数据。
+对应接口是 `GET /mucp/demo/scenarios` 与 `POST /mucp/demo/run`；明文密码不进 URL、不进返回结果、不写审计。
+
 示例配置（`application.yml`）是 v1 的完整样本：四大类连接器都配、数据库给了 Oracle / MySQL / PostgreSQL 三种版本段、其他各一个示例、覆盖项与驱动各一个示例、8 个端点覆盖"只写 system"到"只给 URL"四种粒度。
 
 REST 接口：
