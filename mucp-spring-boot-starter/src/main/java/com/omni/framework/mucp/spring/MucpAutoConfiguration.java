@@ -3,6 +3,7 @@ package com.omni.framework.mucp.spring;
 import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.builder.AbstractConnectorBuilder;
 import com.omni.framework.mucp.builder.MucpConnectorBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
@@ -97,10 +98,15 @@ public class MucpAutoConfiguration {
         return registry;
     }
 
-    /** 内部七阶段编排器：PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT（ASSEMBLE 在启动期，授权在驱动内完成）。 */
+    /**
+     * 内部六阶段编排器：PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT
+     * （ASSEMBLE 在启动期，授权在驱动内完成）。
+     *
+     * <p>Bean 类型是抽象 {@link AbstractConnectorBuilder}：用户声明自己的编排实现即可整体替换。</p>
+     */
     @Bean
-    @ConditionalOnMissingBean(MucpConnectorBuilder.class)
-    public MucpConnectorBuilder mucpConnectorBuilder(MucpConfig config) {
+    @ConditionalOnMissingBean(AbstractConnectorBuilder.class)
+    public AbstractConnectorBuilder mucpConnectorBuilder(MucpConfig config) {
         return new MucpConnectorBuilder(config);
     }
 
@@ -114,7 +120,7 @@ public class MucpAutoConfiguration {
     /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿会话与活连接。 */
     @Bean
     @ConditionalOnMissingBean(MucpSessionBuilder.class)
-    public MucpSessionBuilder mucpSessionBuilder(MucpConnectorBuilder connectorBuilder,
+    public MucpSessionBuilder mucpSessionBuilder(AbstractConnectorBuilder connectorBuilder,
                                                  MucpSessionManager sessionManager) {
         return new MucpSessionBuilder(connectorBuilder, sessionManager);
     }

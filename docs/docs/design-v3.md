@@ -187,20 +187,35 @@ public final class ProbeVerdict {
 | 6 | CONNECT | MucpUrl + Credential | MucpConnector | `AUTH_REQUIRED` / `AUTH_FAILED` / `EP_NOT_REACHABLE` | 否 |
 | 7 | SESSION | MucpConnector | MucpSession | `SESSION_EXPIRED` | 否 |
 
-### 4.1 编排器形态：模板方法
+### 4.1 编排器形态：抽象模板 + 默认实现
 
-`MucpConnectorBuilder.build(EndpointFacts)` 是 `final` 骨架，方法体只有阶段调用与计时日志：
+流程在抽象类 `AbstractConnectorBuilder` 里，`MucpConnectorBuilder` 只是"用 `MucpConfig` 填实现"的默认子类。
 
 ```java
-public final MucpConnector build(EndpointFacts facts) throws MucpException {
+// 抽象层：三段入口 final，统一进同一骨架
+public final MucpConnector build(String url, Properties props) → build(spec(url, props));
+public final MucpConnector build(EndpointSpec spec)            → build(resolve(spec));
+public final MucpConnector build(EndpointFacts facts) {
     long started = System.currentTimeMillis();
     ProbeVerdict verdict     = probe(facts);                        // 3 PROBE
     EndpointFacts merged     = adopt(facts, verdict);               // 3' 采纳结论
-    DriverDescriptor desc    = verify(merged);                       // 4 VERIFY
-    MucpDriver driver        = load(desc);                           // 5 LOAD
-    MucpConnector connector  = connect(merged, verdict, driver);     // 6 CONNECT
+    DriverDescriptor desc    = verify(merged);                      // 4 VERIFY
+    MucpDriver driver        = load(desc);                          // 5 LOAD
+    MucpConnector connector  = connect(merged, verdict, driver);    // 6 CONNECT
     logBuilt(merged, verdict, desc, started);
     return connector;
+}
+```
+
+```java
+// 默认实现：只填阶段，不持有流程
+public class MucpConnectorBuilder extends AbstractConnectorBuilder {
+    @Override protected EndpointFacts resolve(EndpointSpec spec) { return EndpointResolver.resolve(spec, config.getCatalog()); }
+    @Override protected ProbeVerdict probe(EndpointFacts facts)  { return config.probeEngine().probe(...); }
+    @Override protected EndpointFacts adopt(EndpointFacts f, ProbeVerdict v) { return f.merge(v, config.getCatalog()); }
+    @Override protected DriverDescriptor verify(EndpointFacts f) { ...签名校验... }
+    @Override protected MucpDriver load(DriverDescriptor d)      { return MucpDriverManager.driver(d.getId()); }
+    @Override protected MucpConnector connect(...)               { return driver.getConnection(encode(f, v), credential(f)); }
 }
 ```
 
@@ -208,13 +223,21 @@ public final MucpConnector build(EndpointFacts facts) throws MucpException {
 
 | 转换 | 收在哪个方法 | 说明 |
 |---|---|---|
-| T1 归一 | `spec(url, props)` | 只在这一处读 `Properties` |
+| T1 归一 | `spec(url, props)` | 抽象层给默认实现（`adhoc`），可覆写来源名 |
 | T2 解析 | `resolve(spec)` | 纯函数 |
-| 合并结论 | `adopt(facts, verdict)` | 规则只在 `EndpointFacts.merge` |
-| T3 编码 | `encode(facts, verdict)` | `facts.toUrl()` + 探测快照 |
-| 凭证解析 | `credential(facts)` | 坐标 → 值 |
+| 合并结论 | `adopt(facts, verdict)` | 默认实现的 merge 仍是唯一规则入口 |
+| T3 编码 | `encode(facts, verdict)` | 默认实现私有：`facts.toUrl()` + 探测快照 |
+| 凭证解析 | `credential(facts)` | 默认实现私有：坐标 → 值 |
 
-阶段方法是 `protected`，子类只能改某一步的实现，改不了流程顺序。
+扩展方式按粒度二选一：
+
+| 想改什么 | 怎么做 |
+|---|---|
+| 换某一步（缓存、审计、换探测策略） | `extends MucpConnectorBuilder`，覆写对应阶段方法 |
+| 换整条编排（不同顺序、跳过校验） | `extends AbstractConnectorBuilder`，实现六个阶段 |
+
+`MucpSessionBuilder` 与 Spring 的 `@Bean` 都以 `AbstractConnectorBuilder` 为类型，
+用户声明一个自定义 Bean 即可整体替换默认编排。
 
 ### 阶段 0：ASSEMBLE（启动，唯一有副作用的一次）
 
@@ -438,7 +461,8 @@ public final class DatabaseModule implements MucpModule {
 | 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `MucpConnectorBuilder.adopt()` 移入，builder 不再判归属 |
 | URL 快照 | `ProbeReport.apply` 只写 3 个字段 | 删掉 evidence / capabilities / version 的 URL 编码 |
 | 驱动类名通道 | 删除 | `AbstractDriver.getConnection` 只读 `load()`，URL 不再带 `driverClass` |
-| 编排器形态 | `MucpConnectorBuilder` 模板方法 | `build(facts)` final 骨架只调阶段方法；T1/T2/合并/T3/凭证各自收在一个方法里 |
+| 编排器形态 | `builder.AbstractConnectorBuilder` | 三段入口 final；六阶段 protected 抽象方法；骨架只做阶段调用 |
+| 默认编排 | `builder.MucpConnectorBuilder` | 只填阶段实现（目录/探测/注册表/凭证），不持有流程；SESSION/Spring 均以抽象类型注入 |
 | LOAD 语义 | 只查表确认实例 | 不调 `loadDriver`、不调 `load()`；底层驱动类由驱动建连时加载 |
 | 自动注册 | `module.MucpModule` × 4 + services | 装配时先并入连接器身份，再绑定驱动，最后校验 |
 
@@ -462,6 +486,6 @@ public final class DatabaseModule implements MucpModule {
 | 层次依赖 | `resolver` 不 import `builder`；`probe` 只依赖 facts 与 catalog；`url` 不依赖 resolver |
 | 探测可扩展 | 新增 `Probe` 只实现 4 个方法 + 注册，不改引擎与 builder |
 | 授权完整性 | 建连即授权；401 由策略续期重试一次，连接对象不变 |
-| 编排可替换 | 骨架 `final`，5 个阶段方法 `protected`；换某一步不必复制流程 |
+| 编排可替换 | 骨架 `final`，六个阶段方法 `protected`；默认实现可只覆写一步，也可整体替换 Bean |
 | 类加载时机 | 编排层零 `Class.forName`；契约测试断言整条链只 load 一次、且不早于建连 |
 | 自动注册 | 新增域 = 一个 `MucpModule` 类 + services 一行 + 目录型号数据 |

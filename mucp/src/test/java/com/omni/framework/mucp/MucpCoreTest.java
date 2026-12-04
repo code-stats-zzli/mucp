@@ -5,6 +5,7 @@ import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategies;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.builder.MucpConnectorBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.MucpConnector;
@@ -30,9 +31,12 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -137,6 +141,41 @@ class MucpCoreTest {
         assertEquals("com.omni.framework.mucp.fixtures.TestDriver",
                 registry.descriptor("test-reflection-driver").getClassName());
         assertNotNull(registry.driver("test-reflection-driver"));
+    }
+
+    @Test
+    void customBuilderOverridesSinglePhaseWithoutChangingFlow() throws Exception {
+        MucpConfig config = config();
+        final List<String> phases = new ArrayList<String>();
+        MucpConnectorBuilder custom = new MucpConnectorBuilder(config) {
+            @Override
+            protected com.omni.framework.mucp.probe.ProbeVerdict probe(EndpointFacts facts)
+                    throws MucpException {
+                phases.add("PROBE");
+                return super.probe(facts);
+            }
+
+            @Override
+            protected EndpointFacts adopt(EndpointFacts facts,
+                                          com.omni.framework.mucp.probe.ProbeVerdict verdict) {
+                phases.add("ADOPT");
+                return super.adopt(facts, verdict);
+            }
+
+            @Override
+            protected MucpConnector connect(EndpointFacts facts,
+                                            com.omni.framework.mucp.probe.ProbeVerdict verdict,
+                                            com.omni.framework.mucp.driver.MucpDriver driver)
+                    throws MucpException {
+                phases.add("CONNECT");
+                return super.connect(facts, verdict, driver);
+            }
+        };
+
+        EndpointFacts facts = config.getFacts().get("github");
+        assertNotNull(custom.build(facts));
+        // 骨架顺序由抽象类固定：覆写只换实现，不改"谁先谁后"
+        assertEquals(Arrays.asList("PROBE", "ADOPT", "CONNECT"), phases);
     }
 
     @Test

@@ -27,8 +27,8 @@ import java.util.Map;
  *
  * <pre>
  *   MucpSessionBuilder.build(url, props)
- *     → MucpConnectorBuilder（七阶段 PARSE/RESOLVE/PROBE/VERIFY/LOAD/CONNECT，ASSEMBLE 在启动期）
- *       → MucpDriverManager.getConnection → MucpDriver.getConnection（建连 + 授权）
+ *     → AbstractConnectorBuilder（六阶段 PARSE/RESOLVE/PROBE/VERIFY/LOAD/CONNECT，ASSEMBLE 在启动期）
+ *       → MucpDriver.getConnection（建连 + 授权 + 加载底层驱动类）
  *     → MucpSessionManager.open(connection)
  * </pre>
  *

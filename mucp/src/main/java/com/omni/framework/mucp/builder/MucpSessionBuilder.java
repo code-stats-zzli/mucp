@@ -17,7 +17,8 @@ import java.util.Properties;
  * <p>职责链（一条线，自上而下）：
  * <pre>
  *   MucpSessionBuilder
- *     → MucpConnectorBuilder          PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT
+ *     → AbstractConnectorBuilder       PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT
+ *       （默认实现 MucpConnectorBuilder，可换成自定义编排）
  *       → MucpDriver.getConnection(url, credential)  建连（认证 + 加载底层驱动类）后返回活连接
  *     → MucpSessionManager.open(connection)          会话是本层的事
  * </pre>
@@ -27,14 +28,14 @@ import java.util.Properties;
  */
 public class MucpSessionBuilder {
 
-    private final MucpConnectorBuilder connectorBuilder;
+    private final AbstractConnectorBuilder connectorBuilder;
     private final MucpSessionManager sessionManager;
 
     public MucpSessionBuilder(MucpConfig config) {
         this(new MucpConnectorBuilder(config), new DefaultMucpSessionManager(config));
     }
 
-    public MucpSessionBuilder(MucpConnectorBuilder connectorBuilder, MucpSessionManager sessionManager) {
+    public MucpSessionBuilder(AbstractConnectorBuilder connectorBuilder, MucpSessionManager sessionManager) {
         this.connectorBuilder = connectorBuilder;
         this.sessionManager = sessionManager;
     }
