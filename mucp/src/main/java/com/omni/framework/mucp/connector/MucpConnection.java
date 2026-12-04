@@ -3,7 +3,6 @@ package com.omni.framework.mucp.connector;
 import com.omni.framework.mucp.auth.AuthContext;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.url.MucpUrl;
 
@@ -62,8 +61,13 @@ public interface MucpConnection {
         return auth().state();
     }
 
-    /** 绑定的会话；由 {@code MucpSessionManager} 在注册时挂载。 */
-    MucpSession session();
+    /**
+     * 托管会话 id；未由 {@code MucpSessionManager} 托管时为 {@code null}。
+     *
+     * <p>连接只存 id，不持有会话对象：审计回填需要的只是这个字符串，
+     * 会话到连接是单向引用，对象图保持 DAG。</p>
+     */
+    String sessionId();
 
     /**
      * 原生句柄（JDBC Connection / JSch Session / Store / WebSession 等）。

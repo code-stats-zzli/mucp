@@ -58,7 +58,7 @@ public interface Connector {
 4. 授权已过期则先续期；
 5. `request()` 生成请求描述；
 6. **骨架调用 `carryAuth()`** 写入授权；
-7. `execute()` 发一次请求；401/403 时续期并重发一次；
+7. `execute()` 发一次请求；403 直接失败，401 才续期并重发一次（仍 401 则明确失败）；
 8. 回填 `sessionId` / `connectorId` / `elapsedMs` 并写审计日志。
 
 `Connector` 接口的默认 `invoke` 实现是拒绝（`MUCP_CAPABILITY_NOT_SUPPORTED`），

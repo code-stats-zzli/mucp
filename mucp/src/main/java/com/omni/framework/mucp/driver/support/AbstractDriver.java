@@ -9,6 +9,7 @@ import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.AuthStrategyRegistry;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.NoAuth;
+import com.omni.framework.mucp.auth.support.MockAuthStrategy;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
@@ -20,8 +21,6 @@ import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.function.Supplier;
-
 /**
  * 抽象驱动基类：建连流程固定为四步，授权是其中固定的一步。
  *
@@ -29,9 +28,12 @@ import java.util.function.Supplier;
  *   getConnection(url, credential)                    ← 唯一入口，final
  *     ├─ load()                                       LOAD：底层驱动类只加载一次
  *     ├─ openNative(driverClass, url, credential)     CONNECT：子类唯一钩子，返回原生句柄
- *     ├─ authenticate(url, credential, handle)        AUTH：骨架无条件执行
+ *     ├─ authenticate(url, credential, handle)        AUTH：final，骨架无条件执行
  *     └─ newConnection(url, handle, auth)             包装：连接一定带授权上下文
  * </pre>
+ *
+ * <p>mock 不是驱动的分支：运行时 mock=true 时由 {@link #strategyFor} 换成
+ * {@link MockAuthStrategy}，仍然走同一条 AUTH 步骤。驱动无法覆写授权是否执行。</p>
  *
  * <p><b>授权不是 Web 的私有流程。</b>任何驱动继承本类即获得完整授权能力：
  * 解析链（URL 显式 auth → 域默认 → 无认证）、策略执行、携带方式、会话审计字段，
@@ -113,7 +115,7 @@ public abstract class AbstractDriver implements MucpDriver {
     public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
         Class<?> driverClass = load();
         Object handle = openNative(driverClass, url, credential);
-        Supplier<AuthContext> auth;
+        AuthContext auth;
         try {
             auth = authenticate(url, credential, handle);
         } catch (MucpException e) {
@@ -138,20 +140,20 @@ public abstract class AbstractDriver implements MucpDriver {
             throws MucpException;
 
     /**
-     * 授权步骤，骨架固定执行；默认实现即完整流程。
+     * 授权步骤，final，骨架无条件执行；默认实现即完整流程。
      *
-     * <p>返回 {@link Supplier} 而不是值：Web 这类域的授权态会随续期变化，
-     * 连接必须每次读到最新态。</p>
+     * <p>返回 {@link AuthContext} 值而不是 Supplier：活状态已经在上下文的
+     * {@code stateSource} 里（由 {@link #adopt} 接进句柄），外层再包一层函数
+     * 没有增加表达力，只多一次间接。</p>
      */
-    protected Supplier<AuthContext> authenticate(MucpUrl url, Credential credential, Object handle)
+    protected final AuthContext authenticate(MucpUrl url, Credential credential, Object handle)
             throws MucpException {
         AuthMode mode = authMode();
         if (mode == AuthMode.NONE) {
-            return AuthContext::none;
+            return AuthContext.none();
         }
         if (mode == AuthMode.EMBEDDED) {
-            AuthContext embedded = AuthContext.embedded(embeddedState(url, credential));
-            return () -> embedded;
+            return AuthContext.embedded(embeddedState(url, credential));
         }
         AuthStrategy strategy = strategyFor(url);
         // 建连期是唯一同时持有 URL、凭证、授权态与句柄的地方：续期所需的全部输入在此装配
@@ -160,7 +162,7 @@ public abstract class AbstractDriver implements MucpDriver {
         return adopt(handle, authenticated, credential);
     }
 
-    /** 授权模式：默认走策略；子类改这里才能跳过。 */
+    /** 授权模式：默认走策略；子类改这里才能声明跳过。 */
     protected AuthMode authMode() {
         return AuthMode.LOGIN;
     }
@@ -171,17 +173,25 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     /**
-     * 把授权态装进句柄，并交回连接的实时读取源；默认返回快照。
+     * 把授权态装进句柄的钩子；默认不接句柄，返回快照。
      *
-     * <p>Web 驱动在这里把 Cookie 收进容器、留下策略供续期，读源改为
-     * {@code () -> AuthContext.login(会话当前态, 会话策略)}。</p>
+     * <p>Web 驱动在这里把 Cookie 收进容器，并用 {@link AuthContext#with} 接上
+     * 实时读源与回填出口。它是"状态放哪里"的钩子，不是"要不要授权"的开关。</p>
      */
-    protected Supplier<AuthContext> adopt(Object handle, AuthContext auth, Credential credential) {
-        return () -> auth;
+    protected AuthContext adopt(Object handle, AuthContext auth, Credential credential) {
+        return auth;
     }
 
-    /** 解析链：URL 显式 auth → 域默认 → 无认证。 */
+    /**
+     * 解析链：mock 策略 → URL 显式 auth → 域默认 → 无认证。
+     *
+     * <p>mock 在最前面，因为它是运行时装配决定，不是端点声明；这样任何驱动
+     * 在 mock 下都自动获得一个不联网的授权态，无需覆写 AUTH 步骤。</p>
+     */
     protected AuthStrategy strategyFor(MucpUrl url) {
+        if (runtime.isMock()) {
+            return MockAuthStrategy.INSTANCE;
+        }
         if (strategies == null) {
             return NoAuth.INSTANCE;
         }
@@ -190,9 +200,8 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     /** 构造完整连接：连接只能由骨架产生，子类交不出。 */
-    protected final MucpConnection newConnection(MucpUrl url, Object nativeHandle,
-                                                 Supplier<AuthContext> authSource) {
-        return new DefaultConnection(url, nativeHandle, this, capability, runtime, authSource);
+    protected final MucpConnection newConnection(MucpUrl url, Object nativeHandle, AuthContext auth) {
+        return new DefaultConnection(url, nativeHandle, this, capability, runtime, auth);
     }
 
     /** 凭据定位符：只描述"用的是哪套凭据"，不含任何原文。 */

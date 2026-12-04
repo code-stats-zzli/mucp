@@ -57,7 +57,7 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
         connections.put(id, connection);
         session.setConnection(connection);
         if (connection instanceof DefaultConnection) {
-            ((DefaultConnection) connection).attachSession(session);
+            ((DefaultConnection) connection).attachSessionId(id);
         }
         LOG.info("session opened sessionId={} systemType={} connector={} expiresAt={}",
                 id, session.getSystemType(), session.getConnector(), session.getExpiresAt());

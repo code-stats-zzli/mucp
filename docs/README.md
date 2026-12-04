@@ -68,6 +68,7 @@ docs/
     walkthrough-v1.md       # 运行时全链路：配置加载 → 解析 → 驱动 → 连接 → 授权 → 能力
     architecture.md         # 架构说明
     connector-interface.md  # 连接器接口契约
+    extension-points.md     # 现有扩展点与后续路线
     security.md             # 安全与治理边界
     code-stats-case.md      # CodeStats 实证映射
   schemas/

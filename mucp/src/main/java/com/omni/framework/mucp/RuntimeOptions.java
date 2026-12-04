@@ -17,7 +17,8 @@ import com.omni.framework.mucp.error.MucpException;
  */
 public final class RuntimeOptions {
 
-    private boolean mock = true;
+    /** 默认 LIVE：静默返回假数据不该是安全敏感系统的默认行为；demo 配置显式开启 mock。 */
+    private boolean mock = false;
     private int requestTimeoutMs = 5000;
     private int sessionTtlMinutes = 30;
     private String mcpServer = "mcp://mucp/local";

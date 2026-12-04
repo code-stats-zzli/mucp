@@ -185,14 +185,18 @@ builder.sessionManager().closeAll();
 两条调用路径最终是同一条：`session.invoke(...)` 内部走 `connection.statement().invoke(...)`；
 管理器上没有 `invoke(id, ...)` 与 `connection(id)`，避免同一动作分叉。
 
-**默认 `mock=true`，不联网也不发登录请求**。要连真实目标必须显式关闭：
+**默认 `mock=false`（LIVE）**。内置演示配置 `mucp-default.yml` 与 sample 的 `application.yml`
+显式开启 `mock: true`，所以演示开箱不联网；自己的生产配置保持默认即可：
 
 ```java
-config.runtime().setMock(false);   // 此后驱动会真实登录（Web）或真实建连（DB/SSH/Mail）
+config.runtime().setMock(false);   // LIVE：真实登录（Web）或真实建连（DB/SSH/Mail）
+config.runtime().setMock(true);    // 全流程模拟：策略层返回固定 Cookie，连接器返回预览数据
 ```
 
+mock 不是驱动的分支：授权骨架 `authenticate` 是 final，mock 只是把策略换成 `MockAuthStrategy`。
+
 LIVE 模式下 Web 的登录由骨架执行 `AuthStrategy.login`：真实 POST 到登录地址，
-从 `Set-Cookie` / 响应体取授权态；401/403 时自动续期并重试一次。
+从 `Set-Cookie` / 响应体取授权态；401 时自动续期并重试一次，403 直接按权限不足失败。
 
 ### 5.3 Spring Boot 示例
 
@@ -257,13 +261,13 @@ REST 接口：
 | 加连接器域 | 实现 `ConnectorModule`（连接器 id + 驱动 + 默认授权）并写 `META-INF/services/com.omni.framework.mucp.module.ConnectorModule`；型号清单仍写 YAML |
 | 换 MUCP 驱动类 | YAML `mucpDrivers[].class`；驱动身份（`@MucpDriverBinding` 的 id / connector）不可改 |
 | 远端下发驱动 | `source: download` + `location` / `sha256` / `signature`，双校验通过才 `URLClassLoader` 加载 |
-| 加一类连接器 | `extends AbstractConnector`；必答 `probe` / `describeCapabilities`，有可填充请求时实现 `request()`（默认 null 表示协议内认证），实现四参数 `execute(c, cap, params, AuthRequest)`；必填参数放 `validate()`；能力名写进 manifest 的 `capabilityHint`。授权填充、过期预续期、401 重试与审计由骨架给全，不用写授权代码；登记 SPI，域由 `ConnectorModule` 声明 |
+| 加一类连接器 | `extends AbstractConnector`；必答 `probe` / `describeCapabilities`，有可填充请求时实现 `request()`（默认 null 表示协议内认证），实现四参数 `execute(c, cap, params, AuthRequest)`；必填参数放 `validate()`；能力名写进 manifest 的 `capabilityHint`。授权填充、过期预续期、401 重试、403 直接失败与审计由骨架给全，不用写授权代码；登记 SPI，域由 `ConnectorModule` 声明 |
 | 加授权方式 | 常规站点先试配置：`authStrategies[].template`（form-login / token-exchange / basic / api-key / password）+ `options`，不写 Java。确有协议差异时才 `implements AuthStrategy`（只需 `id` + `login` 一个方法），或继承 `FormLoginStrategy` 覆写 `preLogin` / `postLogin` 中的一个；SPI 文件或 Bean 或配置 `class` 三种注册方式都可 |
 | 加授权携带方式 | 实现 `AuthCarrier`（一个 `carry(AuthRequest, AuthState)`），由 `AuthStrategy#carrier()` 返回；连接器不用改。签名、多个头、query 参数走这条 |
 | 新增连接器域（驱动） | `extends AbstractDriver` 只实现 `openNative` + `closeNative`；授权流程默认继承（LOGIN），协议内已认证写 `authMode() = EMBEDDED`，不认证写 `NONE`。只有在授权态会随续期变化时才写 `adopt()`，把 `AuthContext.with(source, sink)` 接到句柄上 |
 | 改授权续期 | `AuthStrategy#renew` 有默认实现（再登录一次）；需要 refresh_token / 签名轮换就覆写它。续期闭环在 `AuthContext`，连接器与驱动不用改 |
 | 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），返回 `ProbeVerdict`（没看到就留 null），`config.registerProbe(...)` 注册；改判规则不写在探测器里 |
-| 换建连编排 | 换一步：`extends DefaultConnectionBuilder` 覆写对应阶段；换整条：`extends AbstractConnectionBuilder` 实现六阶段，声明 Bean 即替换默认编排 |
+| 换建连编排 | 换一步：`extends DefaultConnectionBuilder` 覆写对应阶段；换整条：`extends AbstractConnectionBuilder` 实现六阶段（含 `settle()` 定稿点），声明 Bean 即替换默认编排 |
 | 改端点输入 | 三种输入（URL 串 / YAML 端点 / url+props）只在 `EndpointSpec` 归一；解析结果是 `EndpointFacts`，唯一出口 `toUrl()` |
 | 改探测结论用法 | 结论是 `ProbeVerdict`（对象传递）；URL 上只有 `probeId / probeConfidence / probeProtocol` 三个只读快照，任何判定都不读它们 |
 | 加识别规则 | `fingerprints.ports` / `fingerprints.services` / `fingerprints.unsupported` |
@@ -281,9 +285,10 @@ docs/
   docs/design-v1.md                 # v1 配置与驱动模型（权威）
   docs/walkthrough-v1.md            # 运行时全链路：配置怎么加载、连接怎么建立
   docs/SPEC-MUCP.md                 # 协议规范
-  docs/architecture.md              # 完整架构设计（组件地图 / 对象模型 / 七阶段 / 两条骨架 / 扩展指南）
+  docs/architecture.md              # 完整架构设计（组件地图 / 对象模型 / 七阶段 + SETTLE / 两条骨架 / 扩展指南）
   docs/design-v3.md                 # v3 演进决策与落地记录（§13 驱动骨架、§15 连接器模板）
   docs/connector-interface.md       # Connector v3.3 契约（七步模板与钩子）
+  docs/extension-points.md          # 现有扩展点 + 后续路线（Observability / DataRef / 版本化）
   docs/security.md                  # 安全边界
   schemas/                          # 消息与清单 schema
   examples/                         # 四类连接器的 manifest 示例

@@ -47,9 +47,9 @@ public class DefaultConnectionBuilder extends AbstractConnectionBuilder {
         return config.probeEngine().probe(ProbeRequest.of(facts, config.runtime()));
     }
 
-    /** 3') 采纳结论：改判规则只在 {@link EndpointFacts#merge}。 */
+    /** 3') SETTLE：改判规则只在 {@link EndpointFacts#merge}，这里只落点。 */
     @Override
-    protected EndpointFacts adopt(EndpointFacts facts, ProbeVerdict verdict) {
+    protected EndpointFacts settle(EndpointFacts facts, ProbeVerdict verdict) {
         return facts.merge(verdict, config.getCatalog());
     }
 

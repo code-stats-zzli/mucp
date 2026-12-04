@@ -22,6 +22,8 @@ import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.connector.support.DefaultConnection;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
+import com.omni.framework.mucp.driver.builtin.BuiltinWebDriver;
+import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -172,10 +174,10 @@ class MucpCoreTest {
             }
 
             @Override
-            protected EndpointFacts adopt(EndpointFacts facts,
-                                          com.omni.framework.mucp.probe.ProbeVerdict verdict) {
-                phases.add("ADOPT");
-                return super.adopt(facts, verdict);
+            protected EndpointFacts settle(EndpointFacts facts,
+                                           com.omni.framework.mucp.probe.ProbeVerdict verdict) {
+                phases.add("SETTLE");
+                return super.settle(facts, verdict);
             }
 
             @Override
@@ -191,7 +193,7 @@ class MucpCoreTest {
         EndpointFacts facts = config.getFacts().get("github");
         assertNotNull(custom.build(facts));
         // 骨架顺序由抽象类固定：覆写只换实现，不改"谁先谁后"
-        assertEquals(Arrays.asList("PROBE", "ADOPT", "CONNECT"), phases);
+        assertEquals(Arrays.asList("PROBE", "SETTLE", "CONNECT"), phases);
     }
 
     @Test
@@ -220,6 +222,8 @@ class MucpCoreTest {
     @Test
     void customDriverInheritsAuthPipelineFromSkeleton() throws Exception {
         MucpConfig config = config();
+        // 直接驱动建连，绕开探测；独立 RuntimeOptions 默认 LIVE，避开 mock 策略装饰
+        RuntimeOptions live = new RuntimeOptions();
         // 不联网的策略：只验证骨架是否真的执行了 AUTH 这一步
         config.authStrategyRegistry().register(new AuthStrategy() {
             @Override
@@ -232,17 +236,10 @@ class MucpCoreTest {
                 return AuthState.of(AuthScheme.API_KEY, "k-123", "X-Corp-Key", null, 0L);
             }
         });
-        MucpCatalog.Driver custom = new MucpCatalog.Driver();
-        custom.setId(TestDriver.TEST_ID);
-        custom.setConnectorId("web-connector");
-        custom.setClassName(TestDriver.class.getName());
-        custom.setSource("classpath");
-        config.getCatalog().addDriver(custom);
-        config.setDriverRegistry(new DefaultDriverRegistry(config));
-
-        MucpConnection connection = new MucpSessionBuilder(config).connect(
-                "mucp:web//localhost:18080?connector=web-connector&driver="
-                        + TestDriver.TEST_ID + "&auth=fixed-key");
+        TestDriver driver = new TestDriver();
+        driver.bind(live, config.authStrategyRegistry(), null);
+        MucpConnection connection = driver.getConnection(
+                MucpUrl.parse("mucp:web//localhost:18080?auth=fixed-key"), null);
 
         // 驱动只实现了 openNative：解析、登录、携带方式全部来自骨架
         assertEquals(AuthMode.LOGIN, connection.auth().mode());
@@ -565,6 +562,50 @@ class MucpCoreTest {
         }
     }
 
+    /** 可控状态序列：锁定骨架对 401 / 403 的分流。 */
+    private static final class RejectionConnector extends AbstractConnector {
+        private final int[] statuses;
+        private int calls;
+        private int renewCalls;
+        private boolean renewResult = true;
+
+        RejectionConnector(int... statuses) {
+            super("web-connector");
+            this.statuses = statuses;
+        }
+
+        @Override
+        public String id() {
+            return "rejection-connector";
+        }
+
+        @Override
+        public ProbeVerdict probe(EndpointFacts facts) {
+            return null;
+        }
+
+        @Override
+        public CapabilityHint describeCapabilities(Endpoint endpoint) {
+            return null;
+        }
+
+        @Override
+        protected CapabilityInvocation execute(MucpConnection connection, String capability,
+                                               Map<String, String> params, AuthRequest request) {
+            int status = statuses[Math.min(calls, statuses.length - 1)];
+            calls++;
+            Map<String, Object> data = new LinkedHashMap<String, Object>();
+            data.put("status", status);
+            return CapabilityInvocation.ok(capability, data);
+        }
+
+        @Override
+        protected boolean renew(MucpConnection connection) {
+            renewCalls++;
+            return renewResult;
+        }
+    }
+
     @Test
     void newConnectorInheritsFullInvokePipelineFromSkeleton() {
         SkeletonConnector connector = new SkeletonConnector();
@@ -573,7 +614,7 @@ class MucpCoreTest {
                 AuthState.of(AuthScheme.BEARER, "tk-1", null, 0L),
                 new FormLoginStrategy("token-header"));
         MucpConnection connection = new DefaultConnection(url, "handle", null, connector,
-                new RuntimeOptions(), () -> auth);
+                new RuntimeOptions(), auth);
 
         CapabilityInvocation result = connection.statement().invoke("fetchPage",
                 Collections.singletonMap("url", "https://example.com"));
@@ -591,6 +632,75 @@ class MucpCoreTest {
         assertFalse(invalid.isSuccess());
         assertThrows(MucpException.class, () -> connection.statement().invoke("noSuch",
                 Collections.singletonMap("url", "https://example.com")));
+    }
+
+    @Test
+    void authRejectionOnlyRetriesOn401() throws Exception {
+        MucpUrl url = MucpUrl.parse("mucp:github://github.com");
+
+        RejectionConnector forbidden = new RejectionConnector(403, 200);
+        MucpConnection c1 = new DefaultConnection(url, "handle", null, forbidden,
+                new RuntimeOptions(), AuthContext.none());
+        CapabilityInvocation denied = c1.statement().invoke("fetchPage");
+        assertFalse(denied.isSuccess());
+        assertTrue(denied.getError().contains("403"));
+        assertEquals(1, forbidden.calls, "403 不重发");
+        assertEquals(0, forbidden.renewCalls, "403 不续期");
+
+        RejectionConnector recovered = new RejectionConnector(401, 200);
+        MucpConnection c2 = new DefaultConnection(url, "handle", null, recovered,
+                new RuntimeOptions(), AuthContext.none());
+        assertTrue(c2.statement().invoke("fetchPage").isSuccess());
+        assertEquals(2, recovered.calls);
+        assertEquals(1, recovered.renewCalls);
+
+        RejectionConnector stillRejected = new RejectionConnector(401, 401);
+        MucpConnection c3 = new DefaultConnection(url, "handle", null, stillRejected,
+                new RuntimeOptions(), AuthContext.none());
+        CapabilityInvocation failed = c3.statement().invoke("fetchPage");
+        assertFalse(failed.isSuccess());
+        assertTrue(failed.getError().contains("first=401, second=401"));
+        assertEquals(2, stillRejected.calls, "只重试一次");
+        assertEquals(1, stillRejected.renewCalls);
+    }
+
+    @Test
+    void mockUsesStrategyWithoutOverridingAuthenticate() throws Exception {
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+        MucpSession session = builder.build(config.getFacts().get("github"));
+        MucpConnection connection = session.connection();
+
+        assertEquals(AuthMode.LOGIN, connection.auth().mode());
+        assertEquals("mock", connection.auth().strategy().id());
+        assertEquals(AuthScheme.COOKIE, connection.auth().state().scheme());
+        assertEquals("mucp-mock-session=1", connection.auth().state().value());
+
+        assertThrows(NoSuchMethodException.class, () -> BuiltinWebDriver.class.getDeclaredMethod(
+                "authenticate", MucpUrl.class, Credential.class, Object.class));
+        assertTrue(java.lang.reflect.Modifier.isFinal(AbstractDriver.class
+                .getDeclaredMethod("authenticate", MucpUrl.class, Credential.class, Object.class)
+                .getModifiers()));
+
+        builder.sessionManager().closeAll();
+        config.close();
+    }
+
+    @Test
+    void connectionHoldsSessionIdNotSessionObject() throws Exception {
+        MucpConfig config = config();
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+        MucpSession session = builder.build(config.getFacts().get("github"));
+        MucpConnection connection = session.connection();
+
+        assertEquals(session.getSessionId(), connection.sessionId());
+        assertThrows(NoSuchFieldException.class,
+                () -> DefaultConnection.class.getDeclaredField("session"));
+        assertThrows(NoSuchMethodException.class,
+                () -> MucpConnection.class.getDeclaredMethod("session"));
+
+        builder.sessionManager().closeAll();
+        config.close();
     }
 
     @Test

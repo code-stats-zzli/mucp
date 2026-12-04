@@ -1,16 +1,11 @@
 package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.AuthContext;
-import com.omni.framework.mucp.auth.AuthScheme;
-import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.web.WebSession;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
-import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
-
-import java.util.function.Supplier;
 
 /**
  * Web 内置驱动：建独立会话容器，登录交给骨架的授权步骤。
@@ -47,29 +42,16 @@ public class BuiltinWebDriver extends AbstractDriver {
         return new WebSession(url);
     }
 
-    /** mock 不发起真实登录，其余交给骨架的默认授权流程。 */
-    @Override
-    protected Supplier<AuthContext> authenticate(MucpUrl url, Credential credential, Object handle)
-            throws MucpException {
-        if (runtime().isMock()) {
-            AuthState mock = AuthState.of(AuthScheme.COOKIE, "mucp-mock-session=1",
-                    "tokenref://web/" + url.getHost(), 0L);
-            return adopt(handle, AuthContext.login(mock, null), credential);
-        }
-        return super.authenticate(url, credential, handle);
-    }
-
     /**
      * Web 特有：授权态活在本连接的容器里。
      * 这里只把状态读源和回填出口接到上下文上——续期本身由 {@link AuthContext#renew()} 完成，
-     * 连接器不需要认识会话容器。
+     * 连接器不需要认识会话容器；授权是否执行由 final 的骨架决定，本驱动无从干预。
      */
     @Override
-    protected Supplier<AuthContext> adopt(Object handle, AuthContext auth, Credential credential) {
+    protected AuthContext adopt(Object handle, AuthContext auth, Credential credential) {
         WebSession session = (WebSession) handle;
         session.login(auth.snapshot(), auth.strategy(), credential);
-        AuthContext live = auth.with(session::authState, session::refresh);
-        return () -> live;
+        return auth.with(session::authState, session::refresh);
     }
 
     @Override

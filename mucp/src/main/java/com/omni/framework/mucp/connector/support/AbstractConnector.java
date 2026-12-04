@@ -8,7 +8,6 @@ import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectorManifest;
-import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.probe.ProbeVerdict;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,7 +27,7 @@ import java.util.Map;
  *     ├─ request(...)                       子类钩子：描述"要发什么"，默认 null
  *     ├─ carryAuth(...)                     授权步骤，骨架执行（值放哪里由策略决定）
  *     ├─ execute(..., request)              子类钩子：发一次请求
- *     ├─ 401 续期重试一次                    授权步骤，骨架执行
+ *     ├─ 403 直接失败；401 续期重试一次      授权步骤，骨架执行
  *     └─ 回填 sessionId / connectorId / 耗时 + 审计
  * </pre>
  *
@@ -142,15 +141,21 @@ public abstract class AbstractConnector implements Connector {
             throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED,
                     "连接器 " + id() + " 未返回能力结果: " + capability);
         }
-        if (authRejected(result) && renew(connection)) {
-            // 服务端不认这份授权：重取授权态、重建请求、只重试一次
+        int rejection = authRejectionStatus(result);
+        if (rejection == 403) {
+            // 已认证但无权限：续期改变不了授权级别，直接如实失败
+            return record(connection, capability, forbidden(capability, result), started);
+        }
+        if (rejection == 401 && renew(connection)) {
+            // 凭证过期：重取授权态、重建请求、只重试一次
             AuthRequest retry = request(connection, capability, safeParams);
             if (retry != null) {
                 carryAuth(connection, retry);
             }
             CapabilityInvocation again = execute(connection, capability, safeParams, retry);
             if (again != null) {
-                result = again;
+                result = authRejectionStatus(again) == 401
+                        ? authFailed(capability, again) : again;
             }
         }
         return record(connection, capability, result, started);
@@ -196,18 +201,46 @@ public abstract class AbstractConnector implements Connector {
                 "连接器 " + id() + " 不支持能力: " + capability);
     }
 
-    /** 请求被服务端拒绝：默认看结果里的 status 是否为 401 / 403。 */
+    /**
+     * 请求被服务端拒绝：只有 401 代表凭证过期、值得续期。
+     *
+     * <p>403 是"已认证但无权限"，续期再多次也不会变；它由骨架直接转成明确失败，
+     * 不会再调用 {@link #renew}。Override 本方法可自定义拒绝判定，但骨架仍以
+     * status 区分 401 / 403 两条路径。</p>
+     */
     protected boolean authRejected(CapabilityInvocation result) {
-        Object data = result.getData();
+        return authRejectionStatus(result) == 401;
+    }
+
+    /** 从结果数据里读出 401 / 403；其他值一律 0（不是授权拒绝）。 */
+    private static int authRejectionStatus(CapabilityInvocation result) {
+        Object data = result == null ? null : result.getData();
         if (!(data instanceof Map)) {
-            return false;
+            return 0;
         }
         Object status = ((Map<?, ?>) data).get("status");
         if (!(status instanceof Number)) {
-            return false;
+            return 0;
         }
         int code = ((Number) status).intValue();
-        return code == 401 || code == 403;
+        return code == 401 || code == 403 ? code : 0;
+    }
+
+    /** 403 直接失败，保留原始 data 供排障，但不再标成功。 */
+    private static CapabilityInvocation forbidden(String capability, CapabilityInvocation source) {
+        CapabilityInvocation failure = CapabilityInvocation.fail(capability,
+                MucpErrorCode.MUCP_AUTH_FAILED.name() + ": 权限不足 (HTTP 403)，续期不会改变授权级别");
+        failure.setData(source.getData());
+        return failure;
+    }
+
+    /** 续期后仍 401：明确失败并留下两次状态，不静默拿第二次结果当成功。 */
+    private static CapabilityInvocation authFailed(String capability, CapabilityInvocation second) {
+        CapabilityInvocation failure = CapabilityInvocation.fail(capability,
+                MucpErrorCode.MUCP_AUTH_FAILED.name()
+                        + ": 续期后仍被拒绝 (first=401, second=401)");
+        failure.setData(second.getData());
+        return failure;
     }
 
     /** 请求前发现授权已过期：先续一次，避免打一次注定失败的请求。 */
@@ -248,15 +281,14 @@ public abstract class AbstractConnector implements Connector {
     /** 回填元信息与审计：骨架独占，子类无法跳过。 */
     private CapabilityInvocation record(MucpConnection connection, String capability,
                                         CapabilityInvocation invocation, long started) {
-        MucpSession session = connection.session();
-        if (session != null) {
-            invocation.setSessionId(session.getSessionId());
+        String sessionId = connection.sessionId();
+        if (sessionId != null) {
+            invocation.setSessionId(sessionId);
         }
         invocation.setConnectorId(id());
         invocation.setElapsedMs(System.currentTimeMillis() - started);
         LOG.info("capability invoke session={} connector={} capability={} success={}",
-                session == null ? null : session.getSessionId(), id(), capability,
-                invocation.isSuccess());
+                sessionId, id(), capability, invocation.isSuccess());
         return invocation;
     }
 

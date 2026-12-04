@@ -198,9 +198,9 @@ public final MucpConnection build(EndpointSpec spec)            → build(resolv
 public final MucpConnection build(EndpointFacts facts) {
     long started = System.currentTimeMillis();
     ProbeVerdict verdict     = probe(facts);                        // 3 PROBE
-    EndpointFacts merged     = adopt(facts, verdict);               // 3' 采纳结论
+    EndpointFacts merged     = settle(facts, verdict);              // 3' SETTLE：定稿
     DriverDescriptor desc    = verify(merged);                      // 4 VERIFY
-    MucpDriver driver        = load(desc);                          // 5 LOAD
+    MucpDriver driver        = lookupDriver(desc);                   // 5 LOAD
     MucpConnection connection = connect(merged, verdict, driver);    // 6 CONNECT
     logBuilt(merged, verdict, desc, started);
     return connector;
@@ -212,9 +212,9 @@ public final MucpConnection build(EndpointFacts facts) {
 public class DefaultConnectionBuilder extends AbstractConnectionBuilder {
     @Override protected EndpointFacts resolve(EndpointSpec spec) { return EndpointResolver.resolve(spec, config.getCatalog()); }
     @Override protected ProbeVerdict probe(EndpointFacts facts)  { return config.probeEngine().probe(...); }
-    @Override protected EndpointFacts adopt(EndpointFacts f, ProbeVerdict v) { return f.merge(v, config.getCatalog()); }
+    @Override protected EndpointFacts settle(EndpointFacts f, ProbeVerdict v) { return f.merge(v, config.getCatalog()); }
     @Override protected DriverDescriptor verify(EndpointFacts f) { ...签名校验... }
-    @Override protected MucpDriver load(DriverDescriptor d)      { return MucpDriverManager.driver(d.getId()); }
+    @Override protected MucpDriver lookupDriver(DriverDescriptor d) { return MucpDriverManager.driver(d.getId()); }
     @Override protected MucpConnection connect(...)               { return driver.getConnection(encode(f, v), credential(f)); }
 }
 ```
@@ -225,7 +225,7 @@ public class DefaultConnectionBuilder extends AbstractConnectionBuilder {
 |---|---|---|
 | T1 归一 | `spec(url, props)` | 抽象层给默认实现（`adhoc`），可覆写来源名 |
 | T2 解析 | `resolve(spec)` | 纯函数 |
-| 合并结论 | `adopt(facts, verdict)` | 默认实现的 merge 仍是唯一规则入口 |
+| 合并结论 | `settle(facts, verdict)` | 唯一改判落点；默认实现的 merge 仍是唯一规则入口 |
 | T3 编码 | `encode(facts, verdict)` | 默认实现私有：`facts.toUrl()` + 探测快照 |
 | 凭证解析 | `credential(facts)` | 默认实现私有：坐标 → 值 |
 
@@ -401,7 +401,7 @@ public final class DatabaseModule implements ConnectorModule {
 
 - `ResolvedEndpoint` → `EndpointFacts`：删 `protocol/send*`，`driverClassName` 归位，加 `merge(verdict)`。
 - `SystemDescriptor` → `ProbeVerdict`：`null` 表示不表态，`recognized` 显式化。
-- 合并规则从 `DefaultConnectionBuilder.adopt()` 移进 `EndpointFacts.merge()`。
+- 合并规则从 `DefaultConnectionBuilder.settle()` 移进 `EndpointFacts.merge()`。
 
 **验证**：新增三个用例——置信度 90 改判连接器、置信度 50 只补版本、显式 connector 不被覆盖。
 
@@ -458,7 +458,7 @@ public final class DatabaseModule implements ConnectorModule {
 | T2 解析 | `EndpointResolver.resolve(spec, catalog)` | 删掉 `resolve(key, url, props, catalog)` 重载；纯函数 |
 | T3 编码 | `EndpointFacts.toUrl()` + `MucpUrl.Builder` | 字段有名，取代 7 个同类型参数的 `withResolved` |
 | 探测结论 | `probe.ProbeVerdict` | 取代 `message.SystemDescriptor`；null = 不表态 |
-| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `DefaultConnectionBuilder.adopt()` 移入，builder 不再判归属 |
+| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `DefaultConnectionBuilder.settle()` 移入，builder 不再判归属 |
 | URL 快照 | `ProbeReport.apply` 只写 3 个字段 | 删掉 evidence / capabilities / version 的 URL 编码 |
 | 驱动类名通道 | 删除 | `AbstractDriver.getConnection` 只读 `load()`，URL 不再带 `driverClass` |
 | 编排器形态 | `builder.AbstractConnectionBuilder` | 三段入口 final；六阶段 protected 抽象方法；骨架只做阶段调用 |
@@ -653,8 +653,9 @@ authExpiresAt / isAuthorized`），其中 4 个是 `authInfo()` 的字段转发�
 `nativeHandle != null`（恒为 true）。现在收敛为 1 个；无认证统一用 `AuthContext.none()`，
 不再有 `null` / `none()` / `isNone()` 三套表达。
 
-授权态仍活在句柄里（续期只更新句柄），连接通过构造时注入的 `Supplier<AuthContext>`
-读取——不再 `instanceof` 探测"句柄有没有实现某个接口"，`LoginAware` 标记接口随之删除。
+授权态仍活在句柄里（续期只更新句柄），连接持有构造时注入的 `AuthContext` 值，
+由它的 `stateSource` 实时读取——不再 `instanceof` 探测"句柄有没有实现某个接口"，
+`LoginAware` 标记接口随之删除；外层 `Supplier<AuthContext>` 也已删除。
 
 ---
 
@@ -677,12 +678,13 @@ v3.2 里授权是 Web 驱动的私有流程：`BuiltinWebDriver` 自己取策略
 public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
     Class<?> driverClass = load();                              // LOAD
     Object handle = openNative(driverClass, url, credential);    // CONNECT：子类唯一钩子
-    Supplier<AuthContext> auth = authenticate(url, credential, handle);   // AUTH：骨架执行
+    AuthContext auth = authenticate(url, credential, handle);             // AUTH：final，骨架执行
     return newConnection(url, handle, auth);                     // 连接必然带授权上下文
 }
 ```
 
-`newConnection` 是 final，驱动拿不到构造连接的权限——"绕过授权拼一个连接"在类型层面不成立。
+`authenticate` 与 `newConnection` 都是 final，驱动拿不到构造连接或跳过 AUTH 的权限——
+"绕过授权拼一个连接"在类型层面不成立。mock 也走策略装饰（`MockAuthStrategy`），不覆写 AUTH。
 认证失败时骨架负责回收已建句柄。
 
 ### 13.3 三种模式，跳过是一次声明
@@ -771,8 +773,11 @@ public final CapabilityInvocation invoke(MucpConnection connection, String capab
     if (request != null) carryAuth(connection, request);                  // 6 骨架：授权落位
     CapabilityInvocation result = execute(connection, capability, safeParams, request);
 
-    if (authRejected(result) && renew(connection)) {                      // 7 骨架：续期重试一次
-        // 重建 request → 重新 carryAuth → 再执行一次
+    if (authRejectionStatus(result) == 403) {                              // 7a 权限不足，不续期
+        return record(connection, capability, forbidden(capability, result), started);
+    }
+    if (authRejected(result) && renew(connection)) {                      // 7b 401 续期重试一次
+        // 重建 request → 重新 carryAuth → 再执行一次；仍 401 则明确失败
     }
     return record(connection, capability, result, started);               // 回填 + 审计
 }
@@ -786,7 +791,7 @@ public final CapabilityInvocation invoke(MucpConnection connection, String capab
 | `request` | null（无请求对象） | Web |
 | `carryAuth` | final，调 `auth().carry` | 不可覆写 |
 | `execute(conn,cap,params,request)` | 桥到旧三参数 | 四个内置连接器 |
-| `authRejected` | data.status ∈ {401,403} | 无需 |
+| `authRejected` | data.status == 401（403 直接失败） | 无需 |
 | `renew` | `auth().renew()` | 无需 |
 | `record` | private | 不可覆写 |
 

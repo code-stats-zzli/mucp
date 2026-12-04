@@ -1,7 +1,7 @@
 # MUCP 架构设计（完整版）
 
 > 本文描述的是**当前代码**，不是目标愿景。最后同步：2026-12-04。
-> 术语基线：v3.3（七阶段控制流 + 驱动四步模板 + 连接器七步模板 + 授权闭环）。
+> 术语基线：v3.4（七阶段 + SETTLE 定稿点 + 驱动四步模板 + 连接器七步模板 + 授权闭环）。
 > 与设计稿的关系：`design-v3.md` 记录演进决策，本文记录**系统现在怎么工作**。
 
 ---
@@ -31,7 +31,7 @@ MUCP 是**接入控制面**，位于 Agent / MCP 与原生协议之间。它只�
 ├──────────────────────────────────────────────────────────────┤
 │ MUCP Runtime（接入控制层，本仓库）                             │
 │   MucpSessionBuilder     唯一上层入口                         │
-│   AbstractConnectionBuilder  PARSE→RESOLVE→PROBE→VERIFY→LOAD→CONNECT │
+│   AbstractConnectionBuilder  PARSE→RESOLVE→PROBE→SETTLE→VERIFY→LOAD→CONNECT │
 │   MucpDriver             建连 + 授权（骨架固定四步）             │
 │   Connector              能力执行（骨架固定七步）               │
 │   MucpSessionManager     会话注册与生命周期                     │
@@ -52,8 +52,10 @@ MUCP 是**接入控制面**，位于 Agent / MCP 与原生协议之间。它只�
 | 谁发请求 | 驱动 / 连接器 | 连接器（用原生句柄） |
 | MUCP 是否代理 | — | **禁止**。代理即退化为网关 |
 
-`CapabilityInvocation.data` 是数据面结果的**摘要预览**（如 `bodyPreview` 截断 2048 字节），
-不是数据面本身。原始响应留在原生句柄与调用现场。
+`CapabilityInvocation.data` 是**一次能力调用的结果对象**，不是另开的数据面通道：
+Web 域返回 `bodyPreview`（截断 2048 字节），数据库域返回最多 100 行结果，邮件域返回邮件列表。
+原始响应仍留在原生句柄与调用现场，MUCP 不建立持续的数据面代理。
+是否引入 `DataRef` 供跨进程 Adapter 分页拉取完整结果，属于后续扩展点，见 `extension-points.md`。
 
 ### 1.4 与策略层的关系
 
@@ -85,7 +87,7 @@ MUCP 只提供 `highRisk()` 标记与审计日志，高危操作是否审批由�
 | `builder` | 建连编排与上层入口 | `AbstractConnectionBuilder`, `DefaultConnectionBuilder`, `MucpSessionBuilder` |
 | `connector` | 能力契约、连接门面与内置连接器 | `Connector`, `MucpConnection`, `CapabilityStatement`, `AbstractConnector`, `DefaultConnection`, `DefaultCapabilityStatement`, `WebConnector` 等 |
 | `auth` | 授权契约与实现 | `AuthStrategy`, `AuthCarrier`, `AuthRequest`, `AuthState`, `AuthContext`, `AuthScheme`, `AuthMode`, `AuthStrategyRegistry`, `Credential`, `CredentialVault` |
-| `auth.support` | 参数化策略模板 | `AbstractAuthStrategy`, `FormLoginStrategy`, `TokenExchangeStrategy`, `BasicStrategy`, `PasswordStrategy`, `ApiKeyStrategy`, `DefaultAuthStrategies` |
+| `auth.support` | 参数化策略模板与 mock 策略 | `AbstractAuthStrategy`, `FormLoginStrategy`, `TokenExchangeStrategy`, `BasicStrategy`, `PasswordStrategy`, `ApiKeyStrategy`, `MockAuthStrategy`, `DefaultAuthStrategies` |
 | `auth.handshake` | 登录握手报文（策略内部） | `LoginForm`, `LoginResponse` |
 | `message` | 协议消息与值对象 | `MucpSession`, `CapabilityInvocation`, `ConnectorManifest`, `CapabilityHint`, `Endpoint`, `CapabilityHandoff` |
 | `session` | 会话注册与生命周期 | `MucpSessionManager`, `DefaultMucpSessionManager` |
@@ -137,7 +139,13 @@ MucpUrl（L3 传输格式）
 | T3 | Facts → `MucpUrl` | `EndpointFacts.toUrl` |
 
 `EndpointFacts.merge` 的改判规则：置信度 ≥70 改判；30–70 只补版本/首页；用户显式指定的字段永不被覆盖。
-探测证据**不编码进 URL**，只在 `ProbeReport` 快照里留痕。
+
+RESOLVE 产出的是**草稿 Facts**（字段带 `sources`）；`3' SETTLE` 调用 `merge(verdict, catalog)` 产出**定稿 Facts**，
+之后 VERIFY / LOAD / CONNECT 只看定稿。两者是同一个类型、不同生命周期状态，不另设 `FactsDraft` 类。
+
+探测证据**不编码进 URL**：`ProbeReport` 只把 `probeId / confidence / protocol` 三个只读标签写进 URL，
+完整 `ProbeVerdict`（含 evidence）在编排期由 `AbstractConnectionBuilder.logBuilt` 输出；
+需要长期留痕时覆写该方法接审计系统，连接对象不携带原始证据。
 
 ### 3.2 一次连接的完整对象链
 
@@ -148,9 +156,9 @@ MucpUrl（L3 传输格式）
 | `Credential` | 建连期从 Vault 解析注入 | ref / type / username / secret（内存） | 不进入 Agent 上下文，不落日志 |
 | `AuthState` | 建连时产生，续期时替换 | 方案 / 值 / 头名 / tokenRef / 有效期 | 凭证原文 |
 | `AuthContext` | 随连接存活 | 当前态 + 携带方式 + 模式 + 续期输入 + 回填出口 | 对外暴露凭证（无 getter） |
-| `MucpConnection` | 会话期间 | 原生句柄 + `AuthContext` + 元信息 | 不执行能力、不持有会话注册表 |
+| `MucpConnection` | 会话期间 | 原生句柄 + `AuthContext` + 元信息 + `sessionId` 字符串 | 不执行能力、不持有会话对象或注册表 |
 | `CapabilityStatement` | 每次调用新建 | 绑定一条连接 | 不跨连接复用 |
-| `CapabilityInvocation` | 每次调用返回 | 能力名 / 成功标志 / data 摘要 / 审计字段 | 原始大响应体 |
+| `CapabilityInvocation` | 每次调用返回 | 能力名 / 成功标志 / 本次结果 data / 审计字段 | 持续的数据面通道 |
 | `MucpSession` | 会话期间 | 会话元信息 + 一条活连接 | 不持有注册表（所以 `close` 在管理器） |
 
 ### 3.3 唯一写入点矩阵
@@ -162,6 +170,7 @@ MucpUrl（L3 传输格式）
 | 探测证据 | `ProbeVerdict` | `ProbeReport`（URL 快照） |
 | 授权值 | `AuthStrategy.login` / `renew` | `AuthContext.state()` |
 | 授权位置 | `AuthCarrier.carry` | `AuthRequest` |
+| 会话 id | `MucpSessionManager.open` | `DefaultConnection.attachSessionId` → `AbstractConnector.record` |
 | 审计字段 | `AbstractConnector.record` | `CapabilityInvocation` |
 
 ---
@@ -174,9 +183,10 @@ MucpUrl（L3 传输格式）
 |---|---|---|---|
 | 0 ASSEMBLE | `MucpAssembler` | 代码声明的四域模块 → 合并进目录 | 校验失败启动即报错 |
 | 1 PARSE | `EndpointSpec.of` | hint/url/props → Spec | `MUCP_URL_INVALID` |
-| 2 RESOLVE | `EndpointResolver` | Spec → Facts（查目录、合并策略） | `MUCP_PROTOCOL_UNKNOWN` |
-| 3 PROBE | `ProbeEngine` | Facts → `ProbeVerdict` | 探测失败不阻断，落 unknown |
-| 4 VERIFY | `IntegrityVerifier` | 驱动描述 → 哈希/签名校验 | `MUCP_CONNECTOR_INTEGRITY_FAILED` |
+| 2 RESOLVE | `EndpointResolver` | Spec → FactsDraft（查目录、合并策略） | `MUCP_PROTOCOL_UNKNOWN` |
+| 3 PROBE | `ProbeEngine` | FactsDraft → `ProbeVerdict`（只读） | 探测失败不阻断，落 unknown |
+| 3' SETTLE | `AbstractConnectionBuilder.settle` | (Draft, Verdict) → Facts 定稿 | 不抛错；merge 是唯一改判点 |
+| 4 VERIFY | `IntegrityVerifier` | 定稿 Facts 的驱动描述 → 哈希/签名校验 | `MUCP_CONNECTOR_INTEGRITY_FAILED` |
 | 5 LOAD | `MucpDriver.load` | 驱动类名 → `Class<?>`（缓存一次） | 类加载失败 → 建连失败 |
 | 6 CONNECT | `AbstractDriver.getConnection` | URL + Credential → `MucpConnection` | `MUCP_AUTH_*` |
 | 7 SESSION | `MucpSessionManager.open` | Connection → `MucpSession` | `MUCP_SESSION_EXPIRED` |
@@ -199,9 +209,9 @@ MucpUrl（L3 传输格式）
 public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
     Class<?> driverClass = load();                                   // 1 LOAD
     Object handle = openNative(driverClass, url, credential);         // 2 CONNECT：子类唯一钩子
-    Supplier<AuthContext> auth;
+    AuthContext auth;
     try {
-        auth = authenticate(url, credential, handle);                 // 3 AUTH：骨架无条件执行
+        auth = authenticate(url, credential, handle);                 // 3 AUTH：final，无条件执行
     } catch (MucpException e) {
         close(handle);                                                // 认证失败回收句柄
         throw e;
@@ -213,29 +223,33 @@ public final MucpConnection getConnection(MucpUrl url, Credential credential) th
 }
 ```
 
-`newConnection` 也是 `final`。驱动只能交原生句柄，**在类型层面无法拼出一个绕过授权的连接**。
+`authenticate` 与 `newConnection` 都是 `final`。驱动只能交原生句柄、只能通过 `authMode()` 声明跳过，
+**在类型层面无法拼出一个绕过授权的连接**。mock 也不例外：它走的是 `MockAuthStrategy`，不是 `authenticate` 的覆写。
 
 ### 5.2 AUTH 子步骤
 
 ```java
-protected Supplier<AuthContext> authenticate(MucpUrl url, Credential credential, Object handle)
+protected final AuthContext authenticate(MucpUrl url, Credential credential, Object handle)
         throws MucpException {
     AuthMode mode = authMode();
     if (mode == AuthMode.NONE) {
-        return AuthContext::none;
+        return AuthContext.none();
     }
     if (mode == AuthMode.EMBEDDED) {
-        AuthContext embedded = AuthContext.embedded(embeddedState(url, credential));
-        return () -> embedded;
+        return AuthContext.embedded(embeddedState(url, credential));
     }
-    AuthStrategy strategy = strategyFor(url);                       // 解析链
+    AuthStrategy strategy = strategyFor(url);                       // mock → URL → 域默认 → none
     AuthContext authenticated = AuthContext.login(
             strategy.login(url, credential), strategy, url, credential);
     return adopt(handle, authenticated, credential);
 }
 ```
 
-返回 `Supplier<AuthContext>` 而不是值：Web 的授权态随续期变化，连接每次都要读到最新态。
+返回 `AuthContext` 值：活状态由 `AuthContext.stateSource` 提供（`with(source, sink)` 接进句柄），
+外层再包 `Supplier<AuthContext>` 不会多表达任何东西，只会多一次间接。
+
+`strategyFor()` 在 `runtime.isMock()` 时返回 `MockAuthStrategy`：固定 Cookie 串、不发登录请求。
+它是授权子系统里的策略，不接触连接与请求；LIVE 与 mock 走同一条骨架路径。
 
 ### 5.3 三种授权模式
 
@@ -261,8 +275,7 @@ Web 驱动的 `adopt` 是整个体系里唯一把授权态接进句柄的地方�
 ```java
 WebSession session = (WebSession) handle;
 session.login(auth.snapshot(), auth.strategy(), credential);
-AuthContext live = auth.with(session::authState, session::refresh);
-return () -> live;
+return auth.with(session::authState, session::refresh);
 ```
 
 `with(source, sink)` 给上下文接上"从哪读"和"往哪写"，续期因此不需要认识 `WebSession`。
@@ -303,8 +316,12 @@ public final CapabilityInvocation invoke(MucpConnection connection, String capab
     AuthRequest request = request(connection, capability, safeParams);   // 4 组请求
     if (request != null) carryAuth(connection, request);                  // 5 授权携带（骨架固定）
     CapabilityInvocation result = execute(connection, capability, safeParams, request); // 6 执行
-    if (authRejected(result) && renew(connection)) {                      // 7 401 续期重试一次
-        // 重建请求 → 重新携带 → 再执行一次
+    int rejection = authRejectionStatus(result);
+    if (rejection == 403) {                                                // 7a 权限不足，不续期
+        return record(connection, capability, forbidden(capability, result), started);
+    }
+    if (rejection == 401 && renew(connection)) {                           // 7b 凭证过期，重试一次
+        // 重建请求 → 重新携带 → 再执行一次；仍 401 则明确失败
     }
     return record(connection, capability, result, started);               // 回填 + 审计
 }
@@ -314,7 +331,7 @@ public final CapabilityInvocation invoke(MucpConnection connection, String capab
 
 ```text
 连接校验 → 能力名 → 参数 → 过期预续期 → request → carryAuth
-        → execute → 401 判定 → 续期重试 → record
+        → execute → 401/403 判定 → 403 直接失败 / 401 续期重试一次 → record
 ```
 
 ### 6.2 钩子清单
@@ -327,7 +344,7 @@ public final CapabilityInvocation invoke(MucpConnection connection, String capab
 | `request(conn, cap, params)` | `null` | Web | 返回 `null` 表示本域没有可填充请求 |
 | `carryAuth(conn, req)` | `final`，调 `auth().carry` | 不可覆写 | 骨架固定执行 |
 | `execute(conn, cap, params, req)` | 桥到旧三参数 | 四个内置连接器 | 发一次请求 |
-| `authRejected(result)` | data.status ∈ {401,403} | 一般不用 | 判定是否被服务端拒绝 |
+| `authRejected(result)` | data.status == 401 | 一般不用 | 403 不算过期，骨架直接失败不续期 |
 | `renew(conn)` | 调 `auth().renew()` | 一般不用 | 无策略时空操作 |
 | `record(...)` | `private` | 不可覆写 | 回填 sessionId/connectorId/耗时 + 审计 |
 
@@ -372,19 +389,23 @@ public class MqConnector extends AbstractConnector {
 }
 ```
 
-**零行授权代码**即获得：能力校验、参数校验入口、授权填充、过期预续期、401 重试、审计回填。
+**零行授权代码**即获得：能力校验、参数校验入口、授权填充、过期预续期、401 重试、403 明确失败、审计回填。
 契约测试 `newConnectorInheritsFullInvokePipelineFromSkeleton` 用一个只实现两个钩子的夹具锁定这一点。
 
-### 6.5 401 重试的精确语义
+### 6.5 401 / 403 的精确语义
 
-1. 第一次 `execute` 返回 `data.status = 401/403`；
-2. 骨架判 `authRejected = true`，调 `renew()`；
-3. `renew()` 通过 `AuthContext` 调策略 `renew`，结果回填句柄；
-4. 骨架重新 `request()`（因此拿到新 Cookie / 新签名）、重新 `carryAuth()`；
-5. 再执行一次；**无论第二次结果如何都不再重试**；
-6. 两次结果以第二次为准，审计只记一条调用。
+**401 = 凭证过期，可续期**：
 
-`renew()` 返回 `false`（无策略 / 失败）时保留第一次结果，不重试。
+1. 第一次 `execute` 返回 `data.status = 401`，`authRejected(result) = true`；
+2. 骨架调 `renew()`，通过 `AuthContext` 调策略 `renew`，结果回填句柄；
+3. 骨架重新 `request()`（拿到新 Cookie / 新签名）、重新 `carryAuth()`，再执行一次；
+4. **只重试一次**；第二次不再是 401 就以第二次结果为准；
+5. 第二次仍 401 时，骨架返回 `MUCP_AUTH_FAILED` 失败并在 error 中保留 `first=401, second=401`；
+6. `renew()` 返回 `false`（无策略 / 失败）时保留第一次结果，不重试。
+
+**403 = 已认证但无权限，不续期**：骨架直接返回 `CapabilityInvocation.fail`，error 标明
+`MUCP_AUTH_FAILED: 权限不足 (HTTP 403)`，原始 data 保留供排障；一次 renew 都不做。
+这样"续期失败"和"权限不足"在审计里不会长得一样。
 
 ---
 
@@ -402,6 +423,9 @@ public class MqConnector extends AbstractConnector {
 `AuthScheme`：`COOKIE(form-cookie)` / `BEARER(token-header)` / `BASIC(basic)` /
 `API_KEY(api-key)` / `PASSWORD(password)` / `CUSTOM(custom)` / `NONE(none)`。
 `of(String)` 精确匹配，未知值抛异常——不再用 `contains` 猜。
+
+**`CUSTOM` 必须配自定义 `AuthCarrier`**：否则 `SchemeCarrier` 会抛 `MUCP_AUTH_FAILED`，
+不会静默发出一个没带授权值的请求。策略的 `carrier()` 默认按方案查表，自定义携带方式必须显式覆写它。
 
 ### 7.2 策略 SPI：一个必答方法
 
@@ -518,14 +542,14 @@ AuthStrategy resolve(MucpUrl url) {
 | `DriverManager` | `MucpDriverManager` / `DriverRegistry` | 静态表 + 目录注册 |
 | `Connection` | `MucpConnection` | 只管连接与关闭，持有原生句柄，交出授权上下文 |
 | `Statement` | `CapabilityStatement` | 持有连接，`invoke` / `capabilities` / 独立 `close` |
-| `ResultSet` | `CapabilityInvocation` | 一次调用的结果摘要 |
+| `ResultSet` | `CapabilityInvocation` | 一次调用的结果对象（Web 域按预览截断） |
 
 ### 8.2 MucpConnection 的方法面
 
 ```text
 id() url() endpoint() systemType() connectorType() system()
 auth()  authState()                        // 授权只交出上下文，不摊平字段
-session()  nativeHandle()  statement()
+sessionId()  nativeHandle()  statement()
 isOpen()  close()
 ```
 
@@ -545,8 +569,9 @@ isOpen()  close()
 `close` 留在管理器的原因：TTL 回收与 `closeAll` 需要注册表；若 `session.close()` 要真正注销，
 会话必须反向依赖管理器，形成分层倒置。调用方写 `manager.close(session.getSessionId())`。
 
-`MucpSession` 与 `MucpConnection` 是单向引用：连接持有会话用于审计回填，会话持有连接用于能力调用；
-会话不把自己注册回连接。
+`MucpSession` 与 `MucpConnection` 是单向引用：**会话持有连接**用于能力调用；连接只持有
+`sessionId` 字符串用于审计回填，不持有会话对象。会话注册时由 `MucpSessionManager` 把 id
+写进连接，连接不反向注册自己，对象图是 DAG。
 
 ---
 
@@ -572,22 +597,25 @@ isOpen()  close()
 | 对象 | 回答的问题 | 典型字段 |
 |---|---|---|
 | `MucpConfig` | 连什么、用什么凭证、什么策略 | catalog / endpoints / credentials / authStrategies |
-| `RuntimeOptions` | 怎么运行 | `mock`（默认 `true`）/ requestTimeoutMs / sessionTtlMs / 签名密钥 |
+| `RuntimeOptions` | 怎么运行 | `mock`（默认 `false`）/ requestTimeoutMs / sessionTtlMs / 签名密钥 |
 
 运行时开关**不写进 URL**：同一个目标在 mock 与 LIVE 下是同一个传输格式。
+默认 LIVE：安全敏感系统的默认值不该是"静默返回假数据"。内置演示目录 `mucp-default.yml`
+与 sample 的 `application.yml` 显式写 `mock: true`，演示无需改配置；生产接入必须显式声明。
 
 ### 10.2 mock 的精确含义
 
 `mock = true` 时：
 
-- 驱动不建真实句柄（Web 仍建空 `WebSession` 容器），返回假授权态；
-- 连接器不发包，返回内置的预览数据；
-- Web 驱动 `authenticate` 被覆写，直接造 `mucp-mock-session=1`，**不调用 `super.authenticate`，不发登录请求**。
+- 驱动不建真实句柄（Web 仍建空 `WebSession` 容器），`openNative` 返回假句柄；
+- 授权照走 final 骨架，只是 `strategyFor()` 换成 `MockAuthStrategy`：
+  固定 Cookie `mucp-mock-session=1`，**不发登录请求**，但同样进 `AuthContext` 与会话审计；
+- 连接器不发包，返回内置的预览数据；`carryAuth` / `record` 仍在骨架里执行。
 
-`mock = false` 时才走真实链路：`strategy.login` → `AbstractAuthStrategy.submit` 发真实 HTTP POST。
+`mock = false` 时走真实链路：`strategy.login` → `AbstractAuthStrategy.submit` 发真实 HTTP POST。
 LIVE 分支不是死代码，有本地 HTTP 服务实测验证（`POST /login` 收到表单体，返回 `Set-Cookie`）。
 
-**默认 mock=true 意味着默认配置连真实 Web 站点也不会登录**；要真连必须显式 `setMock(false)`。
+**没有任何驱动通过覆写 `authenticate` 跳过授权**：mock 是策略层的装饰，不是驱动的分支。
 
 ---
 
@@ -661,7 +689,7 @@ LIVE 分支不是死代码，有本地 HTTP 服务实测验证（`POST /login` �
 | `AuthContext` | 随连接 | 不可变字段 + 外部句柄承载可变状态 |
 
 **最容易踩的坑**：把授权态复制到连接对象里。续期后会出现两份 token 不一致。
-正确做法是连接持有 `Supplier<AuthContext>`，实时读句柄。
+正确做法是连接持有 `AuthContext` 值，由它的 `stateSource` 实时读句柄；连接本身不判断句柄类型。
 
 ---
 
@@ -678,9 +706,12 @@ LIVE 分支不是死代码，有本地 HTTP 服务实测验证（`POST /login` �
 | 驱动骨架 | `customDriverInheritsAuthPipelineFromSkeleton` | 新驱动零代码获得 LOGIN 模式完整流程 |
 | 连接器骨架 | `newConnectorInheritsFullInvokePipelineFromSkeleton` | 新连接器零授权代码获得填充/校验/审计 |
 | 续期闭环 | `authContextRenewsAndWritesBackToHandle` | 策略被调用、结果回填句柄、连接读到最新态 |
-| LIVE 登录 | 本地 HTTP 服务实测（一次性验证） | `super.authenticate` 分支真的发出 POST |
+| LIVE 登录 | 本地 HTTP 服务实测（一次性验证） | final 骨架 + LIVE 策略真的发出 POST |
+| mock 授权 | `mockUsesStrategyWithoutOverridingAuthenticate` | mock 走策略装饰，不覆写 AUTH 步骤 |
+| 会话 DAG | `connectionHoldsSessionIdNotSessionObject` | 连接不持有会话对象 |
+| 401/403 | `authRejectionOnlyRetriesOn401` | 403 不续期，二次 401 明确失败 |
 
-当前规模：**72/72 通过**（mucp 64 + sample 8）；`Main --brief` 4/4。
+当前规模：**75/75 通过**（mucp 67 + sample 8）；`Main --brief` 4/4。
 
 ---
 
@@ -713,5 +744,6 @@ LIVE 分支不是死代码，有本地 HTTP 服务实测验证（`POST /login` �
 - `MucpConfig` / `MucpUrl` / `MucpSession` / `MucpException` 的 `Mucp` 前缀保留：这是命名空间隔离，不是层次标记。
 - `auth.handshake` 里的 `LoginForm` / `LoginResponse` 是策略内部报文，不是公开契约。
 - 连接器 manifest 里的 `capabilityHint` 为空时 `supports()` 放行，交由子类拒绝——兼容旧连接器，但也意味着新连接器应当声明能力名。
-- 默认 `mock=true`；生产接入需显式切到 LIVE。
+- 默认 `mock=false`；内置演示配置显式开启 `mock: true`，生产接入保持 LIVE。
 - 本框架只提供能力入口与会话，`tools/list` / `resources/list` 等 MCP 语义由框架外的 Adapter 实现。
+- 后续扩展点（Observability、DataRef、能力版本化等）见 `extension-points.md`。

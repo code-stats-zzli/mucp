@@ -81,7 +81,7 @@ class JdbcStyleFacadeTest {
         // 裸 host:port → 端口指纹补全 mysql → 目录默认 database-driver
         MucpConnection connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
         assertTrue(connection.isOpen());
-        assertNull(connection.session(), "connect 只建连，会话属于会话层");
+        assertNull(connection.sessionId(), "connect 只建连，会话属于会话层");
         assertEquals("database-connector", connection.connectorType());
         assertEquals("mysql", connection.systemType());
         assertNotNull(connection.nativeHandle());

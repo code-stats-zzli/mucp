@@ -18,7 +18,8 @@ import java.util.Properties;
  * <pre>
  *   1 PARSE    String / EndpointConfig / (url, props) → EndpointSpec        T1
  *   2 RESOLVE  EndpointSpec + Catalog → EndpointFacts                       T2
- *   3 PROBE    EndpointFacts → ProbeVerdict → 采纳为新的 Facts
+ *   3 PROBE    FactsDraft → ProbeVerdict（只读探测）
+ *   3' SETTLE  (Draft, Verdict) → Facts 定稿；merge 的唯一落点
  *   4 VERIFY   驱动描述符存在 + 签名校验
  *   5 LOAD     确认运行期驱动实例存在（不 Class.forName）
  *   6 CONNECT  Facts → URL（T3）+ 凭证 → 驱动建连
@@ -64,7 +65,7 @@ public abstract class AbstractConnectionBuilder {
         long started = System.currentTimeMillis();
 
         ProbeVerdict verdict = probe(facts);                                 // 3 PROBE
-        EndpointFacts merged = adopt(facts, verdict);                        // 采纳结论
+        EndpointFacts merged = settle(facts, verdict);                       // 3' SETTLE：唯一改判落点
         DriverDescriptor descriptor = verify(merged);                        // 4 VERIFY
         MucpDriver driver = lookupDriver(descriptor);                                // 5 LOAD
         MucpConnection connection = connect(merged, verdict, driver);          // 6 CONNECT
@@ -92,8 +93,13 @@ public abstract class AbstractConnectionBuilder {
     /** 3) PROBE：认系统与协议，返回结论；无结论实现应返回 null 而非抛错。 */
     protected abstract ProbeVerdict probe(EndpointFacts facts) throws MucpException;
 
-    /** 3') 采纳结论：把探测结论合并进事实（改判规则由实现方决定）。 */
-    protected abstract EndpointFacts adopt(EndpointFacts facts, ProbeVerdict verdict);
+    /**
+     * 3') SETTLE：把探测结论并入事实，产出定稿（改判规则由实现方决定）。
+     *
+     * <p>这是 {@code EndpointFacts} 从草稿变为只读事实的唯一落点；之后所有阶段
+     * （VERIFY / LOAD / CONNECT）都只看定稿。</p>
+     */
+    protected abstract EndpointFacts settle(EndpointFacts facts, ProbeVerdict verdict);
 
     /** 4) VERIFY：驱动描述符存在且通过供应链校验。 */
     protected abstract DriverDescriptor verify(EndpointFacts facts) throws MucpException;
