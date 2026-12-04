@@ -163,12 +163,13 @@ MucpSessionBuilder builder = new MucpSessionBuilder(config);
 // 只传端点 key：host/port/驱动/授权都是启动时解析并校验过的结果
 MucpConnection connection = builder.connect(config.fact("github"));
 
-// Connection 只管连接与关闭；能力由 connector 执行（等价 conn.createStatement().executeQuery）
+// Connection 只管连接与关闭；能力由持有该连接的 statement 执行
+CapabilityStatement statement = connection.statement();
 Map<String, String> params = new LinkedHashMap<String, String>();
 params.put("url", "https://github.com/dashboard");
-CapabilityInvocation invocation = connection.connector()
-        .invoke(connection, "fetchPage", params);
+CapabilityInvocation invocation = statement.invoke("fetchPage", params);
 
+statement.close();   // 只关语句，连接仍可用
 connection.close();
 builder.sessionManager().closeAll();
 ```
@@ -239,7 +240,7 @@ REST 接口：
 | 加一类连接器 | 实现 `Connector` 并登记 SPI；连接器域由 `ConnectorModule` 声明；能力方法覆写 `AbstractConnector.execute(connection, capability, params)` |
 | 加授权方式 | 实现 `AuthStrategy`（`id` / `login` / `fill` 三个方法）；常规网站继承 `AbstractAuthStrategy` 只覆写差异的那一步。在 `authStrategies` 里给 `id` + `class`，或声明 Bean |
 | 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），返回 `ProbeVerdict`（没看到就留 null），`config.registerProbe(...)` 注册；改判规则不写在探测器里 |
-| 换建连编排 | 换一步：`extends DefaultConnectorBuilder` 覆写对应阶段；换整条：`extends AbstractConnectorBuilder` 实现六阶段，声明 Bean 即替换默认编排 |
+| 换建连编排 | 换一步：`extends DefaultConnectionBuilder` 覆写对应阶段；换整条：`extends AbstractConnectionBuilder` 实现六阶段，声明 Bean 即替换默认编排 |
 | 改端点输入 | 三种输入（URL 串 / YAML 端点 / url+props）只在 `EndpointSpec` 归一；解析结果是 `EndpointFacts`，唯一出口 `toUrl()` |
 | 改探测结论用法 | 结论是 `ProbeVerdict`（对象传递）；URL 上只有 `probeId / probeConfidence / probeProtocol` 三个只读快照，任何判定都不读它们 |
 | 加识别规则 | `fingerprints.ports` / `fingerprints.services` / `fingerprints.unsupported` |

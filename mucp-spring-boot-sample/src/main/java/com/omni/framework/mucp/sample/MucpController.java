@@ -178,7 +178,7 @@ public class MucpController {
         // HANDOFF 属于上层应用：拿到活连接后自行移交 MCP Adapter
         CapabilityHandoff handoff = config.handoffBridge().handoff(session,
                 new CapabilityHint(session.getSystemType(), resolved.getConnectorId(),
-                        connection.connector().capabilities()));
+                        connection.statement().capabilities()));
 
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("connector", resolved.getConnectorId());
@@ -245,7 +245,7 @@ public class MucpController {
         Map<String, String> params = new LinkedHashMap<String, String>(allParams);
         params.remove("capability");
         MucpConnection connection = sessionBuilder.sessionManager().connection(sessionId);
-        CapabilityInvocation invocation = connection.connector().invoke(connection, capability, params);
+        CapabilityInvocation invocation = connection.statement().invoke(capability, params);
         return invocationBody(invocation);
     }
 

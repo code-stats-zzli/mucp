@@ -26,17 +26,20 @@ import java.util.Properties;
  *
  * <p>三个入口（URL+props / Spec / Facts）都是 {@code final}，内部归一到同一个
  * {@link #build(EndpointFacts)} 骨架；子类只实现阶段方法，改不了流程顺序。
- * 默认实现见 {@link DefaultConnectorBuilder}（基于 {@code MucpConfig}）。</p>
+ * 默认实现见 {@link DefaultConnectionBuilder}（基于 {@code MucpConfig}）。</p>
  *
  * <p><b>骨架里不出现转换细节</b>：合并、编码 URL、解析凭证都由实现方收在对应阶段方法内，
  * 模板只负责"什么时候调用谁"。</p>
  *
  * <p><b>类加载不在本层</b>：LOAD 只保证 {@link MucpDriver} 实例可用；底层驱动类由
  * {@link MucpDriver#getConnection} 建连时加载。</p>
+ *
+ * <p><b>产物只有连接</b>：本层不产出能力语句——{@code connection.statement()} 才是
+ * 能力入口（JDBC 的 {@code createStatement()} 在连接上，不在 DriverManager 上）。</p>
  */
-public abstract class AbstractConnectorBuilder {
+public abstract class AbstractConnectionBuilder {
 
-    private static final Logger LOG = LoggerFactory.getLogger(AbstractConnectorBuilder.class);
+    private static final Logger LOG = LoggerFactory.getLogger(AbstractConnectionBuilder.class);
 
     // ------------------------------------------------------------------
     // 入口：三种输入归一后进同一骨架

@@ -4,6 +4,7 @@ import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.auth.login.LoginAware;
 import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.connector.CapabilityStatement;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.MucpDriver;
@@ -23,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 默认活连接：只持有原生句柄与授权态，不执行能力。
  *
- * <p>能力调用不在本类：{@link #connector()} 把能力对象交出去，请求由它发。
+ * <p>能力调用不在本类：{@link #statement()} 交出绑定本连接的能力语句，请求由它发。
  * 本类因此只有三类方法——读元信息、读授权态、关闭。</p>
  *
  * <p>授权态不在这里复制一份：它活在原生句柄里（如 {@code WebSession}），本类只读。
@@ -115,12 +116,12 @@ public class DefaultConnection implements MucpConnection {
     public Object nativeHandle() { return nativeHandle; }
 
     @Override
-    public Connector connector() {
+    public CapabilityStatement statement() {
         if (connector == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "连接未绑定能力对象: " + url.getConnectorId());
         }
-        return connector;
+        return new DefaultCapabilityStatement(this, connector);
     }
 
     /** 授权态：实时从句柄读，续期后立刻可见；无登录的驱动返回 {@code null}。 */

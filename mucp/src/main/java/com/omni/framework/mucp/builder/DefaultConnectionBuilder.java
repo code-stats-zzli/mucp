@@ -19,19 +19,19 @@ import com.omni.framework.mucp.url.MucpUrl;
 
 /**
  * 默认建连编排：把 {@link MucpConfig} 的目录、探测引擎、驱动注册表与凭证库
- * 接进 {@link AbstractConnectorBuilder} 的六阶段骨架。
+ * 接进 {@link AbstractConnectionBuilder} 的六阶段骨架。
  *
  * <p>换某一步（加缓存、换探测策略、接审计）继承本类覆写对应阶段方法；
- * 从头编排则直接继承 {@link AbstractConnectorBuilder}。</p>
+ * 从头编排则直接继承 {@link AbstractConnectionBuilder}。</p>
  *
  * <p>本类不持有流程顺序，也不做类加载：LOAD 只查表确认驱动实例，底层驱动类由
  * {@link MucpDriver#getConnection} 建连时加载。</p>
  */
-public class DefaultConnectorBuilder extends AbstractConnectorBuilder {
+public class DefaultConnectionBuilder extends AbstractConnectionBuilder {
 
     private final MucpConfig config;
 
-    public DefaultConnectorBuilder(MucpConfig config) {
+    public DefaultConnectionBuilder(MucpConfig config) {
         this.config = config;
     }
 

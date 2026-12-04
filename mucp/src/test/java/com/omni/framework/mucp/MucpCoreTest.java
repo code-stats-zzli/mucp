@@ -5,10 +5,10 @@ import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategies;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
-import com.omni.framework.mucp.builder.DefaultConnectorBuilder;
+import com.omni.framework.mucp.builder.DefaultConnectionBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.Connector;
+import com.omni.framework.mucp.connector.CapabilityStatement;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
@@ -87,7 +87,7 @@ class MucpCoreTest {
             assertNotNull(session.getExpiresAt());
             MucpConnection connection = session.getConnection();
             assertTrue(connection.isOpen());
-            assertTrue(connection.connector().capabilities().size() > 0);
+            assertTrue(connection.statement().capabilities().size() > 0);
             connection.close();
         }
         builder.sessionManager().closeAll();
@@ -148,7 +148,7 @@ class MucpCoreTest {
     void customBuilderOverridesSinglePhaseWithoutChangingFlow() throws Exception {
         MucpConfig config = config();
         final List<String> phases = new ArrayList<String>();
-        DefaultConnectorBuilder custom = new DefaultConnectorBuilder(config) {
+        DefaultConnectionBuilder custom = new DefaultConnectionBuilder(config) {
             @Override
             protected com.omni.framework.mucp.probe.ProbeVerdict probe(EndpointFacts facts)
                     throws MucpException {
@@ -304,7 +304,7 @@ class MucpCoreTest {
             }
 
             MucpConnection connection = session.getConnection();
-            CapabilityInvocation invocation = connection.connector().invoke(connection, capability, params);
+            CapabilityInvocation invocation = connection.statement().invoke(capability, params);
             assertTrue(invocation.isSuccess(), "能力调用失败: " + connectorId);
             assertEquals(capability, invocation.getCapability());
             assertEquals(connectorId, invocation.getConnectorId());
@@ -321,7 +321,7 @@ class MucpCoreTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpConnection connection = builder.connect("mucp:github//github.com:443", credential("vault://test/github"));
         MucpException exception = assertThrows(MucpException.class,
-                () -> connection.connector().invoke(connection, "dropTable",
+                () -> connection.statement().invoke("dropTable",
                         Collections.<String, String>emptyMap()));
         assertEquals(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED, exception.getCode());
         connection.close();
@@ -335,13 +335,40 @@ class MucpCoreTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpConnection connection = builder.connect("mucp:github//github.com:443",
                 credential("vault://test/github"));
-        Connector connector = connection.connector();
-        assertNotNull(connector, "连接必须交出能力对象");
+        CapabilityStatement statement = connection.statement();
+        assertNotNull(statement, "连接必须交出能力语句");
         connection.close();
         // 连接只管生命周期：关闭后能力调用由连接器统一拒绝，不由连接各自判断
         MucpException exception = assertThrows(MucpException.class,
-                () -> connector.invoke(connection, "fetchPage"));
+                () -> statement.invoke("fetchPage"));
         assertEquals(MucpErrorCode.MUCP_SESSION_EXPIRED, exception.getCode());
+        builder.sessionManager().closeAll();
+        config.close();
+    }
+
+    @Test
+    void statementHoldsConnectionAndClosesIndependently() {
+        MucpConfig config = config();
+        config.runtime().setMock(true);
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+        MucpConnection connection = builder.connect("mucp:github//github.com:443",
+                credential("vault://test/github"));
+
+        CapabilityStatement first = connection.statement();
+        assertEquals(connection, first.connection(), "语句必须持有连接");
+        assertTrue(first.invoke("fetchPage").isSuccess());
+
+        first.close();
+        assertTrue(first.isClosed());
+        assertTrue(connection.isOpen(), "关闭语句不能关闭连接");
+        MucpException closed = assertThrows(MucpException.class, () -> first.invoke("fetchPage"));
+        assertEquals(MucpErrorCode.MUCP_SESSION_EXPIRED, closed.getCode());
+
+        // 语句可重复创建：关掉一条不影响连接再开下一条
+        CapabilityStatement second = connection.statement();
+        assertTrue(second.invoke("fetchPage").isSuccess(), "连接仍可用，能开新语句");
+        second.close();
+        connection.close();
         builder.sessionManager().closeAll();
         config.close();
     }
@@ -466,7 +493,7 @@ class MucpCoreTest {
 
         MucpConnection connection = builder.connect(config.fact("github"));
         assertNull(connection.url().param("mock"), "mock 是运行时选项，不应写进 URL");
-        CapabilityInvocation invocation = connection.connector().invoke(connection, "fetchPage");
+        CapabilityInvocation invocation = connection.statement().invoke("fetchPage");
         assertTrue(invocation.isSuccess());
         @SuppressWarnings("unchecked")
         Map<String, Object> data = (Map<String, Object>) invocation.getData();

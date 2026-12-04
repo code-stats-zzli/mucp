@@ -93,7 +93,7 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
     public CapabilityInvocation invoke(String sessionId, String capability,
                                        Map<String, String> params) throws MucpException {
         MucpConnection connection = connection(sessionId);
-        return connection.connector().invoke(connection, capability, params);
+        return connection.statement().invoke(capability, params);
     }
 
     @Override

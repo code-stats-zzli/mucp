@@ -15,11 +15,13 @@ import com.omni.framework.mucp.url.MucpUrl;
  * 因此本接口只有读取授权态的方法，没有任何写入授权态的方法。</p>
  *
  * <p><b>本接口不做能力调用。</b>与 JDBC 一致：{@code Connection} 只管连接与关闭、持有原生句柄，
- * 发请求由 {@link #connector()} 返回的能力对象执行——</p>
+ * 发请求由 {@link #statement()} 返回的能力语句执行——</p>
  *
  * <pre>
  * MucpConnection connection = ...;
- * connection.connector().invoke(connection, "query", params);   // 等价 conn.createStatement().executeQuery(sql)
+ * CapabilityStatement statement = connection.statement();   // 等价 conn.createStatement()
+ * statement.invoke("query", params);                         // 等价 statement.executeQuery(sql)
+ * statement.close();                                         // 只关语句，连接仍可用
  * </pre>
  *
  * <p>这样换能力实现不牵动连接生命周期，换连接实现也不牵动协议细节。</p>
@@ -75,11 +77,12 @@ public interface MucpConnection {
     Object nativeHandle();
 
     /**
-     * 本连接对应的能力对象（等价 JDBC 的 {@code Statement} 来源）。
+     * 新建一条能力语句，绑定本连接（等价 JDBC 的 {@code createStatement()}）。
      *
-     * <p>能力名、能力执行都在它身上；连接只负责把它交出去。</p>
+     * <p>语句持有连接，能力名、能力执行都在它身上；连接只负责把它交出去。
+     * 每次调用都返回新语句，关闭互不影响。</p>
      */
-    Connector connector();
+    CapabilityStatement statement();
 
     boolean isOpen();
 

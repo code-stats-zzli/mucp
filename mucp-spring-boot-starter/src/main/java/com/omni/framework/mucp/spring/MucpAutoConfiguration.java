@@ -3,8 +3,8 @@ package com.omni.framework.mucp.spring;
 import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
-import com.omni.framework.mucp.builder.AbstractConnectorBuilder;
-import com.omni.framework.mucp.builder.DefaultConnectorBuilder;
+import com.omni.framework.mucp.builder.AbstractConnectionBuilder;
+import com.omni.framework.mucp.builder.DefaultConnectionBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
@@ -44,7 +44,7 @@ import org.springframework.util.ClassUtils;
  * <pre>{@code
  *   MucpSession session = sessionBuilder.build("mucp:mysql://host:3306/db", props);
  *   MucpConnection connection = session.getConnection();
- *   connection.connector().invoke(connection, "query", params);
+ *   connection.statement().invoke("query", params);
  * }</pre>
  */
 @Configuration(proxyBeanMethods = false)
@@ -103,12 +103,12 @@ public class MucpAutoConfiguration {
      * 内部六阶段编排器：PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT
      * （ASSEMBLE 在启动期，授权在驱动内完成）。
      *
-     * <p>Bean 类型是抽象 {@link AbstractConnectorBuilder}：用户声明自己的编排实现即可整体替换。</p>
+     * <p>Bean 类型是抽象 {@link AbstractConnectionBuilder}：用户声明自己的编排实现即可整体替换。</p>
      */
     @Bean
-    @ConditionalOnMissingBean(AbstractConnectorBuilder.class)
-    public AbstractConnectorBuilder mucpConnectorBuilder(MucpConfig config) {
-        return new DefaultConnectorBuilder(config);
+    @ConditionalOnMissingBean(AbstractConnectionBuilder.class)
+    public AbstractConnectionBuilder mucpConnectionBuilder(MucpConfig config) {
+        return new DefaultConnectionBuilder(config);
     }
 
     /** 会话管理器：会话是本层的职责，不属于建连流程。 */
@@ -121,9 +121,9 @@ public class MucpAutoConfiguration {
     /** 顶层入口：用户唯一需要注入的 Builder，一行 build(url, props) 拿会话与活连接。 */
     @Bean
     @ConditionalOnMissingBean(MucpSessionBuilder.class)
-    public MucpSessionBuilder mucpSessionBuilder(AbstractConnectorBuilder connectorBuilder,
+    public MucpSessionBuilder mucpSessionBuilder(AbstractConnectionBuilder connectionBuilder,
                                                  MucpSessionManager sessionManager) {
-        return new MucpSessionBuilder(connectorBuilder, sessionManager);
+        return new MucpSessionBuilder(connectionBuilder, sessionManager);
     }
 
     /** 驱动 Bean 必须显式声明 id 与 connector，否则启动失败。 */

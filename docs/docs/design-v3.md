@@ -189,7 +189,7 @@ public final class ProbeVerdict {
 
 ### 4.1 编排器形态：抽象模板 + 默认实现
 
-流程在抽象类 `AbstractConnectorBuilder` 里，`DefaultConnectorBuilder` 只是"用 `MucpConfig` 填实现"的默认子类。
+流程在抽象类 `AbstractConnectionBuilder` 里，`DefaultConnectionBuilder` 只是"用 `MucpConfig` 填实现"的默认子类。
 
 ```java
 // 抽象层：三段入口 final，统一进同一骨架
@@ -209,7 +209,7 @@ public final MucpConnection build(EndpointFacts facts) {
 
 ```java
 // 默认实现：只填阶段，不持有流程
-public class DefaultConnectorBuilder extends AbstractConnectorBuilder {
+public class DefaultConnectionBuilder extends AbstractConnectionBuilder {
     @Override protected EndpointFacts resolve(EndpointSpec spec) { return EndpointResolver.resolve(spec, config.getCatalog()); }
     @Override protected ProbeVerdict probe(EndpointFacts facts)  { return config.probeEngine().probe(...); }
     @Override protected EndpointFacts adopt(EndpointFacts f, ProbeVerdict v) { return f.merge(v, config.getCatalog()); }
@@ -233,10 +233,10 @@ public class DefaultConnectorBuilder extends AbstractConnectorBuilder {
 
 | 想改什么 | 怎么做 |
 |---|---|
-| 换某一步（缓存、审计、换探测策略） | `extends DefaultConnectorBuilder`，覆写对应阶段方法 |
-| 换整条编排（不同顺序、跳过校验） | `extends AbstractConnectorBuilder`，实现六个阶段 |
+| 换某一步（缓存、审计、换探测策略） | `extends DefaultConnectionBuilder`，覆写对应阶段方法 |
+| 换整条编排（不同顺序、跳过校验） | `extends AbstractConnectionBuilder`，实现六个阶段 |
 
-`MucpSessionBuilder` 与 Spring 的 `@Bean` 都以 `AbstractConnectorBuilder` 为类型，
+`MucpSessionBuilder` 与 Spring 的 `@Bean` 都以 `AbstractConnectionBuilder` 为类型，
 用户声明一个自定义 Bean 即可整体替换默认编排。
 
 ### 阶段 0：ASSEMBLE（启动，唯一有副作用的一次）
@@ -401,7 +401,7 @@ public final class DatabaseModule implements ConnectorModule {
 
 - `ResolvedEndpoint` → `EndpointFacts`：删 `protocol/send*`，`driverClassName` 归位，加 `merge(verdict)`。
 - `SystemDescriptor` → `ProbeVerdict`：`null` 表示不表态，`recognized` 显式化。
-- 合并规则从 `DefaultConnectorBuilder.adopt()` 移进 `EndpointFacts.merge()`。
+- 合并规则从 `DefaultConnectionBuilder.adopt()` 移进 `EndpointFacts.merge()`。
 
 **验证**：新增三个用例——置信度 90 改判连接器、置信度 50 只补版本、显式 connector 不被覆盖。
 
@@ -409,7 +409,7 @@ public final class DatabaseModule implements ConnectorModule {
 
 - `EndpointSpec` 落地；`EndpointConfig` 变成它的 YAML 绑定形态（或直接替换）。
 - 删除 `EndpointResolver.resolve(key, url, props, catalog)` 重载。
-- `DefaultConnectorBuilder.build(String, Properties)` 改为 `build(EndpointSpec)`，字符串入口在 `MucpSessionBuilder` 里调 `EndpointSpec.of`。
+- `DefaultConnectionBuilder.build(String, Properties)` 改为 `build(EndpointSpec)`，字符串入口在 `MucpSessionBuilder` 里调 `EndpointSpec.of`。
 
 **验证**：Main / Controller / Service / 测试四处入口全部走 Spec；全量 55+ 测试通过。
 
@@ -458,11 +458,11 @@ public final class DatabaseModule implements ConnectorModule {
 | T2 解析 | `EndpointResolver.resolve(spec, catalog)` | 删掉 `resolve(key, url, props, catalog)` 重载；纯函数 |
 | T3 编码 | `EndpointFacts.toUrl()` + `MucpUrl.Builder` | 字段有名，取代 7 个同类型参数的 `withResolved` |
 | 探测结论 | `probe.ProbeVerdict` | 取代 `message.SystemDescriptor`；null = 不表态 |
-| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `DefaultConnectorBuilder.adopt()` 移入，builder 不再判归属 |
+| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `DefaultConnectionBuilder.adopt()` 移入，builder 不再判归属 |
 | URL 快照 | `ProbeReport.apply` 只写 3 个字段 | 删掉 evidence / capabilities / version 的 URL 编码 |
 | 驱动类名通道 | 删除 | `AbstractDriver.getConnection` 只读 `load()`，URL 不再带 `driverClass` |
-| 编排器形态 | `builder.AbstractConnectorBuilder` | 三段入口 final；六阶段 protected 抽象方法；骨架只做阶段调用 |
-| 默认编排 | `builder.DefaultConnectorBuilder` | 只填阶段实现（目录/探测/注册表/凭证），不持有流程；SESSION/Spring 均以抽象类型注入 |
+| 编排器形态 | `builder.AbstractConnectionBuilder` | 三段入口 final；六阶段 protected 抽象方法；骨架只做阶段调用 |
+| 默认编排 | `builder.DefaultConnectionBuilder` | 只填阶段实现（目录/探测/注册表/凭证），不持有流程；SESSION/Spring 均以抽象类型注入 |
 | LOAD 语义 | 只查表确认实例 | 不调 `loadDriver`、不调 `load()`；底层驱动类由驱动建连时加载 |
 | 自动注册 | `module.ConnectorModule` × 4 + services | 装配时先并入连接器身份，再绑定驱动，最后校验 |
 
@@ -497,28 +497,31 @@ public final class DatabaseModule implements ConnectorModule {
 设计稿早期把 `invoke` 放在 `MucpConnection` 上，等于把 `createStatement().executeQuery()` 压成一步。
 后果是连接对象同时管生命周期和协议细节：改一个能力要动连接实现，换连接实现又会牵动协议。
 
-v3.1 按 JDBC 的三层拆开：
+v3.2 按 JDBC 的三层拆开，并且让语句**持有**连接：
 
 | JDBC | MUCP | 职责 |
 |---|---|---|
 | `Connection` | `MucpConnection` | 连接生命周期、原生句柄、授权态读取、`close()` |
-| `Statement` | `Connector`（`connection.connector()` 取） | 发请求、执行能力 |
+| `Statement` | `CapabilityStatement`（`connection.statement()` 取） | 持有连接、发请求、执行能力 |
 | `ResultSet` | `CapabilityInvocation` | 一次调用的结果 |
 
 ```java
 MucpConnection connection = builder.connect(config.fact("github"));
-CapabilityInvocation invocation = connection.connector()
-        .invoke(connection, "fetchPage", params);   // 等价 conn.createStatement().executeQuery(sql)
-connection.close();                                 // 连接只关自己，能力对象无独立生命周期
+CapabilityStatement statement = connection.statement();   // 等价 conn.createStatement()
+CapabilityInvocation invocation = statement.invoke("fetchPage", params);
+statement.close();                                        // 只关语句，连接仍可用
+connection.close();
 ```
 
-### 11.1 三处约束
+### 11.1 四处约束
 
-1. **`MucpConnection` 没有 `invoke`**：接口只剩读元信息、读授权态、`connector()`、`close()`。
-   能力名清单也从连接移到 `connector().capabilities()`——清单是能力对象的事实，不是连接的事实。
-2. **能力对象是共享单例**：`Connector` 由注册表持有，只接连接、不持有连接。若持有连接，
-   实例就退化成会话级对象，并发调用会互相污染，`configure(runtime)` 也失去意义。
-3. **调用契约由模板固定**：`AbstractConnector.invoke` 是 `final` 模板——前置校验（连接必须打开）→
+1. **`MucpConnection` 没有 `invoke`**：接口只剩读元信息、读授权态、`statement()`、`close()`。
+   能力名清单也从连接移到 `statement().capabilities()`——清单是语句的事，不是连接的事。
+2. **语句持有连接**：`CapabilityStatement` 记住"用哪条连接"，调用时不再传连接。
+   这与 JDBC 一致，也避免调用方替框架保管上下文。
+3. **能力对象仍是共享单例**：`Connector` 由注册表持有，只接连接、不持有连接。
+   语句是每连接的轻量壳，真正发请求的还是那一个无状态能力对象——不让单例退化成会话级对象。
+4. **调用契约由模板固定**：`AbstractConnector.invoke` 是 `final` 模板——前置校验（连接必须打开）→
    子类 `execute` → 回填 `connectorId / sessionId / elapsedMs` → 审计日志。子类只实现 `execute`，
    改不了契约，也不会漏记审计。
 
@@ -528,9 +531,15 @@ CONNECT 阶段产出的是"能用的连接"，不是"能用的语句"：
 
 ```
 6 CONNECT  → MucpConnection（原生句柄已就绪、授权已完成）
-             └ connector() → Connector   能力对象，随连接一起可用
+             └ statement() → CapabilityStatement   每次新建，持有该连接
 7 SESSION  → MucpSession（会话托管，1:1 绑定连接）
 ```
 
 `MucpSessionManager.invoke(sessionId, ...)` 仍是会话层便捷入口，内部展开为
-`connection(sessionId).connector().invoke(connection, ...)`，不新增第三条调用通道。
+`connection(sessionId).statement().invoke(...)`，不新增第三条调用通道。
+
+### 11.3 为什么 builder 叫 ConnectionBuilder
+
+编排产出的对象是 `MucpConnection`，叫 `ConnectorBuilder` 名不副实；`Statement` 由连接产出
+（JDBC 的 `createStatement()`），不该由 builder 代劳。因此抽象层是
+`AbstractConnectionBuilder`、默认实现是 `DefaultConnectionBuilder`，产物与名字一致。
