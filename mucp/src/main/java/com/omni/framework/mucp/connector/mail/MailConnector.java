@@ -35,13 +35,13 @@ public class MailConnector extends AbstractConnector {
 
     @Override
     public SystemDescriptor probe(MucpUrl url) throws MucpException {
-        if (url.isMock()) {
+        if (mock()) {
             return mockDescriptor("mail", "imap", "IMAP4rev1 MUCP Mock",
                     AbstractConnector.MOCK_CONFIDENCE);
         }
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(url.getHost(), url.getPort()), url.timeoutMs());
+            socket.connect(new java.net.InetSocketAddress(url.getHost(), url.getPort()), timeoutMs());
             return mockDescriptor("mail", "imap", "IMAP4rev1 (tcp probe)", 85);
         } catch (IOException e) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
@@ -76,7 +76,7 @@ public class MailConnector extends AbstractConnector {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("folder", folderName);
-        if (url.isMock()) {
+        if (mock()) {
             List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
             for (int i = 1; i <= 3; i++) {
                 Map<String, Object> mail = new LinkedHashMap<String, Object>();

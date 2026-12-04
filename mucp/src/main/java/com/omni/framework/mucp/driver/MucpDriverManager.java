@@ -36,9 +36,9 @@ public class MucpDriverManager {
         this.config = config;
     }
 
-    /** 按 URL 上的凭证引用取凭证后建连。 */
+    /** 按 URL 上的凭证引用解析凭证后建连。 */
     public MucpConnector getConnection(MucpUrl url) throws MucpException {
-        return getConnection(url, config.authBroker().credential(url.getCredential()));
+        return getConnection(url, config.credentialVault().resolve(url.getCredential()));
     }
 
     /** 取连接：驱动从 URL 自取端点与参数，凭证由上层传入；返回的是构造完整的活连接。 */
@@ -86,7 +86,7 @@ public class MucpDriverManager {
         if (loadedJars.get(descriptor.getSha256()) != null) {
             return;
         }
-        IntegrityVerifier.verify(descriptor, config.getSigningSecret());
+        IntegrityVerifier.verify(descriptor, config.runtime().getSigningSecret());
         loadedJars.put(descriptor.getSha256(), descriptor.getId());
     }
 

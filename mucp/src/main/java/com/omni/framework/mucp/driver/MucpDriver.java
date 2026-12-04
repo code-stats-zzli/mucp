@@ -1,6 +1,5 @@
 package com.omni.framework.mucp.driver;
 
-import com.omni.framework.mucp.auth.AuthBroker;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.ConnectorSpi;
@@ -29,14 +28,13 @@ public interface MucpDriver {
     /** 所属连接器 id。 */
     String connectorType();
 
-    /** 本驱动建连时使用的授权方案；URL 未指定 auth 策略时作为兜底。 */
-    String authScheme();
-
     /** 配置侧覆盖注入；无覆盖时保留代码侧声明。 */
     void configure(MucpCatalog.Driver spec);
 
-    /** 注入授权策略执行器与本连接器的能力层；由驱动注册表在装配时调用一次。 */
-    void bind(AuthBroker authBroker, ConnectorSpi capability);
+    /** 注入运行时选项、授权策略注册表与本连接器的能力层；由驱动注册表在装配时调用一次。 */
+    void bind(com.omni.framework.mucp.RuntimeOptions runtime,
+              com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry strategies,
+              ConnectorSpi capability);
 
     /** 加载底层驱动类（Class.forName / 外部 jar），已加载的直接复用。 */
     Class<?> load() throws MucpException;

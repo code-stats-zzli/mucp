@@ -32,7 +32,7 @@ public class DefaultHandoffBridge implements HandoffBridge {
             throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_HANDOFF_FAILED,
                     "能力线索为空，无法移交");
         }
-        String mcpServer = config.getMcpServer().replaceAll("/+$", "") + "/" + session.getSessionId();
+        String mcpServer = config.runtime().getMcpServer().replaceAll("/+$", "") + "/" + session.getSessionId();
         CapabilityHandoff handoff = new CapabilityHandoff(
                 session.getSessionId(),
                 session.getCapabilitiesEndpoint(),

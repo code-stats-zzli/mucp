@@ -1,56 +1,111 @@
 package com.omni.framework.mucp.auth.login;
 
+import com.omni.framework.mucp.auth.AuthScheme;
+
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+
 /**
- * 登录信息：一次登录解析出来的结果，只描述"用什么方案、拿到的值是什么"。
+ * 登录信息：一次登录解析出来的结果。
  *
- * <p>它由 login 模板的后置处理产出，交给驱动的建连动作，或由连接器在填充请求时使用。
- * 只有 {@link #getValue()} 是真实值（Cookie 串 / token），仅存内存，绝不写日志。</p>
+ * <p>三部分：<b>方案</b>（怎么携带）、<b>值</b>（Cookie 串或 token 原文）、<b>有效期</b>
+ * （何时该续期）。方案用枚举，填充逻辑可穷举；有效期是授权能否长期可用的关键——
+ * 之前只搬运不消费，401 只能等上层重连。</p>
+ *
+ * <p>值仅存内存，绝不写日志；对外展示只用 {@link #getTokenRef()} 与脱敏后的字符串。</p>
  */
 public final class LoginInfo {
 
-    /** 无登录：建连本身即认证（数据库 / SSH / 邮件默认走这条路）。 */
-    public static final String NONE = "none";
+    /** 提前续期窗口：剩余不足 30 秒就当作已过期，避免请求打到边界上。 */
+    private static final long RENEW_AHEAD_MS = 30_000L;
 
-    private final String scheme;
+    private final AuthScheme scheme;
     private final String value;
     private final String tokenRef;
-    private final String expiresAt;
+    private final long issuedAtMillis;
+    private final long expiresAtMillis;
 
-    private LoginInfo(String scheme, String value, String tokenRef, String expiresAt) {
-        this.scheme = scheme;
+    private LoginInfo(AuthScheme scheme, String value, String tokenRef,
+                      long issuedAtMillis, long expiresAtMillis) {
+        this.scheme = scheme == null ? AuthScheme.NONE : scheme;
         this.value = value;
         this.tokenRef = tokenRef;
-        this.expiresAt = expiresAt;
+        this.issuedAtMillis = issuedAtMillis;
+        this.expiresAtMillis = expiresAtMillis;
     }
 
-    public static LoginInfo of(String scheme, String value, String tokenRef, String expiresAt) {
-        return new LoginInfo(scheme, value, tokenRef, expiresAt);
+    public static LoginInfo of(AuthScheme scheme, String value, String tokenRef, long expiresAtMillis) {
+        return new LoginInfo(scheme, value, tokenRef, System.currentTimeMillis(), expiresAtMillis);
+    }
+
+    /** 兼容按字符串方案构造（策略 id 或配置值）；有效期接受 ISO-8601。 */
+    public static LoginInfo of(String scheme, String value, String tokenRef, String expiresAtIso) {
+        return new LoginInfo(AuthScheme.of(scheme), value, tokenRef,
+                System.currentTimeMillis(), parseMillis(expiresAtIso));
     }
 
     /** 建连即认证，没有额外的登录信息。 */
     public static LoginInfo none() {
-        return new LoginInfo(NONE, null, null, null);
+        return new LoginInfo(AuthScheme.NONE, null, null, System.currentTimeMillis(), 0L);
     }
 
-    /** 登录方案：form-cookie / token-header / basic / none。 */
-    public String getScheme() { return scheme; }
+    public AuthScheme scheme() {
+        return scheme;
+    }
+
+    /** 展示用字符串方案；内部判断请用 {@link #scheme()}。 */
+    public String getScheme() {
+        return scheme.code();
+    }
 
     /** 真实值：Cookie 串或 token 原文；仅内存使用。 */
-    public String getValue() { return value; }
-
-    /** 引用描述（sessionref:// / tokenref://），用于会话记录与展示。 */
-    public String getTokenRef() { return tokenRef; }
-
-    public String getExpiresAt() { return expiresAt; }
-
-    /** 是否以 Cookie 方式携带。 */
-    public boolean isCookie() {
-        return scheme != null && scheme.toLowerCase().contains("cookie");
+    public String getValue() {
+        return value;
     }
 
-    /** 是否以 Basic 方式携带（值本身已带 Basic 前缀）。 */
+    /** 引用描述（sessionref:// / tokenref://），用于会话记录与展示。 */
+    public String getTokenRef() {
+        return tokenRef;
+    }
+
+    public long getIssuedAtMillis() {
+        return issuedAtMillis;
+    }
+
+    /** 过期时间（epoch 毫秒）；0 表示不失效。 */
+    public long getExpiresAtMillis() {
+        return expiresAtMillis;
+    }
+
+    /** 过期时间（ISO-8601）；不失效时为 {@code null}。 */
+    public String getExpiresAt() {
+        return expiresAtMillis <= 0 ? null : Instant.ofEpochMilli(expiresAtMillis).toString();
+    }
+
+    /** 是否已过期（含提前续期窗口）。 */
+    public boolean isExpired() {
+        return isExpired(System.currentTimeMillis());
+    }
+
+    public boolean isExpired(long nowMillis) {
+        return expiresAtMillis > 0 && nowMillis >= expiresAtMillis - RENEW_AHEAD_MS;
+    }
+
+    /** 剩余有效期（毫秒）；不失效时返回 {@link Long#MAX_VALUE}。 */
+    public long remainingMillis() {
+        return expiresAtMillis <= 0 ? Long.MAX_VALUE : expiresAtMillis - System.currentTimeMillis();
+    }
+
+    public boolean isCookie() {
+        return scheme == AuthScheme.COOKIE;
+    }
+
     public boolean isBasic() {
-        return scheme != null && scheme.toLowerCase().contains("basic");
+        return scheme == AuthScheme.BASIC;
+    }
+
+    public boolean isNone() {
+        return scheme == AuthScheme.NONE;
     }
 
     /** 是否有可填充的真实值。 */
@@ -60,7 +115,18 @@ public final class LoginInfo {
 
     @Override
     public String toString() {
-        return "LoginInfo{" + scheme + ", value=" + (hasValue() ? "******" : "-")
-                + ", tokenRef=" + tokenRef + "}";
+        return "LoginInfo{" + scheme.code() + ", value=" + (hasValue() ? "******" : "-")
+                + ", tokenRef=" + tokenRef + ", expiresAt=" + getExpiresAt() + "}";
+    }
+
+    private static long parseMillis(String iso) {
+        if (iso == null || iso.trim().isEmpty()) {
+            return 0L;
+        }
+        try {
+            return Instant.parse(iso.trim()).toEpochMilli();
+        } catch (DateTimeParseException e) {
+            return 0L;
+        }
     }
 }

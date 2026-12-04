@@ -236,6 +236,8 @@ REST 接口：
 | 远端下发驱动 | `source: download` + `location` / `sha256` / `signature`，双校验通过才 `URLClassLoader` 加载 |
 | 加一类连接器 | 实现 `MucpConnector` + SPI 登记，再在 `connectors` 下加条目并挂一个驱动 |
 | 加授权方式 | 实现 `AuthStrategy`（`id` / `login` / `fill` 三个方法）；常规网站继承 `AbstractAuthStrategy` 只覆写差异的那一步。在 `authStrategies` 里给 `id` + `class`，或声明 Bean |
+| 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），`config.registerProbe(...)` 注册；握手解析、证书探测、自定义指纹都不用改流程 |
+| 改端点解析输入 | 已解析端点统一走 `ResolvedEndpoint.toUrl()`，不要再把字段拆成 URL + props |
 | 加识别规则 | `fingerprints.ports` / `fingerprints.services` / `fingerprints.unsupported` |
 
 `download` 的两道校验职责分离：`sha256` 校验包字节，`signature`（HMAC-SHA256）校验描述内容；任一失败抛 `MUCP_CONNECTOR_INTEGRITY_FAILED`，绝不加载未校验的外部代码。
@@ -264,20 +266,23 @@ docs/
 mvn -o test
 ```
 
-41 个测试全绿：
+55 个测试全绿：
 
 - `CatalogModelTest`（17）：目录完整性、驱动绑定与唯一性、端口冲突、逐字段覆盖、版本段选类、URL 反推、指纹消歧、unsupported 提示。
-- `MucpRuntimeTest`（17）：四类全流程、驱动注册与来源、驱动身份与代码声明一致性、download 完整性、明文凭证拒绝、能力调用、会话生命周期、清单无驱动信息。
-- `SampleApplicationTests`（7）：上层覆盖生效、五种驱动来源共存、端点启动期解析、指纹覆盖、四类 connect + invoke、语义接口与审计落库。
+- `JdbcStyleFacadeTest`（8）：JDBC 式一行 `build(url)`、裸端点推断、凭证引用、会话复用与关闭。
+- `MucpCoreTest`（22）：四类全流程、驱动注册与来源、download 完整性、明文凭证拒绝、能力调用、会话生命周期、
+  端点 → URL 单一转换、运行时选项不进 URL、授权策略按 id 取用。
+- `SampleApplicationTests`（8）：上层覆盖生效、五种驱动来源共存、端点启动期解析、指纹覆盖、四类 connect + invoke、语义接口与审计落库。
 
 ## 10. 已知边界
 
 - 只做"接入 + 能力调用"，**不代理数据面流量**，否则会退化成网关。
 - 端口冲突（22 / 443 / 993 等）必须显式指定 `system` 或写指纹规则，不做概率猜测。
 - 数据库 / SSH 型号没有默认 `host`：地址无法推断，必须显式给。
-- 协议探测（probe）只用于展示置信度：Web 真发 GET、邮件真建 TCP，数据库 / SSH 目前给协议标签；
-  连接与能力执行不依赖探测结果，真实可用性由驱动决定。
-- `mock: true` 时不联网，所有能力返回模拟数据；真实使用需关掉 mock 并配置凭证。
+- 探测不是装饰：结论（系统、协议、版本、置信度、证据）会写回 URL，置信度 ≥70 时可改判端口推断的
+  连接器与型号，`MucpConnector.system()` 能读到完整结论。内置 TCP 横幅探测 + 连接器自述探测；
+  握手解析等更深的探测通过 `Probe` SPI 扩展。
+- `mock: true` 是运行时选项（`RuntimeOptions`），不写进 URL：同一条 URL 在 mock / live 下语义一致。
 - 目标 Java 8；JDK 27 下 Spring Boot 2.7 会打印 Tomcat native access 警告，不影响运行。
 
 许可证：MIT。

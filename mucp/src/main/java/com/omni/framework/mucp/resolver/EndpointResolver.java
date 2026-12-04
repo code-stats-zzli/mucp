@@ -5,10 +5,12 @@ import com.omni.framework.mucp.catalog.Fingerprints;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.url.MucpUrl;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -164,7 +166,6 @@ public final class EndpointResolver {
         result.setVersion(endpoint.getVersion());
         if (band != null) {
             result.setDriverClassName(band.getClassName());
-            result.setDriverJar(band.getJar());
         }
 
         // 6) MUCP 驱动：显式必须属于该连接器；否则取默认
@@ -217,6 +218,79 @@ public final class EndpointResolver {
             result.setSendPort(system.getSend().getPort());
         }
         return result;
+    }
+
+    /**
+     * 从已解析的 URL + props 解析端点：提示、覆盖与端口指纹都在这里判定。
+     *
+     * <p>编排层不再自己 new 一个 {@code EndpointConfig} 再往里搬字段——那份映射
+     * 只应存在一处，否则 URL、解析结果、配置三者的字段迟早对不齐。</p>
+     */
+    public static ResolvedEndpoint resolve(String key, MucpUrl url, Properties props,
+                                           MucpCatalog catalog) {
+        return resolve(key, from(url, props, catalog), catalog);
+    }
+
+    private static MucpConfig.EndpointConfig from(MucpUrl url, Properties props,
+                                                  MucpCatalog catalog) {
+        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
+        endpoint.setEndpoint(url.getHost());
+        endpoint.setPort(url.getPort());
+        endpoint.setUrl(url.isMucpScheme() ? url.getRaw() : null);
+        endpoint.setProtocol(httpProtocol(url.getHint()));
+        if (notBlank(url.getConnectorId())) {
+            endpoint.setConnector(url.getConnectorId());
+        }
+        endpoint.setCredentialRef(first(prop(props, "credential"), prop(props, "credentialRef"),
+                url.getCredential()));
+        endpoint.setMucpDriver(url.getDriverId());
+        endpoint.setAuth(url.getAuth());
+        endpoint.setVersion(url.getVersion());
+
+        // 协议位提示：大类=connector，小类=system，驱动 id=直接指定
+        String hint = url.getHint();
+        if (notBlank(hint) && !notBlank(endpoint.getProtocol())) {
+            if (catalog.connector(hint) != null) {
+                endpoint.setConnector(hint);
+            } else if (catalog.connectorOfSystem(hint) != null) {
+                endpoint.setSystem(hint);
+            } else if (catalog.driver(hint) != null) {
+                endpoint.setMucpDriver(hint);
+            }
+        }
+
+        if (props != null) {
+            String driver = props.getProperty("driver");
+            if (notBlank(driver)) {
+                endpoint.setMucpDriver(driver);
+            }
+            String system = notBlank(props.getProperty("systemType"))
+                    ? props.getProperty("systemType") : props.getProperty("system");
+            if (notBlank(system)) {
+                endpoint.setSystem(system);
+            }
+            String connector = props.getProperty("connector");
+            if (notBlank(connector)) {
+                endpoint.setConnector(connector);
+            }
+            String auth = props.getProperty("auth");
+            if (notBlank(auth)) {
+                endpoint.setAuth(auth);
+            }
+            String version = props.getProperty("version");
+            if (notBlank(version)) {
+                endpoint.setVersion(version);
+            }
+        }
+        return endpoint;
+    }
+
+    private static String prop(Properties props, String key) {
+        return props == null ? null : props.getProperty(key);
+    }
+
+    private static String httpProtocol(String hint) {
+        return "http".equalsIgnoreCase(hint) || "https".equalsIgnoreCase(hint) ? hint : null;
     }
 
     private static String defaultHome(String protocol, String host, Integer port) {

@@ -83,8 +83,7 @@ public final class MucpUrl {
                              Map<String, String> params) {
         Map<String, String> safe = params == null
                 ? new LinkedHashMap<String, String>() : new LinkedHashMap<String, String>(params);
-        return new MucpUrl(compose(hint, host, port, path, safe), true, hint, host, port,
-                path, safe, null, null, null, null, null, null, null);
+        return create(compose(hint, host, port, path, safe), true, hint, host, port, path, safe);
     }
 
     private static MucpUrl parseMucp(String value) {
@@ -112,6 +111,21 @@ public final class MucpUrl {
                 "端点 URL 格式非法（应为 host:port 或 mucp:协议//...）: " + value);
     }
 
+    /**
+     * 构造并"提升"保留参数：{@code ?auth= / ?credential= / ?driver= / ?version= / ?connector=}
+     * 直接落成字段，URL 仍然是一次写全的唯一入口。
+     *
+     * <p>用户既能写 {@code mucp:mysql://host:3306/db?auth=token-header}，也能由解析结果
+     * {@link #withResolved} 补全；两种写法在后续链路里被读到的位置完全一致。</p>
+     */
+    private static MucpUrl create(String raw, boolean scheme, String hint, String host, Integer port,
+                                  String path, Map<String, String> params) {
+        return new MucpUrl(raw, scheme, hint, host, port, path, params,
+                params.get("connector"), params.get("system"), params.get("driver"),
+                params.get("version"), params.get("credential"), params.get("auth"),
+                params.get("homeUrl"));
+    }
+
     private static MucpUrl build(String raw, boolean scheme, String hint, String authority,
                                  String path, String query) {
         Matcher hostPort = HOST_PORT.matcher(authority == null ? "" : authority);
@@ -120,8 +134,7 @@ public final class MucpUrl {
         if (host == null || host.trim().isEmpty()) {
             throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "url 缺少 host: " + raw);
         }
-        return new MucpUrl(raw, scheme, hint, host, port, path, parseParams(query),
-                null, null, null, null, null, null, null);
+        return create(raw, scheme, hint, host, port, path, parseParams(query));
     }
 
     /**
@@ -237,23 +250,7 @@ public final class MucpUrl {
         return value == null || value.trim().isEmpty() ? defaultValue : value;
     }
 
-    /** 是否 mock 运行：由上层在探测阶段写入参数段，驱动与连接器都从这里取。 */
-    public boolean isMock() {
-        return "true".equalsIgnoreCase(param("mock"));
-    }
-
-    /** 请求超时（毫秒）：同样由上层写入，缺失时用 5000。 */
-    public int timeoutMs() {
-        String value = param("timeoutMs");
-        if (value == null || value.trim().isEmpty()) {
-            return 5000;
-        }
-        try {
-            return Integer.parseInt(value.trim());
-        } catch (NumberFormatException e) {
-            return 5000;
-        }
-    }
+    /** 请求超时、mock 等运行时开关不在这里：见 {@code RuntimeOptions}。 */
 
     public String getRaw() { return raw; }
     public boolean isMucpScheme() { return mucpScheme; }

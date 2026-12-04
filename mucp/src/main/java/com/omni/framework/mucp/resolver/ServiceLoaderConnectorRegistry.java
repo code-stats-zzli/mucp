@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.resolver;
 
+import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.connector.ConnectorSpi;
 
 import java.util.ArrayList;
@@ -12,15 +13,20 @@ import java.util.ServiceLoader;
 /**
  * 基于 JDK ServiceLoader 的注册表：新增连接器只需新增实现类并在
  * META-INF/services 中登记，无需改动 Runtime 代码。
+ *
+ * <p>装配时把同一份 {@link RuntimeOptions} 注入每个连接器：mock 与超时只有一个来源，
+ * 不需要在 URL 上传来传去。</p>
  */
 public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
 
     private final Map<String, ConnectorSpi> connectors = new LinkedHashMap<String, ConnectorSpi>();
+    private final RuntimeOptions runtime;
 
-    public ServiceLoaderConnectorRegistry() {
+    public ServiceLoaderConnectorRegistry(RuntimeOptions runtime) {
+        this.runtime = runtime;
         ServiceLoader<ConnectorSpi> loader = ServiceLoader.load(ConnectorSpi.class);
         for (ConnectorSpi connector : loader) {
-            connectors.put(connector.id(), connector);
+            register(connector);
         }
     }
 
@@ -65,6 +71,7 @@ public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
     @Override
     public void register(ConnectorSpi connector) {
         if (connector != null && connector.id() != null) {
+            connector.configure(runtime);
             connectors.put(connector.id(), connector);
         }
     }

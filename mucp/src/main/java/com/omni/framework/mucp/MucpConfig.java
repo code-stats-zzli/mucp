@@ -1,21 +1,18 @@
 package com.omni.framework.mucp;
 
-import com.omni.framework.mucp.auth.AuthBroker;
 import com.omni.framework.mucp.auth.ConfigCredentialVault;
-import com.omni.framework.mucp.auth.DefaultAuthBroker;
+import com.omni.framework.mucp.auth.CredentialVault;
+import com.omni.framework.mucp.auth.MockCredentialVault;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverRegistry;
-import com.omni.framework.mucp.error.MucpErrorCode;
-import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.handoff.DefaultHandoffBridge;
 import com.omni.framework.mucp.handoff.HandoffBridge;
 import com.omni.framework.mucp.probe.DefaultProbeEngine;
+import com.omni.framework.mucp.probe.Probe;
 import com.omni.framework.mucp.probe.ProbeEngine;
-import com.omni.framework.mucp.resolver.ConnectorDownloader;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
-import com.omni.framework.mucp.resolver.ConnectorResolver;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 
@@ -24,25 +21,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * MUCP 唯一配置与容器：目录配置 + 端点 + 凭证 + 运行时参数 + 全部注册器。
+ * MUCP 配置与容器：目录 + 端点 + 凭证 + 授权策略 + 注册器。
  *
- * <p>配置与注册器容器合二为一：上层只需构造一个 MucpConfig，建连编排器、驱动管理器、
- * 会话管理器都从它取同一组注册表，不存在第二份配置对象。</p>
+ * <p>运行时开关（mock / 超时 / TTL / 签名密钥）不在本类，见 {@link RuntimeOptions}：
+ * 一个对象只回答一类问题，配置不再五职合一。</p>
  *
  * <p>启动流程：组装配置 → 可选注入注册器 → {@code validate()} → 端点解析。
  * 注册器支持延迟初始化：纯 Java SE 场景自行扫描 SPI 建立；Spring Boot 场景注入已装配的 Bean。</p>
  */
 public class MucpConfig {
 
-    // ===== 配置段 =====
-    private boolean mock = true;
-    private int requestTimeoutMs = 5000;
-    private int sessionTtlMinutes = 30;
-    private String mcpServer = "mcp://mucp/local";
-    private String signingSecret = "mucp-dev-signing-secret-change-me";
-    private String configPath;
+    private final RuntimeOptions runtime = new RuntimeOptions();
 
     private MucpCatalog catalog = new MucpCatalog();
+    private String configPath;
     private Map<String, EndpointConfig> endpoints = new LinkedHashMap<String, EndpointConfig>();
     private Map<String, CredentialConfig> credentials = new LinkedHashMap<String, CredentialConfig>();
     private Map<String, AuthStrategyConfig> authStrategies = new LinkedHashMap<String, AuthStrategyConfig>();
@@ -53,28 +45,15 @@ public class MucpConfig {
     private DriverRegistry driverRegistry;
     private DefaultAuthStrategyRegistry authStrategyRegistry;
     private ProbeEngine probeEngine;
-    private ConnectorResolver connectorResolver;
-    private AuthBroker authBroker;
+    private CredentialVault credentialVault;
     private HandoffBridge handoffBridge;
+
+    /** 运行时选项：mock / 超时 / 会话 TTL / 签名密钥 / MCP 服务地址。 */
+    public RuntimeOptions runtime() { return runtime; }
 
     /** 启动校验：运行时参数 + 目录（驱动绑定、唯一性、默认驱动）。 */
     public void validate() {
-        if (requestTimeoutMs <= 0) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "runtime.requestTimeoutMs 必须大于 0");
-        }
-        if (sessionTtlMinutes <= 0) {
-            throw new MucpException(MucpErrorCode.MUCP_SESSION_EXPIRED,
-                    "runtime.sessionTtlMinutes 必须大于 0");
-        }
-        if (signingSecret == null || signingSecret.length() < 8) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
-                    "registry.signingSecret 长度必须至少 8 位");
-        }
-        if (mcpServer == null || !mcpServer.startsWith("mcp://")) {
-            throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_HANDOFF_FAILED,
-                    "runtime.mcpServer 必须是 mcp:// 开头的 URI");
-        }
+        runtime.validate();
         catalog.validate();
         refreshAuthStrategies();
     }
@@ -94,23 +73,27 @@ public class MucpConfig {
 
     // ===== 配置访问 =====
     public MucpCatalog getCatalog() { return catalog; }
-    public void setCatalog(MucpCatalog catalog) { this.catalog = catalog == null ? new MucpCatalog() : catalog; }
+    public void setCatalog(MucpCatalog catalog) {
+        this.catalog = catalog == null ? new MucpCatalog() : catalog;
+        // 目录变了，指纹与连接器探测都得重建
+        this.probeEngine = null;
+    }
     public Map<String, ResolvedEndpoint> getResolved() { return Collections.unmodifiableMap(resolved); }
     public ResolvedEndpoint resolved(String key) { return key == null ? null : resolved.get(key); }
     public Map<String, ResolvedEndpoint> resolvedForWrite() { return resolved; }
-    public boolean isMock() { return mock; }
     public void setMock(boolean mock) {
-        this.mock = mock;
-        this.authBroker = null;
+        runtime.setMock(mock);
+        // mock 影响凭证兜底，换开关就换保险库
+        this.credentialVault = null;
     }
-    public int getRequestTimeoutMs() { return requestTimeoutMs; }
-    public void setRequestTimeoutMs(int requestTimeoutMs) { this.requestTimeoutMs = requestTimeoutMs; }
-    public int getSessionTtlMinutes() { return sessionTtlMinutes; }
-    public void setSessionTtlMinutes(int sessionTtlMinutes) { this.sessionTtlMinutes = sessionTtlMinutes; }
-    public String getMcpServer() { return mcpServer; }
-    public void setMcpServer(String mcpServer) { this.mcpServer = mcpServer; }
-    public String getSigningSecret() { return signingSecret; }
-    public void setSigningSecret(String signingSecret) { this.signingSecret = signingSecret; }
+    public void setRequestTimeoutMs(int requestTimeoutMs) {
+        runtime.setRequestTimeoutMs(requestTimeoutMs);
+    }
+    public void setSessionTtlMinutes(int sessionTtlMinutes) {
+        runtime.setSessionTtlMinutes(sessionTtlMinutes);
+    }
+    public void setMcpServer(String mcpServer) { runtime.setMcpServer(mcpServer); }
+    public void setSigningSecret(String signingSecret) { runtime.setSigningSecret(signingSecret); }
     public String getConfigPath() { return configPath; }
     public void setConfigPath(String configPath) { this.configPath = configPath; }
     public Map<String, EndpointConfig> getEndpoints() { return Collections.unmodifiableMap(endpoints); }
@@ -128,7 +111,7 @@ public class MucpConfig {
     // ===== 注册器容器访问（延迟初始化）=====
     public ConnectorRegistry connectorRegistry() {
         if (connectorRegistry == null) {
-            connectorRegistry = new ServiceLoaderConnectorRegistry();
+            connectorRegistry = new ServiceLoaderConnectorRegistry(runtime);
         }
         return connectorRegistry;
     }
@@ -146,26 +129,23 @@ public class MucpConfig {
     }
     public ProbeEngine probeEngine() {
         if (probeEngine == null) {
-            probeEngine = new DefaultProbeEngine(connectorRegistry());
+            // 内置 TCP 指纹探测 + 各连接器自述探测；目录替换后重建
+            probeEngine = new DefaultProbeEngine(connectorRegistry(), catalog, runtime);
         }
         return probeEngine;
     }
-    public ConnectorResolver connectorResolver() {
-        if (connectorResolver == null) {
-            connectorResolver = new ConnectorResolver(connectorRegistry(),
-                    new ConnectorDownloader(connectorRegistry()));
-        }
-        return connectorResolver;
+
+    /** 注册自定义探测器：握手解析、证书探测、自定义指纹等，后期扩展探测能力只用这一步。 */
+    public void registerProbe(Probe probe) {
+        probeEngine().register(probe);
     }
-    public AuthBroker authBroker() {
-        if (authBroker == null) {
-            authBroker = new DefaultAuthBroker(new ConfigCredentialVault(this), mock, authStrategyRegistry());
+
+    /** 凭证保险库：mock 时由装饰器补齐占位凭证，真实运行时严格校验。 */
+    public CredentialVault credentialVault() {
+        if (credentialVault == null) {
+            credentialVault = new MockCredentialVault(new ConfigCredentialVault(this), runtime.isMock());
         }
-        return authBroker;
-    }
-    /** 运行时切换 mock 后重建授权策略执行器，确保凭证兜底策略一致。 */
-    public void refreshAuthBroker() {
-        this.authBroker = null;
+        return credentialVault;
     }
     public HandoffBridge handoffBridge() {
         if (handoffBridge == null) {
@@ -182,12 +162,11 @@ public class MucpConfig {
         setAuthStrategyRegistry(authStrategyRegistry);
     }
 
-    /** 绑定连接器注册表（探针与解析器随之重建）。 */
+    /** 绑定连接器注册表（探针随之重建）。 */
     public void setConnectorRegistry(ConnectorRegistry connectorRegistry) {
         if (connectorRegistry != null) {
             this.connectorRegistry = connectorRegistry;
             this.probeEngine = null;
-            this.connectorResolver = null;
         }
     }
 

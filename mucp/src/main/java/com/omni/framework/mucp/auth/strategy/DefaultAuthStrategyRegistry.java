@@ -61,6 +61,14 @@ public class DefaultAuthStrategyRegistry {
         return strategy;
     }
 
+    /**
+     * 按 URL 的 auth 段取策略：这就是"通过唯一 id 取授权对象"的唯一入口。
+     * 驱动拿它执行 {@code login}，连接器拿它执行 {@code fill} / {@code renew}。
+     */
+    public AuthStrategy strategy(com.omni.framework.mucp.url.MucpUrl url) {
+        return get(url == null ? null : url.getAuth());
+    }
+
     public Collection<AuthStrategy> all() {
         return Collections.unmodifiableCollection(strategies.values());
     }

@@ -69,7 +69,7 @@ public class MucpAutoConfiguration {
     @ConditionalOnMissingBean(ConnectorRegistry.class)
     public ConnectorRegistry mucpConnectorRegistry(ObjectProvider<ConnectorSpi> connectors,
                                                    MucpConfig config) {
-        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry();
+        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry(config.runtime());
         connectors.orderedStream().forEach(registry::register);
         config.setConnectorRegistry(registry);
         return registry;

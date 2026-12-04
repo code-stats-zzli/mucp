@@ -21,14 +21,13 @@ import java.io.PrintStream;
 import java.io.UnsupportedEncodingException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Properties;
 
 /**
  * MUCP 命令行入口：走 MucpSessionBuilder 一条线。
  *
  * <pre>
  *   MucpSessionBuilder.build(url, props)
- *     → MucpConnectorBuilder（五步 PARSE/PROBE/VERIFY/LOAD/CONNECT）
+ *     → MucpConnectorBuilder（六步 PARSE/RESOLVE/PROBE/VERIFY/LOAD/CONNECT）
  *       → MucpDriverManager.getConnection → MucpDriver.getConnection（建连 + 授权）
  *     → MucpSessionManager.open(connection)
  * </pre>
@@ -67,7 +66,7 @@ public final class Main {
 
         line('=');
         out(" MUCP Runtime " + VERSION + "  |  Model Unified Connection Protocol");
-        out(" 唯一入口 MucpSessionBuilder.build(url, props)  →  建连五步内化  →  活连接 + 会话");
+        out(" 唯一入口 MucpSessionBuilder.build(url, props)  →  建连六步内化  →  活连接 + 会话");
         line('=');
 
         MucpConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
@@ -79,12 +78,12 @@ public final class Main {
             YamlConfigLoader.finish(config);
             out(" 配置来源: classpath:mucp-default.yml + 内置演示端点（占位凭证）");
         }
-        out(" 运行模式: " + (config.isMock() ? "MOCK 全流程模拟（不联网）" : "LIVE 真实目标连接"));
+        out(" 运行模式: " + (config.runtime().isMock() ? "MOCK 全流程模拟（不联网）" : "LIVE 真实目标连接"));
         out(" 目录规模: 连接器 " + config.getCatalog().connectors().size()
                 + " 个 / 驱动 " + config.getCatalog().drivers().size()
                 + " 个 / 端口冲突 " + config.getCatalog().ambiguousPorts().size() + " 处（需显式指定 system）");
 
-        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry();
+        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry(config.runtime());
         out("");
         out("[连接器] ServiceLoader 发现 " + registry.all().size()
                 + " 个（新增实现类 + SPI 注册即可扩展）:");
@@ -114,10 +113,13 @@ public final class Main {
                     + "  sources=" + resolved.getSources());
             long started = System.currentTimeMillis();
             try {
-                MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
+                MucpSession session = builder.build(resolved);
                 MucpConnector connection = session.getConnection();
                 out("  PROBE     systemType=" + session.getSystemType()
-                        + "  protocol=" + resolved.getProtocol()
+                        + "  protocol=" + (connection.system() == null
+                        ? resolved.getProtocol() : connection.system().getProtocol())
+                        + "  confidence=" + (connection.system() == null
+                        ? "-" : connection.system().getConfidence())
                         + "  connector=" + session.getConnector()
                         + "  capabilities=" + connection.capabilities());
                 out("  VERIFY    driver signature OK");
@@ -149,7 +151,7 @@ public final class Main {
                 }
                 out("  ELAPSED   " + (System.currentTimeMillis() - started) + "ms");
                 if (!brief) {
-                    out("  --- 说明: 建连五步与授权已内化到 Builder/Driver，上层只拿到活连接 ---");
+                    out("  --- 说明: 建连六步与授权已内化到 Builder/Driver，上层只拿到活连接 ---");
                 }
             } catch (MucpException e) {
                 failed++;
@@ -162,34 +164,6 @@ public final class Main {
         line('=');
         out(" 汇总: 成功 " + success + " / " + total + "，失败 " + failed + "，活动会话已全部回收");
         line('=');
-    }
-
-    /** 由解析结果还原 mucp URL：系统小类 + host + port + 库名。 */
-    private static String urlOf(ResolvedEndpoint resolved) {
-        StringBuilder url = new StringBuilder("mucp:");
-        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
-        if (resolved.getPort() != null) {
-            url.append(':').append(resolved.getPort());
-        }
-        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
-            url.append('/').append(resolved.getSubsystem());
-        }
-        return url.toString();
-    }
-
-    /** 解析结果里无法塞进 URL 的差异（驱动 / 认证 / 凭证）通过 props 传。 */
-    private static Properties propsOf(ResolvedEndpoint resolved) {
-        Properties props = new Properties();
-        put(props, "credential", resolved.getCredentialRef());
-        put(props, "driver", resolved.getMucpDriverId());
-        put(props, "auth", resolved.getAuth());
-        return props;
-    }
-
-    private static void put(Properties props, String key, String value) {
-        if (value != null && !value.trim().isEmpty()) {
-            props.setProperty(key, value);
-        }
     }
 
     /** 内置演示端点：四类各一个，只写 system + 凭证引用，其余由目录补齐。 */

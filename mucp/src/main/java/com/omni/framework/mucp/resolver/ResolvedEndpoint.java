@@ -1,5 +1,7 @@
 package com.omni.framework.mucp.resolver;
 
+import com.omni.framework.mucp.url.MucpUrl;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -25,7 +27,6 @@ public class ResolvedEndpoint {
     private String auth;
     private String mucpDriverId;
     private String driverClassName;
-    private String driverJar;
     private String credentialRef;
     private String homeUrl;
     private String subsystem;
@@ -62,6 +63,25 @@ public class ResolvedEndpoint {
         sources.put(field, origin);
     }
 
+    /**
+     * 解析结果 → 连接 URL：这是"解析结果怎么变成传输格式"的唯一出口。
+     *
+     * <p>上层 Main / Controller / Service / 测试原先各自拼一遍 URL 并按 props 传
+     * 驱动、认证、凭证，四处实现互相对不齐且有损。现在只有这一个方法，字段一次性带全。</p>
+     *
+     * <p>返回的 URL 已经包含 connector / system / driver / version / auth / credential /
+     * homeUrl，{@code MucpConnectorBuilder} 可以直接进入 PROBE，不必再解析一次。</p>
+     */
+    public MucpUrl toUrl() {
+        Map<String, String> params = new LinkedHashMap<String, String>();
+        if (driverClassName != null && !driverClassName.trim().isEmpty()) {
+            params.put("driverClass", driverClassName);
+        }
+        return MucpUrl.of(host, port, subsystem, systemKey, params)
+                .withResolved(connectorId, systemKey, mucpDriverId, version,
+                        credentialRef, auth, homeUrl);
+    }
+
     public String getKey() { return key; }
     public void setKey(String key) { this.key = key; }
 
@@ -91,9 +111,6 @@ public class ResolvedEndpoint {
 
     public String getDriverClassName() { return driverClassName; }
     public void setDriverClassName(String driverClassName) { this.driverClassName = driverClassName; }
-
-    public String getDriverJar() { return driverJar; }
-    public void setDriverJar(String driverJar) { this.driverJar = driverJar; }
 
     public String getCredentialRef() { return credentialRef; }
     public void setCredentialRef(String credentialRef) { this.credentialRef = credentialRef; }

@@ -20,6 +20,7 @@ import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
+import com.omni.framework.mucp.url.MucpUrl;
 import com.omni.framework.mucp.util.Hashes;
 import com.omni.framework.mucp.util.JsonUtil;
 import com.omni.framework.mucp.util.YamlConfigLoader;
@@ -71,7 +72,7 @@ class MucpCoreTest {
 
         for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
             ResolvedEndpoint resolved = entry.getValue();
-            MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
+            MucpSession session = builder.build(resolved);
             assertNotNull(session.getSessionId());
             assertNotNull(session.getConnection(), "会话必须绑定活连接");
             assertEquals(resolved.getConnectorId(), session.getConnector());
@@ -209,7 +210,7 @@ class MucpCoreTest {
 
     @Test
     void serviceLoaderDiscoversFourConnectors() {
-        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry();
+        ConnectorRegistry registry = new ServiceLoaderConnectorRegistry(new RuntimeOptions());
         assertEquals(4, registry.all().size());
         assertEquals(1, registry.findBySystemType("ssh").size());
         assertEquals(1, registry.findByProtocol("https").size());
@@ -222,7 +223,7 @@ class MucpCoreTest {
         for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
             ResolvedEndpoint resolved = entry.getValue();
             String connectorId = resolved.getConnectorId();
-            MucpSession session = builder.build(urlOf(resolved), propsOf(resolved));
+            MucpSession session = builder.build(resolved);
 
             String capability;
             Map<String, String> params = new HashMap<String, String>();
@@ -332,6 +333,67 @@ class MucpCoreTest {
     }
 
     @Test
+    void resolvedEndpointConvertsToUrlWithAllFieldsAndNoRuntimeSwitches() {
+        ResolvedEndpoint resolved = config().resolved("mysql_demo");
+
+        MucpUrl url = resolved.toUrl();
+        assertEquals("database-connector", url.getConnectorId());
+        assertEquals("mysql", url.getSystemType());
+        assertEquals(resolved.getMucpDriverId(), url.getDriverId());
+        assertEquals("vault://test/mysql", url.getCredential());
+        assertEquals(resolved.getPort(), url.getPort());
+        assertEquals(resolved.getHomeUrl(), url.getHomeUrl());
+        // 运行时开关不进传输格式
+        assertNull(url.param("mock"));
+        assertNull(url.param("timeoutMs"));
+    }
+
+    @Test
+    void connectFromResolvedEndpointSkipsReResolution() {
+        ResolvedEndpoint resolved = config().resolved("ssh_demo");
+        MucpSessionBuilder builder = new MucpSessionBuilder(config());
+
+        MucpConnector connection = builder.connect(resolved);
+        assertEquals("ssh-connector", connection.connectorType());
+        assertEquals("linux", connection.systemType());
+        connection.close();
+        builder.sessionManager().closeAll();
+    }
+
+    @Test
+    void runtimeOptionsDriveMockWithoutTouchingUrl() {
+        MucpConfig config = config();
+        config.runtime().setMock(true);
+        MucpSessionBuilder builder = new MucpSessionBuilder(config);
+
+        MucpConnector connection = builder.connect(config.resolved("github"));
+        assertNull(connection.url().param("mock"), "mock 是运行时选项，不应写进 URL");
+        CapabilityInvocation invocation = connection.invoke("fetchPage");
+        assertTrue(invocation.isSuccess());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> data = (Map<String, Object>) invocation.getData();
+        assertEquals(Boolean.TRUE, data.get("mock"));
+        connection.close();
+        builder.sessionManager().closeAll();
+    }
+
+    @Test
+    void authStrategyIsResolvedByUrlAuthId() {
+        MucpConfig config = config();
+        config.getCatalog().addAuthStrategy(authStrategy("test-oauth2",
+                "com.omni.framework.mucp.fixtures.TestAuthStrategy"));
+        config.refreshAuthStrategies();
+        DefaultAuthStrategyRegistry registry = new DefaultAuthStrategyRegistry(config);
+
+        assertEquals("test-oauth2",
+                registry.strategy(MucpUrl.parse("mucp:github://github.com?auth=test-oauth2")).id());
+        assertEquals("form-cookie",
+                registry.strategy(MucpUrl.parse("mucp:github://github.com")).id());
+        assertThrows(MucpException.class,
+                () -> registry.strategy(MucpUrl.parse("mucp:github://github.com?auth=missing")));
+    }
+
+    @Test
     void abstractDriverResolvesClassFromBandThenDatabaseType() {
         DriverRegistry registry = new DefaultDriverRegistry(config());
 
@@ -341,33 +403,6 @@ class MucpCoreTest {
         assertNull(registry.driver("database-driver").load());
         assertEquals("com.jcraft.jsch.JSch", registry.driver("ssh-driver").load().getName());
         assertEquals("jakarta.mail.Session", registry.driver("mail-driver").load().getName());
-    }
-
-    /** 由解析结果还原 mucp URL：只有 URL 是上层入口，差异项走 props。 */
-    private static String urlOf(ResolvedEndpoint resolved) {
-        StringBuilder url = new StringBuilder("mucp:");
-        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
-        if (resolved.getPort() != null) {
-            url.append(':').append(resolved.getPort());
-        }
-        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
-            url.append('/').append(resolved.getSubsystem());
-        }
-        return url.toString();
-    }
-
-    private static Properties propsOf(ResolvedEndpoint resolved) {
-        Properties props = new Properties();
-        if (resolved.getCredentialRef() != null) {
-            props.setProperty("credential", resolved.getCredentialRef());
-        }
-        if (resolved.getMucpDriverId() != null) {
-            props.setProperty("driver", resolved.getMucpDriverId());
-        }
-        if (resolved.getAuth() != null) {
-            props.setProperty("auth", resolved.getAuth());
-        }
-        return props;
     }
 
     private static Properties credential(String credentialRef) {

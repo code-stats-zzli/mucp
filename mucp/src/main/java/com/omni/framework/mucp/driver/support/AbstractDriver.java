@@ -1,7 +1,8 @@
 package com.omni.framework.mucp.driver.support;
 
-import com.omni.framework.mucp.auth.AuthBroker;
+import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.connector.MucpConnector;
@@ -23,11 +24,11 @@ import org.slf4j.LoggerFactory;
  * </pre>
  *
  * <p>授权不在这里统一处理：登录是 Web 这类驱动的差异化逻辑，由它在自己的
- * {@code openConnection} 里经 {@link #authBroker()} 完成"获取认证信息"，再交给连接器
+ * {@code openConnection} 里经 {@link #authStrategies()} 取策略并执行登录，再交给连接器
  * 在填充请求时使用。数据库 / SSH / 邮件建连即认证，没有这一步。</p>
  *
- * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、登录方式都在 URL 上，
- * 不接收上层组装的配置对象。</p>
+ * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、登录方式都在 URL 上；
+ * 运行时开关（mock / 超时）由 {@link #runtime()} 提供，不写进 URL。</p>
  */
 public abstract class AbstractDriver implements MucpDriver {
 
@@ -39,8 +40,9 @@ public abstract class AbstractDriver implements MucpDriver {
     /** LOAD 的产物：类加载只做一次，建连复用同一个 Class。 */
     private volatile Class<?> loadedClass;
 
-    /** 授权策略执行器与本连接器的能力层，由驱动注册表在装配时注入。 */
-    private AuthBroker authBroker;
+    /** 运行时选项、授权策略注册表与本连接器的能力层，由驱动注册表在装配时注入。 */
+    private RuntimeOptions runtime = new RuntimeOptions();
+    private DefaultAuthStrategyRegistry strategies;
     private ConnectorSpi capability;
 
     protected AbstractDriver() {
@@ -54,9 +56,23 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     @Override
-    public void bind(AuthBroker authBroker, ConnectorSpi capability) {
-        this.authBroker = authBroker;
+    public void bind(RuntimeOptions runtime, DefaultAuthStrategyRegistry strategies,
+                     ConnectorSpi capability) {
+        if (runtime != null) {
+            this.runtime = runtime;
+        }
+        this.strategies = strategies;
         this.capability = capability;
+    }
+
+    /** 运行时选项：mock / 超时等，来自唯一一份 RuntimeOptions。 */
+    protected RuntimeOptions runtime() {
+        return runtime;
+    }
+
+    /** 授权策略注册表：按 URL 的 auth 唯一 id 取策略。 */
+    protected DefaultAuthStrategyRegistry authStrategies() {
+        return strategies;
     }
 
     /** 本连接器的能力层；未注入时为 null，能力调用会明确拒绝。 */
@@ -88,26 +104,16 @@ public abstract class AbstractDriver implements MucpDriver {
     /**
      * 子类唯一钩子：用 url + 凭证建连，返回完整连接。
      *
-     * <p>需要登录的驱动（如 Web）在自己的实现里调 {@link #authBroker()} 拿登录信息、
-     * 再交给连接器填充；建连即认证的驱动（数据库 / SSH / 邮件）什么都不用做。</p>
+     * <p>需要登录的驱动（如 Web）在自己的实现里调 {@link #authStrategies()} 取策略、
+     * 执行 {@code login} 拿登录信息，再交给连接器填充；建连即认证的驱动
+     * （数据库 / SSH / 邮件）什么都不用做。</p>
      */
     protected abstract MucpConnector openConnection(Class<?> driverClass, MucpUrl url,
                                                     Credential credential) throws MucpException;
 
-    /** 构造完整连接：授权方案由驱动声明，登录信息由句柄承载。 */
+    /** 构造完整连接：登录信息由句柄承载，运行时选项随驱动注入连接。 */
     protected final MucpConnector connection(MucpUrl url, Object nativeHandle) {
-        return new DefaultMucpConnector(url, nativeHandle, this, capability);
-    }
-
-    /** 授权执行器：由需要登录的驱动按需调用，不是链路上的统一步骤。 */
-    protected AuthBroker authBroker() {
-        return authBroker;
-    }
-
-    /** 本驱动的授权方案：登录后由连接记录，用于会话展示。 */
-    @Override
-    public String authScheme() {
-        return "none";
+        return new DefaultMucpConnector(url, nativeHandle, this, capability, runtime);
     }
 
     /** URL 上显式给了 driverClass 时以它为准，否则用 load() 的结果。 */

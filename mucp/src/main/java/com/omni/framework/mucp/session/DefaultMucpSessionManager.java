@@ -45,7 +45,7 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
         session.setCredentialRef(connector.url().getCredential());
         session.setCreatedAt(Ids.nowIso());
         session.setExpiresAt(Instant.now()
-                .plusSeconds(config.getSessionTtlMinutes() * 60L).toString());
+                .plusSeconds(config.runtime().getSessionTtlMinutes() * 60L).toString());
         session.setCapabilitiesEndpoint("mucp://session/" + id + "/capabilities");
         session.setConnectionRef(connector.id());
         session.setAuthScheme(connector.authScheme());

@@ -26,6 +26,13 @@ public interface ConnectorSpi {
     /** 连接器类型 id，如 web / database / ssh / mail。 */
     String id();
 
+    /**
+     * 注入运行时选项（mock / 超时）。由注册表在装配时调用一次，
+     * 连接器不再从 URL 里翻运行时开关。
+     */
+    default void configure(com.omni.framework.mucp.RuntimeOptions runtime) {
+    }
+
     List<String> protocols();
 
     List<String> systemTypes();

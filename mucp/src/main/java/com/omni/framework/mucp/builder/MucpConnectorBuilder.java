@@ -7,6 +7,8 @@ import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeReport;
+import com.omni.framework.mucp.probe.ProbeRequest;
 import com.omni.framework.mucp.resolver.EndpointResolver;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
 import com.omni.framework.mucp.resolver.ResolvedEndpoint;
@@ -14,28 +16,39 @@ import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.Properties;
 
 /**
- * 内部编排器：把"URL → 活连接"拆成五步模板，会话不在本类职责内。
+ * 内部编排器：把"URL → 活连接"拆成六步模板，会话不在本类职责内。
  *
  * <pre>
- *   1 PARSE    解析 URL（裸端点 / mucp: 协议 URL）
- *   2 PROBE    目录匹配 + 探针确认，结果只"补充或修正 URL"（connector/system/driver/端口/参数）
- *   3 VERIFY   驱动描述符签名校验
- *   4 LOAD     加载真实依赖（类路径 / 下载 / 自定义），已加载去重
- *   5 CONNECT  MucpDriverManager.getConnection(url) —— 建连（认证）后直接返回完整连接
+ *   1 PARSE    解析 URL（裸端点 / mucp: 协议 URL），只描述用户写了什么
+ *   2 RESOLVE  目录匹配：端口指纹 + 显式提示 + 上层覆盖 → connector / system / driver / 端口
+ *   3 PROBE    探测器确认系统与协议，结论写回 URL（可修正 RESOLVE 的判定）
+ *   4 VERIFY   驱动描述符签名校验
+ *   5 LOAD     加载真实依赖（类路径 / 下载 / 自定义），类名回写 URL 供驱动复用
+ *   6 CONNECT  MucpDriverManager.getConnection(url) —— 建连（含登录）后返回完整连接
  * </pre>
  *
- * <p>没有"授权"这一步：授权方案是建连的输入（URL 上的策略，缺省由驱动声明），
- * 连接构造完成即带授权态。本类不持有 {@code AuthBroker}，上层拿不到"已连接未授权"的中间态。</p>
+ * <p>已解析的端点走 {@link #build(ResolvedEndpoint)}：跳过 PARSE/RESOLVE，
+ * 因为 {@link ResolvedEndpoint#toUrl()} 已经把字段一次性带全，不必再"解析结果 → 配置对象 → URL"
+ * 反复搬运。</p>
  *
- * <p>产出 {@link MucpConnector} 即活连接；会话由 {@code MucpSessionBuilder}
- * 交给 {@code MucpSessionManager} 创建，HANDOFF 由上层应用负责。</p>
+ * <p>PROBE 不是"打个日志"的步骤：它决定后续驱动、参数与能力是否对得上，
+ * 结论（系统、协议、版本、证据、能力线索）通过 {@link ProbeReport} 写进 URL，
+ * 驱动与连接器都能读到。RESOLVE 只给候选，PROBE 才是最终判定；用户显式指定的
+ * 连接器不会被探测覆盖。</p>
+ *
+ * <p>没有独立的"授权"步骤：授权方案是建连的输入（URL 上的策略），
+ * 连接构造完成即带授权态。上层拿不到"已连接未授权"的中间态。</p>
  */
 public class MucpConnectorBuilder {
 
     private static final Logger LOG = LoggerFactory.getLogger(MucpConnectorBuilder.class);
+
+    /** 探测结论达到该置信度才允许改判 RESOLVE 的连接器/型号归属。 */
+    private static final int ADOPT_CONFIDENCE = 70;
 
     private final MucpConfig config;
     private final MucpDriverManager driverManager;
@@ -49,117 +62,125 @@ public class MucpConnectorBuilder {
         this.driverManager = driverManager;
     }
 
-    /** 五步模板：URL + props → 完整活连接。 */
+    /** 六步模板：URL + props → 完整活连接。 */
     public MucpConnector build(String url, Properties props) throws MucpException {
+        MucpUrl parsed = MucpUrl.parse(url);                                     // 1 PARSE
+        ResolvedEndpoint resolved = EndpointResolver.resolve("adhoc", parsed,    // 2 RESOLVE
+                props, config.getCatalog());
+        return build(resolved);
+    }
+
+    /**
+     * 从已解析端点建连：跳过 PARSE/RESOLVE，直接 PROBE → VERIFY → LOAD → CONNECT。
+     *
+     * <p>上层拿到 {@link ResolvedEndpoint} 后不必再拼 URL 与 props，
+     * 一条 {@link ResolvedEndpoint#toUrl()} 就是唯一转换。</p>
+     */
+    public MucpConnector build(ResolvedEndpoint resolved) throws MucpException {
         long started = System.currentTimeMillis();
 
-        MucpUrl parsed = MucpUrl.parse(url);                     // 1 PARSE
-        MucpUrl resolved = probe(parsed, props);                 // 2 PROBE
-        DriverDescriptor driver = verify(resolved);              // 3 VERIFY
-        driverManager.load(driver);                              // 4 LOAD
-        MucpConnector connector = driverManager.getConnection(resolved);  // 5 CONNECT（建连即认证）
+        MucpUrl probed = probe(resolved.toUrl(), resolved);                     // 3 PROBE
+        DriverDescriptor driver = verify(probed);                               // 4 VERIFY
+        Class<?> driverClass = driverManager.load(driver);                      // 5 LOAD
+        MucpConnector connector = driverManager.getConnection(reuse(probed, driverClass)); // 6 CONNECT
 
-        LOG.info("connector built system={} connector={} driver={} elapsedMs={}",
-                resolved.getSystemType(), resolved.getConnectorId(), driver.getId(),
+        SystemDescriptor system = ProbeReport.read(probed);
+        LOG.info("connector built system={} protocol={} connector={} driver={} confidence={} elapsedMs={}",
+                probed.getSystemType(), system == null ? null : system.getProtocol(),
+                probed.getConnectorId(), driver.getId(),
+                system == null ? null : system.getConfidence(),
                 System.currentTimeMillis() - started);
         return connector;
     }
 
     /**
-     * 2) PROBE：目录匹配 + 探针确认，把结论写回 URL。
-     * 运行时开关（mock / 超时）也在这里落到参数段，驱动与连接器都从 URL 取。
+     * 3) PROBE：探测器确认系统；结论写回 URL，可按置信度修正端口推断的连接器与型号。
+     *
+     * <p>判定优先级：用户显式指定的 connector 不动；否则置信度足够的探测结论优先于
+     * 端口指纹推断。这是"探测是核心"的落点——端口只是候选，探测才定终局。</p>
      */
-    private MucpUrl probe(MucpUrl url, Properties props) throws MucpException {
-        ResolvedEndpoint resolved = resolve(url, props);
-        MucpUrl probed = url
-                .withResolved(resolved.getConnectorId(), resolved.getSystemKey(),
-                        resolved.getMucpDriverId(), resolved.getVersion(),
-                        resolved.getCredentialRef(), resolved.getAuth(), resolved.getHomeUrl())
-                .withPort(resolved.getPort())
-                .withParam("driverClass", resolved.getDriverClassName())
-                .withParam("mock", String.valueOf(config.isMock()))
-                .withParam("timeoutMs", String.valueOf(config.getRequestTimeoutMs()));
+    private MucpUrl probe(MucpUrl seeded, ResolvedEndpoint resolved) throws MucpException {
+        boolean explicitConnector = ResolvedEndpoint.USER.equals(
+                resolved.getSources().get("connector"));
 
-        // 连上去确认协议；识别不出时保留解析结论，后续以目录为准
-        SystemDescriptor descriptor = config.probeEngine().probe(probed);
-        LOG.debug("probe system={} protocol={} confidence={}",
-                descriptor.getSystemType(), descriptor.getProtocol(), descriptor.getConfidence());
-        return probed;
+        ProbeRequest request = new ProbeRequest(seeded,
+                explicitConnector ? Collections.singletonList(resolved.getConnectorId())
+                        : Collections.<String>emptyList(),
+                config.runtime().isMock(), config.runtime().getRequestTimeoutMs(),
+                Collections.<String, String>emptyMap())
+                .withHint("connector.explicit", String.valueOf(explicitConnector));
+
+        SystemDescriptor descriptor = config.probeEngine().probe(request);
+        MucpUrl adopted = adopt(seeded, resolved, descriptor, explicitConnector);
+        return ProbeReport.apply(adopted, descriptor);
     }
 
-    /** 目录解析：端点 hint / props / 端口指纹三者合起来判定 connector、system、driver。 */
-    private ResolvedEndpoint resolve(MucpUrl url, Properties props) throws MucpException {
-        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
-        endpoint.setEndpoint(url.getHost());
-        endpoint.setPort(url.getPort());
-        endpoint.setUrl(url.isMucpScheme() ? url.getRaw() : null);
-        endpoint.setCredential(credentialRef(url, props));
-        applyHint(endpoint, url.getHint());
-        applyProps(endpoint, props);
-        return EndpointResolver.resolve("adhoc", endpoint, config.getCatalog());
+    /**
+     * 探测结论改判：连接器或型号与解析结果不一致且置信度足够时，以探测为准。
+     * 驱动随之换成新连接器的默认驱动，旧驱动类名必须清掉，否则会加载错类。
+     */
+    private MucpUrl adopt(MucpUrl url, ResolvedEndpoint resolved, SystemDescriptor descriptor,
+                          boolean explicitConnector) {
+        if (explicitConnector || descriptor == null || !descriptor.isRecognized()
+                || !descriptor.isConfident(ADOPT_CONFIDENCE)) {
+            return url;
+        }
+        String system = descriptor.getSystemType();
+        String connector = descriptor.getConnector();
+        if (connector == null || config.getCatalog().connector(connector) == null) {
+            connector = config.getCatalog().connectorOfSystem(system);
+        }
+        if (connector == null || config.getCatalog().connector(connector) == null) {
+            return url;
+        }
+        boolean sameConnector = connector.equals(resolved.getConnectorId());
+        boolean sameSystem = system != null && system.equals(resolved.getSystemKey());
+        if (sameConnector && sameSystem) {
+            return url.getHomeUrl() == null && descriptor.getHomeUrl() != null
+                    ? url.withResolved(connector, system, resolved.getMucpDriverId(),
+                    resolved.getVersion(), resolved.getCredentialRef(), resolved.getAuth(),
+                    descriptor.getHomeUrl())
+                    : url;
+        }
+
+        DriverDescriptor driver = defaultDriver(connector);
+        if (driver == null) {
+            LOG.warn("probe adopted system={} but connector={} has no driver, keep resolved={}",
+                    system, connector, resolved.getConnectorId());
+            return url;
+        }
+        LOG.info("probe overrides resolve connector {}:{} -> {}:{} confidence={} evidence={}",
+                resolved.getConnectorId(), resolved.getSystemKey(), connector, system,
+                descriptor.getConfidence(), descriptor.getEvidence());
+        return url.withResolved(connector, system, driver.getId(),
+                descriptor.attribute("version"), resolved.getCredentialRef(),
+                resolved.getAuth(), descriptor.getHomeUrl() == null
+                        ? resolved.getHomeUrl() : descriptor.getHomeUrl())
+                .withParam("driverClass", driver.getClassName());
     }
 
-    /** 3) VERIFY：驱动描述符必须存在且通过签名校验。 */
+    private DriverDescriptor defaultDriver(String connectorId) {
+        try {
+            return config.driverRegistry().defaultFor(connectorId);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** 5) LOAD 的产物回写 URL：驱动建连时按类名复用同一个 Class，不再二次加载。 */
+    private MucpUrl reuse(MucpUrl url, Class<?> driverClass) {
+        return driverClass == null ? url : url.withParam("driverClass", driverClass.getName());
+    }
+
+    /** 4) VERIFY：驱动描述符必须存在且通过签名校验。 */
     private DriverDescriptor verify(MucpUrl url) throws MucpException {
         DriverDescriptor descriptor = config.driverRegistry().descriptor(url.getDriverId());
         if (descriptor == null || descriptor.getDriver() == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "驱动未注册: " + url.getDriverId());
         }
-        IntegrityVerifier.verify(descriptor, config.getSigningSecret());
+        IntegrityVerifier.verify(descriptor, config.runtime().getSigningSecret());
         return descriptor;
-    }
-
-    private static String credentialRef(MucpUrl url, Properties props) {
-        String value = props == null ? null : props.getProperty("credential");
-        if (value == null) {
-            value = props == null ? null : props.getProperty("credentialRef");
-        }
-        return value == null ? url.param("credential") : value;
-    }
-
-    /** 协议位提示：大类=connector，小类=system，驱动 id=直接指定；识别不了则留空靠端口指纹。 */
-    private void applyHint(MucpConfig.EndpointConfig endpoint, String hint) {
-        if (hint == null || hint.trim().isEmpty()) {
-            return;
-        }
-        String value = hint.trim();
-        if (config.getCatalog().connector(value) != null) {
-            endpoint.setConnector(value);
-        } else if (config.getCatalog().connectorOfSystem(value) != null) {
-            endpoint.setSystem(value);
-        } else if (config.getCatalog().driver(value) != null) {
-            endpoint.setMucpDriver(value);
-        }
-    }
-
-    private static void applyProps(MucpConfig.EndpointConfig endpoint, Properties props) {
-        if (props == null) {
-            return;
-        }
-        String driver = props.getProperty("driver");
-        if (driver != null) {
-            endpoint.setMucpDriver(driver);
-        }
-        String system = props.getProperty("systemType");
-        if (system == null) {
-            system = props.getProperty("system");
-        }
-        if (system != null) {
-            endpoint.setSystem(system);
-        }
-        String connector = props.getProperty("connector");
-        if (connector != null) {
-            endpoint.setConnector(connector);
-        }
-        String auth = props.getProperty("auth");
-        if (auth != null) {
-            endpoint.setAuth(auth);
-        }
-        String version = props.getProperty("version");
-        if (version != null) {
-            endpoint.setVersion(version);
-        }
     }
 
     public MucpDriverManager driverManager() {

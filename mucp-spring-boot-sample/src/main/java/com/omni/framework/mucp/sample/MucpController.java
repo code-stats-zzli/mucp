@@ -98,7 +98,7 @@ public class MucpController {
             items.put(entry.getKey(), entry.getValue().toMap());
         }
         Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("mock", config.isMock());
+        body.put("mock", config.runtime().isMock());
         body.put("configPath", config.getConfigPath());
         body.put("endpoints", items);
         return body;
@@ -170,7 +170,7 @@ public class MucpController {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
         long started = System.currentTimeMillis();
-        MucpSession session = sessionBuilder.build(urlOf(resolved), propsOf(resolved));
+        MucpSession session = sessionBuilder.build(resolved);
         MucpConnector connection = session.getConnection();
         sessionsByKey.put(key, session.getSessionId());
         audit(key, resolved);
@@ -338,32 +338,5 @@ public class MucpController {
     public void shutdown() {
         sessionBuilder.sessionManager().closeAll();
         sessionsByKey.clear();
-    }
-
-    /** 由解析结果还原 mucp URL：只有 URL 是上层入口，差异项走 props。 */
-    private static String urlOf(ResolvedEndpoint resolved) {
-        StringBuilder url = new StringBuilder("mucp:");
-        url.append(resolved.getSystemKey()).append("://").append(resolved.getHost());
-        if (resolved.getPort() != null) {
-            url.append(':').append(resolved.getPort());
-        }
-        if (resolved.getSubsystem() != null && !resolved.getSubsystem().trim().isEmpty()) {
-            url.append('/').append(resolved.getSubsystem());
-        }
-        return url.toString();
-    }
-
-    private static Properties propsOf(ResolvedEndpoint resolved) {
-        Properties props = new Properties();
-        put(props, "credential", resolved.getCredentialRef());
-        put(props, "driver", resolved.getMucpDriverId());
-        put(props, "auth", resolved.getAuth());
-        return props;
-    }
-
-    private static void put(Properties props, String key, String value) {
-        if (value != null && !value.trim().isEmpty()) {
-            props.setProperty(key, value);
-        }
     }
 }

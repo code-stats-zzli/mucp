@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.connector.support;
 
+import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.auth.login.LoginAware;
 import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
@@ -11,6 +12,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
+import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeReport;
 import com.omni.framework.mucp.url.MucpUrl;
 import com.omni.framework.mucp.util.Ids;
 import org.slf4j.Logger;
@@ -22,10 +25,14 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 默认活连接：原生句柄 + 授权态 + 能力层，都由连接自身持有。
+ * 默认活连接：原生句柄 + 授权态 + 能力层。
  *
- * <p>授权态在构造时一次性就位（URL 上的策略结果优先，否则用驱动声明的方案），
- * 之后没有任何写入入口——连接对象一旦存在就是完整的。</p>
+ * <p>授权态不在这里复制一份：它活在原生句柄里（如 {@code WebSession}），本类只读。
+ * 这样续期（401 重登、令牌刷新）只更新句柄，连接对象无需"重新授权"，
+ * 也不会出现两个地方各存一份 token 而不一致。</p>
+ *
+ * <p>探测结论同样不另存：它已经写进 URL（{@link ProbeReport}），
+ * {@link #system()} 按需还原，驱动与连接器看到的是同一份。</p>
  */
 public class DefaultMucpConnector implements MucpConnector {
 
@@ -36,44 +43,18 @@ public class DefaultMucpConnector implements MucpConnector {
     private final Object nativeHandle;
     private final MucpDriver driver;
     private final ConnectorSpi capability;
+    private final RuntimeOptions runtime;
     private final AtomicBoolean closed = new AtomicBoolean(false);
-
-    /** 授权态：构造时确定，之后只读。 */
-    private final String authScheme;
-    private final String authTokenRef;
-    private final String authExpiresAt;
-    private final LoginInfo authInfo;
-    private final AuthStrategy authStrategy;
 
     private volatile MucpSession session;
 
-    public DefaultMucpConnector(MucpUrl url, Object nativeHandle, MucpDriver driver, ConnectorSpi capability) {
+    public DefaultMucpConnector(MucpUrl url, Object nativeHandle, MucpDriver driver,
+                                ConnectorSpi capability, RuntimeOptions runtime) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.driver = driver;
         this.capability = capability;
-        // 登录结果存在句柄里（如 WebSession）：连接构造时读一次，之后只读
-        LoginInfo login = nativeHandle instanceof LoginAware
-                ? ((LoginAware) nativeHandle).loginInfo() : null;
-        this.authInfo = login;
-        this.authStrategy = nativeHandle instanceof LoginAware
-                ? ((LoginAware) nativeHandle).authStrategy() : null;
-        this.authScheme = login != null && login.getScheme() != null
-                ? login.getScheme() : (driver == null ? null : driver.authScheme());
-        this.authTokenRef = login != null && login.getTokenRef() != null
-                ? login.getTokenRef() : defaultTokenRef(url);
-        this.authExpiresAt = login == null ? null : login.getExpiresAt();
-    }
-
-    /** 授权凭据引用：只是"哪条会话"的定位符，不含任何令牌原文。 */
-    private static String defaultTokenRef(MucpUrl url) {
-        String system = url.getSystemType() != null ? url.getSystemType()
-                : (url.getConnectorId() == null ? "mucp" : url.getConnectorId());
-        if (url.isMock()) {
-            return "tokenref://" + system + "/" + url.getHost();
-        }
-        return "sessionref://" + system + "/" + url.getHost()
-                + (url.getPort() == null ? "" : ":" + url.getPort());
+        this.runtime = runtime == null ? new RuntimeOptions() : runtime;
     }
 
     @Override
@@ -92,22 +73,38 @@ public class DefaultMucpConnector implements MucpConnector {
     public String connectorType() { return url.getConnectorId(); }
 
     @Override
-    public String authScheme() { return authScheme; }
+    public SystemDescriptor system() { return ProbeReport.read(url); }
 
     @Override
-    public LoginInfo authInfo() { return authInfo; }
+    public String authScheme() {
+        LoginInfo login = login();
+        return login == null ? "none" : login.getScheme();
+    }
 
     @Override
-    public AuthStrategy authStrategy() { return authStrategy; }
+    public LoginInfo authInfo() { return login(); }
 
     @Override
-    public String authTokenRef() { return authTokenRef; }
+    public AuthStrategy authStrategy() {
+        return nativeHandle instanceof LoginAware
+                ? ((LoginAware) nativeHandle).authStrategy() : null;
+    }
 
     @Override
-    public String authExpiresAt() { return authExpiresAt; }
+    public String authTokenRef() {
+        LoginInfo login = login();
+        return login != null && login.getTokenRef() != null
+                ? login.getTokenRef() : defaultTokenRef(url);
+    }
 
     @Override
-    public boolean isAuthorized() { return authScheme != null && nativeHandle != null; }
+    public String authExpiresAt() {
+        LoginInfo login = login();
+        return login == null ? null : login.getExpiresAt();
+    }
+
+    @Override
+    public boolean isAuthorized() { return nativeHandle != null; }
 
     @Override
     public MucpSession session() { return session; }
@@ -145,6 +142,23 @@ public class DefaultMucpConnector implements MucpConnector {
     @Override
     public CapabilityInvocation invoke(String capabilityName) throws MucpException {
         return invoke(capabilityName, Collections.<String, String>emptyMap());
+    }
+
+    /** 授权态：实时从句柄读，续期后立刻可见；无登录的驱动返回 {@code null}。 */
+    private LoginInfo login() {
+        return nativeHandle instanceof LoginAware
+                ? ((LoginAware) nativeHandle).loginInfo() : null;
+    }
+
+    /** 授权凭据引用：只是"哪条会话"的定位符，不含任何令牌原文。 */
+    private String defaultTokenRef(MucpUrl url) {
+        String system = url.getSystemType() != null ? url.getSystemType()
+                : (url.getConnectorId() == null ? "mucp" : url.getConnectorId());
+        if (runtime.isMock()) {
+            return "tokenref://" + system + "/" + url.getHost();
+        }
+        return "sessionref://" + system + "/" + url.getHost()
+                + (url.getPort() == null ? "" : ":" + url.getPort());
     }
 
     private void ensureOpen() throws MucpException {

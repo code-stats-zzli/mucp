@@ -31,7 +31,7 @@ public class SshConnector extends AbstractConnector {
     @Override
     public SystemDescriptor probe(MucpUrl url) throws MucpException {
         return mockDescriptor("ssh", "ssh",
-                url.isMock() ? "SSH-2.0-MUCP-Mock" : "SSH-2.0 (tcp probe)",
+                mock() ? "SSH-2.0-MUCP-Mock" : "SSH-2.0 (tcp probe)",
                 AbstractConnector.MOCK_CONFIDENCE);
     }
 
@@ -48,7 +48,7 @@ public class SshConnector extends AbstractConnector {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("command", command);
-        if (url.isMock()) {
+        if (mock()) {
             data.put("stdout", "mock output for: " + command + "\n");
             data.put("stderr", "");
             data.put("exitCode", 0);
@@ -67,7 +67,7 @@ public class SshConnector extends AbstractConnector {
             ByteArrayOutputStream stderr = new ByteArrayOutputStream();
             channel.setOutputStream(stdout);
             channel.setErrStream(stderr);
-            channel.connect(url.timeoutMs());
+            channel.connect(timeoutMs());
             while (!channel.isClosed()) {
                 Thread.sleep(50);
             }

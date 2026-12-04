@@ -160,7 +160,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
                     "download 驱动必须声明 sha256（jar 摘要）与 signature（描述签名）: " + spec.getId());
         }
-        if (!Hashes.secureEquals(Hashes.hmacSha256(descriptor.signedContent(), config.getSigningSecret()),
+        if (!Hashes.secureEquals(Hashes.hmacSha256(descriptor.signedContent(), config.runtime().getSigningSecret()),
                 spec.getSignature())) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
                     "驱动描述签名校验失败: " + spec.getId());
@@ -237,12 +237,13 @@ public class DefaultDriverRegistry implements DriverRegistry {
         bind(descriptor.getDriver());
     }
 
-    /** 装配驱动：注入授权代理与本连接器的能力层，之后 getConnection 才能一步建连 + 授权。 */
+    /** 装配驱动：注入运行时选项、授权策略注册表与本连接器的能力层。 */
     private void bind(MucpDriver driver) {
         if (driver == null) {
             return;
         }
-        driver.bind(config.authBroker(), config.connectorRegistry().get(driver.connectorType()));
+        driver.bind(config.runtime(), config.authStrategyRegistry(),
+                config.connectorRegistry().get(driver.connectorType()));
     }
 
     @Override

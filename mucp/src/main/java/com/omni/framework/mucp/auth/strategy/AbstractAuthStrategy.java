@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.auth.strategy;
 
+import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.login.LoginForm;
 import com.omni.framework.mucp.auth.login.LoginInfo;
@@ -42,6 +43,8 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
 
     private static final Pattern TOKEN_PATTERN = Pattern.compile(
             "\"(?:access_token|accessToken|token|id_token)\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern EXPIRES_IN_PATTERN = Pattern.compile(
+            "\"?expires_in\"?\\s*[:=]\\s*\"?(\\d+)");
 
     /** 是否为高风险策略（如明文密码），供审计标记。 */
     public boolean highRisk() {
@@ -134,25 +137,78 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
 
     /**
      * 后置处理：从响应里解析授权对象。默认规则——
-     * 有 Set-Cookie 就按 form-cookie 取 Cookie 串，否则从响应体取 token。
+     * 有 Set-Cookie 就按 Cookie 会话处理，否则从响应体取 token；同时解析有效期。
      */
     protected LoginInfo postLogin(LoginForm form, LoginResponse response) {
+        long expiresAt = expiryOf(response);
         String cookie = joinCookies(response.getCookies());
         if (cookie != null) {
-            return LoginInfo.of("form-cookie", cookie,
-                    "sessionref://cookie/" + host(form.getUrl()), null);
+            return LoginInfo.of(AuthScheme.COOKIE, cookie,
+                    "sessionref://cookie/" + host(form.getUrl()), expiresAt);
         }
         String token = extractToken(response.getBody());
         if (token != null) {
-            return LoginInfo.of("token-header", token,
-                    "tokenref://header/" + host(form.getUrl()), null);
+            return LoginInfo.of(AuthScheme.BEARER, token,
+                    "tokenref://header/" + host(form.getUrl()), expiresAt);
         }
         return LoginInfo.none();
     }
 
     /**
-     * 填充：默认规则——Cookie 方案写 {@code Cookie} 头，Basic 方案写现成的
-     * {@code Authorization} 值，其余按 Bearer 写 {@code Authorization} 头。
+     * 解析有效期：优先响应体的 {@code expires_in}（秒），否则取 Set-Cookie 的
+     * {@code Max-Age} / {@code Expires} 里最早的时间。都拿不到就当不失效。
+     */
+    protected long expiryOf(LoginResponse response) {
+        long now = System.currentTimeMillis();
+        Long expiresIn = expiresInSeconds(response.getBody());
+        if (expiresIn != null && expiresIn > 0) {
+            return now + expiresIn * 1000L;
+        }
+        long earliest = 0L;
+        for (String cookie : response.getCookies()) {
+            long expiresAt = cookieExpiry(cookie, now);
+            if (expiresAt > now && (earliest == 0L || expiresAt < earliest)) {
+                earliest = expiresAt;
+            }
+        }
+        return earliest;
+    }
+
+    private static Long expiresInSeconds(String body) {
+        if (body == null || body.isEmpty()) {
+            return null;
+        }
+        Matcher matcher = EXPIRES_IN_PATTERN.matcher(body);
+        if (matcher.find()) {
+            try {
+                return Long.parseLong(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static long cookieExpiry(String setCookie, long now) {
+        if (setCookie == null || setCookie.isEmpty()) {
+            return 0L;
+        }
+        try {
+            for (java.net.HttpCookie cookie : java.net.HttpCookie.parse(setCookie)) {
+                long maxAge = cookie.getMaxAge();
+                if (maxAge > 0) {
+                    return now + maxAge * 1000L;
+                }
+            }
+        } catch (IllegalArgumentException ignored) {
+            // 非法 Set-Cookie：忽略这一条，不影响其他 cookie
+        }
+        return 0L;
+    }
+
+    /**
+     * 填充：默认规则——Cookie 会话写 {@code Cookie} 头（会话容器已经写了就不重复写），
+     * Basic 写现成的 {@code Authorization} 值，其余按 Bearer 写 {@code Authorization} 头。
      */
     @Override
     public void fill(Map<String, String> headers, LoginInfo info) {
@@ -160,7 +216,9 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
             return;
         }
         if (info.isCookie()) {
-            headers.put("Cookie", info.getValue());
+            if (!headers.containsKey("Cookie")) {
+                headers.put("Cookie", info.getValue());
+            }
         } else if (info.isBasic()) {
             headers.put("Authorization", info.getValue());
         } else {

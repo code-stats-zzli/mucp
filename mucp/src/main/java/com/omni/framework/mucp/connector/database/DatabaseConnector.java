@@ -36,7 +36,7 @@ public class DatabaseConnector extends AbstractConnector {
     @Override
     public SystemDescriptor probe(MucpUrl url) throws MucpException {
         return mockDescriptor("mysql", "mysql-wire",
-                url.isMock() ? "MySQL 8.0.36 (mock)" : "MySQL wire handshake",
+                mock() ? "MySQL 8.0.36 (mock)" : "MySQL wire handshake",
                 AbstractConnector.MOCK_CONFIDENCE);
     }
 
@@ -53,7 +53,7 @@ public class DatabaseConnector extends AbstractConnector {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("sql", sql);
-        if (url.isMock()) {
+        if (mock()) {
             Map<String, Object> row1 = new LinkedHashMap<String, Object>();
             row1.put("id", 1);
             row1.put("name", "alice");

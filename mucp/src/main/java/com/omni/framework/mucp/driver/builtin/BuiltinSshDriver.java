@@ -31,16 +31,10 @@ public class BuiltinSshDriver extends AbstractDriver {
         return "com.jcraft.jsch.JSch";
     }
 
-    /** SSH 的授权方案就是登录时使用的口令 / 私钥。 */
-    @Override
-    public String authScheme() {
-        return "password";
-    }
-
     @Override
     protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
-        if (url.isMock()) {
+        if (runtime().isMock()) {
             return connection(url, "mock-ssh-handle");
         }
         String user = credential == null || credential.getUsername() == null
@@ -49,11 +43,11 @@ public class BuiltinSshDriver extends AbstractDriver {
             JSch jsch = new JSch();
             Session session = jsch.getSession(user, url.getHost(), url.getPort());
             session.setConfig("StrictHostKeyChecking", "no");
-            session.setTimeout(url.timeoutMs());
+            session.setTimeout(runtime().getRequestTimeoutMs());
             if (credential != null) {
                 session.setPassword(credential.getSecret());
             }
-            session.connect(url.timeoutMs());
+            session.connect(runtime().getRequestTimeoutMs());
             return connection(url, session);
         } catch (JSchException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
