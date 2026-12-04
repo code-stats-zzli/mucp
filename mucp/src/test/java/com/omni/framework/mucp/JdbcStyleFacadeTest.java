@@ -3,6 +3,7 @@ package com.omni.framework.mucp;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DriverDescriptor;
+import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -133,15 +134,15 @@ class JdbcStyleFacadeTest {
     }
 
     @Test
-    void loadDriverDeduplicatesByDriverId() {
+    void loadDriverReusesRegisteredInstance() {
         MucpConfig config = config();
-        MucpDriverManager manager = new MucpDriverManager(config);
         DriverDescriptor descriptor = config.driverRegistry().descriptor("web-driver");
-        Class<?> first = manager.load(descriptor);
+        // 注册表构建时已登记；加载只按 id 取回同一实例，不再反射第二次
+        MucpDriver first = MucpDriverManager.loadDriver("web-driver");
         assertNotNull(first);
         assertEquals("web-driver", descriptor.getId());
-        // 再 load 一次复用同一个 Class，不重复加载
-        assertSame(first, manager.load(descriptor));
+        assertSame(first, MucpDriverManager.loadDriver(first.getClass().getName()));
+        assertEquals("java.net.HttpURLConnection", first.load().getName());
         config.close();
     }
 

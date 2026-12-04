@@ -12,7 +12,6 @@ import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.driver.MucpDriver;
-import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
@@ -98,19 +97,11 @@ public class MucpAutoConfiguration {
         return registry;
     }
 
-    /** 驱动管理器：LOAD_DRIVER 去重加载 + GET_CONNECTION。 */
-    @Bean
-    @ConditionalOnMissingBean(MucpDriverManager.class)
-    public MucpDriverManager mucpDriverManager(MucpConfig config) {
-        return new MucpDriverManager(config);
-    }
-
-    /** 内部五步编排器：PARSE → PROBE → VERIFY → LOAD → CONNECT（授权在驱动内完成）。 */
+    /** 内部六步编排器：PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT（授权在驱动内完成）。 */
     @Bean
     @ConditionalOnMissingBean(MucpConnectorBuilder.class)
-    public MucpConnectorBuilder mucpConnectorBuilder(MucpConfig config,
-                                                     MucpDriverManager driverManager) {
-        return new MucpConnectorBuilder(config, driverManager);
+    public MucpConnectorBuilder mucpConnectorBuilder(MucpConfig config) {
+        return new MucpConnectorBuilder(config);
     }
 
     /** 会话管理器：会话是本层的职责，不属于建连流程。 */

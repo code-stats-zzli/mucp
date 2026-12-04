@@ -17,7 +17,7 @@ import java.util.Properties;
  * <pre>
  *   MucpSessionBuilder
  *     → MucpConnectorBuilder            六步模板建连（PARSE/RESOLVE/PROBE/VERIFY/LOAD/CONNECT）
- *       → MucpDriverManager.getConnection(url)
+ *       → MucpDriverManager.getConnection(url, credential)   静态表取驱动，一步建连
  *         → MucpDriver.getConnection(url, credential)   建连（认证）后返回完整活连接
  *     → MucpSessionManager.open(connection)             会话是本层的事
  * </pre>

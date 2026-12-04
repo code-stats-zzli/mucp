@@ -3,6 +3,7 @@ package com.omni.framework.mucp.builder;
 import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.driver.DriverDescriptor;
+import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.MucpDriverManager;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -28,7 +29,7 @@ import java.util.Properties;
  *   3 PROBE    探测器确认系统与协议，结论写回 URL（可修正 RESOLVE 的判定）
  *   4 VERIFY   驱动描述符签名校验
  *   5 LOAD     加载真实依赖（类路径 / 下载 / 自定义），类名回写 URL 供驱动复用
- *   6 CONNECT  MucpDriverManager.getConnection(url) —— 建连（含登录）后返回完整连接
+ *   6 CONNECT  MucpDriverManager.getConnection(url, credential) —— 静态表取驱动，一步建连
  * </pre>
  *
  * <p>已解析的端点走 {@link #build(ResolvedEndpoint)}：跳过 PARSE/RESOLVE，
@@ -51,15 +52,9 @@ public class MucpConnectorBuilder {
     private static final int ADOPT_CONFIDENCE = 70;
 
     private final MucpConfig config;
-    private final MucpDriverManager driverManager;
 
     public MucpConnectorBuilder(MucpConfig config) {
-        this(config, new MucpDriverManager(config));
-    }
-
-    public MucpConnectorBuilder(MucpConfig config, MucpDriverManager driverManager) {
         this.config = config;
-        this.driverManager = driverManager;
     }
 
     /** 六步模板：URL + props → 完整活连接。 */
@@ -81,8 +76,12 @@ public class MucpConnectorBuilder {
 
         MucpUrl probed = probe(resolved.toUrl(), resolved);                     // 3 PROBE
         DriverDescriptor driver = verify(probed);                               // 4 VERIFY
-        Class<?> driverClass = driverManager.load(driver);                      // 5 LOAD
-        MucpConnector connector = driverManager.getConnection(reuse(probed, driverClass)); // 6 CONNECT
+        MucpDriver loaded = MucpDriverManager.loadDriver(driver.getId());       // 5 LOAD
+        Class<?> driverClass = loaded == null ? null : loaded.load();
+        // 6 CONNECT：凭证由配置侧解析，驱动管理器只收 URL + 认证信息
+        MucpConnector connector = MucpDriverManager.getConnection(
+                reuse(probed, driverClass),
+                config.credentialVault().resolve(probed.getCredential()));
 
         SystemDescriptor system = ProbeReport.read(probed);
         LOG.info("connector built system={} protocol={} connector={} driver={} confidence={} elapsedMs={}",
@@ -181,9 +180,5 @@ public class MucpConnectorBuilder {
         }
         IntegrityVerifier.verify(descriptor, config.runtime().getSigningSecret());
         return descriptor;
-    }
-
-    public MucpDriverManager driverManager() {
-        return driverManager;
     }
 }

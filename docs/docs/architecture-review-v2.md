@@ -341,6 +341,7 @@ final class RuntimeOptions { boolean mock; int timeoutMs; }  // 由 builder 注�
 | `AuthBroker` 单实现双职责 | 已删除 | 策略注册表直接提供 `strategy(MucpUrl)`；驱动取策略后自己执行 `login`，少一层转发 |
 | 死代码 | 已删除 | `ConnectorResolver`、`ConnectorDownloader`、`ResolvedEndpoint.driverJar` |
 | URL 保留参数不生效 | 已修 | `?auth= / ?credential= / ?driver= / ?version= / ?connector=` 直接提升为 URL 字段（原先只能靠 withResolved 写入） |
+| 驱动管理器持有配置 | 已改为静态 | `MucpDriverManager` 只剩 `registerDriver / loadDriver / getConnection(url, credential)` 三个静态入口，一张全局 `id → 驱动` 表；目录推断、签名校验、凭证解析回归注册表与配置侧（第 10 轮） |
 
 **明确不采纳的两条评审建议**（与"无中间对象"冲突）：
 

@@ -1,97 +1,140 @@
 package com.omni.framework.mucp.driver;
 
-import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.connector.MucpConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.resolver.IntegrityVerifier;
 import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * MUCP 驱动管理器：JDBC {@code DriverManager} 的对应物。
+ * MUCP 驱动管理器：JDBC {@code DriverManager} 的对应物，全静态、不持有任何配置。
  *
- * <p>入参与底层驱动完全一致——只收 {@code url} 与 {@code credential}，不组装也不传递配置对象：
- * <pre>
- *   MucpConnector conn = driverManager.getConnection(url, credential);
- * </pre>
- * 内部只做两件事：认领驱动 → 交给驱动建连。授权方案是建连的输入，随 URL 一起下去，
- * 本类不持有授权入口，返回的 {@link MucpConnector} 构造完就是完整连接。</p>
+ * <p>只做三件事：
+ * <ol>
+ *   <li>{@link #registerDriver(MucpDriver)}：登记驱动实例（注册表构建时调用）；</li>
+ *   <li>{@link #loadDriver(String)}：按 id 或类名取驱动，未登记则 {@code Class.forName} 后登记，
+ *       之后永远复用同一个实例；</li>
+ *   <li>{@link #getConnection(MucpUrl, Credential)}：只收 URL + 认证信息，交给驱动一步建连。</li>
+ * </ol>
+ *
+ * <p>驱动从哪来、怎么配置、签名怎么校验，都是驱动注册表与配置转换的职责；
+ * 本类只管"id → 驱动实例"这张全局表，不解析目录、不碰凭证、不做校验。</p>
  */
-public class MucpDriverManager {
+public final class MucpDriverManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(MucpDriverManager.class);
 
-    private final MucpConfig config;
-    /** download 来源按 sha256 去重，同一 jar 只校验一次。 */
-    private final Map<String, String> loadedJars = new ConcurrentHashMap<String, String>();
+    /** 全局驱动表：id → 驱动实例。 */
+    private static final Map<String, MucpDriver> BY_ID = new ConcurrentHashMap<String, MucpDriver>();
+    /** 类名 → id，供按类名加载与复用。 */
+    private static final Map<String, String> ID_BY_CLASS = new ConcurrentHashMap<String, String>();
 
-    public MucpDriverManager(MucpConfig config) {
-        this.config = config;
+    private MucpDriverManager() {
     }
 
-    /** 按 URL 上的凭证引用解析凭证后建连。 */
-    public MucpConnector getConnection(MucpUrl url) throws MucpException {
-        return getConnection(url, config.credentialVault().resolve(url.getCredential()));
-    }
-
-    /** 取连接：驱动从 URL 自取端点与参数，凭证由上层传入；返回的是构造完整的活连接。 */
-    public MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
-        DriverDescriptor descriptor = descriptor(url);
-        MucpConnector connector = descriptor.getDriver().getConnection(url, credential);
-        LOG.info("connection established connector={} system={} driver={} id={} auth={}",
-                url.getConnectorId(), url.getSystemType(), descriptor.getId(),
-                connector.id(), connector.authScheme());
-        return connector;
-    }
-
-    /** LOAD：确保真实依赖存在（类路径 / 下载 / 自定义），驱动内部按类缓存去重。 */
-    public Class<?> load(DriverDescriptor descriptor) throws MucpException {
-        if (descriptor == null || descriptor.getDriver() == null) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "驱动未注册");
+    /** 注册驱动：幂等，同一 id 重复注册以最后的实例为准。 */
+    public static void registerDriver(MucpDriver driver) throws MucpException {
+        if (driver == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "驱动实例不能为空");
         }
-        verifyIfNeeded(descriptor);
-        return descriptor.getDriver().load();
+        String id = driver.id();
+        if (id == null || id.trim().isEmpty()) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "驱动未声明 id: " + driver.getClass().getName());
+        }
+        String key = id.trim();
+        MucpDriver existing = BY_ID.get(key);
+        if (existing != null && existing.getClass() != driver.getClass()) {
+            LOG.info("driver replaced id={} old={} new={}", key,
+                    existing.getClass().getName(), driver.getClass().getName());
+        }
+        BY_ID.put(key, driver);
+        ID_BY_CLASS.put(driver.getClass().getName(), key);
     }
 
-    /** URL 里的驱动 id 就是认领依据；不做目录推断，那属于解析与探测阶段。 */
-    private DriverDescriptor descriptor(MucpUrl url) throws MucpException {
+    /** 注销驱动：只有表里还是同一个实例时才移除，避免误删别人注册的实现。 */
+    public static void deregisterDriver(MucpDriver driver) {
+        if (driver == null) {
+            return;
+        }
+        BY_ID.remove(driver.id(), driver);
+        ID_BY_CLASS.remove(driver.getClass().getName(), driver.id());
+    }
+
+    /** 取已登记的驱动：按 id 或类名，都没有返回 null。 */
+    public static MucpDriver driver(String idOrClassName) {
+        if (idOrClassName == null || idOrClassName.trim().isEmpty()) {
+            return null;
+        }
+        String ref = idOrClassName.trim();
+        MucpDriver driver = BY_ID.get(ref);
+        if (driver != null) {
+            return driver;
+        }
+        String id = ID_BY_CLASS.get(ref);
+        return id == null ? null : BY_ID.get(id);
+    }
+
+    /**
+     * 加载驱动：已登记的直接复用；否则 {@code Class.forName} + 实例化 + 登记。
+     *
+     * <p>这是"启动时按类名拿驱动类"的唯一入口，也是六步里 LOAD 的落点。</p>
+     */
+    public static MucpDriver loadDriver(String idOrClassName) throws MucpException {
+        MucpDriver registered = driver(idOrClassName);
+        if (registered != null) {
+            return registered;
+        }
+        String className = idOrClassName == null ? null : idOrClassName.trim();
+        if (className == null || className.isEmpty()) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "驱动 id 或类名不能为空");
+        }
+        try {
+            Class<?> clazz = Class.forName(className, true,
+                    Thread.currentThread().getContextClassLoader());
+            if (!MucpDriver.class.isAssignableFrom(clazz)) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "驱动类未实现 MucpDriver: " + className);
+            }
+            MucpDriver driver = (MucpDriver) clazz.getDeclaredConstructor().newInstance();
+            registerDriver(driver);
+            LOG.info("driver loaded id={} className={}", driver.id(), className);
+            return driver;
+        } catch (MucpException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "驱动加载失败: " + className, e);
+        }
+    }
+
+    /**
+     * 获取连接：URL 决定用哪个驱动，认证信息由上层给出；返回的是构造完整的活连接。
+     *
+     * <p>驱动未登记时直接报错——"用哪个驱动"是解析/探测阶段的结论，不在建连时猜。</p>
+     */
+    public static MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
+        if (url == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "url 不能为空");
+        }
         String driverId = url.getDriverId();
         if (driverId == null || driverId.trim().isEmpty()) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "url 未解析出驱动，请先经过解析与探测: " + url.getRaw());
         }
-        DriverDescriptor descriptor = config.driverRegistry().descriptor(driverId);
-        if (descriptor == null || descriptor.getDriver() == null) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "驱动未注册: " + driverId);
+        MucpDriver driver = BY_ID.get(driverId.trim());
+        if (driver == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "驱动未注册: " + driverId + "（先 registerDriver 或 loadDriver）");
         }
-        return descriptor;
-    }
-
-    /** download 来源先做签名与摘要校验，再按 sha256 去重；校验失败直接拒绝。 */
-    private void verifyIfNeeded(DriverDescriptor descriptor) throws MucpException {
-        if (!"download".equalsIgnoreCase(descriptor.getSource())) {
-            return;
-        }
-        if (descriptor.getSha256() == null || descriptor.getSignature() == null) {
-            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_INTEGRITY_FAILED,
-                    "download 驱动必须声明 sha256 与 signature: " + descriptor.getId());
-        }
-        if (loadedJars.get(descriptor.getSha256()) != null) {
-            return;
-        }
-        IntegrityVerifier.verify(descriptor, config.runtime().getSigningSecret());
-        loadedJars.put(descriptor.getSha256(), descriptor.getId());
-    }
-
-    /** 诊断：已通过完整性校验的下载驱动快照。 */
-    public Collection<String> loadedDrivers() {
-        return loadedJars.values();
+        MucpConnector connector = driver.getConnection(url, credential);
+        LOG.info("connection established connector={} system={} driver={} id={}",
+                url.getConnectorId(), url.getSystemType(), driverId, connector.id());
+        return connector;
     }
 }

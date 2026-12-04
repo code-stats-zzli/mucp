@@ -237,13 +237,15 @@ public class DefaultDriverRegistry implements DriverRegistry {
         bind(descriptor.getDriver());
     }
 
-    /** 装配驱动：注入运行时选项、授权策略注册表与本连接器的能力层。 */
+    /** 装配驱动：注入运行时选项、授权策略注册表与本连接器的能力层，然后登记到全局驱动表。 */
     private void bind(MucpDriver driver) {
         if (driver == null) {
             return;
         }
         driver.bind(config.runtime(), config.authStrategyRegistry(),
                 config.connectorRegistry().get(driver.connectorType()));
+        // 注册表负责"驱动从哪来、怎么配"，运行时取连接只看驱动管理器的静态表
+        MucpDriverManager.registerDriver(driver);
     }
 
     @Override
@@ -309,6 +311,10 @@ public class DefaultDriverRegistry implements DriverRegistry {
     }
 
     public void close() {
+        // 只注销本注册表登记过的实例，不误删别的配置注册的同 id 驱动
+        for (DriverDescriptor descriptor : byId.values()) {
+            MucpDriverManager.deregisterDriver(descriptor.getDriver());
+        }
         for (URLClassLoader loader : externalLoaders) {
             try {
                 loader.close();
