@@ -2,8 +2,8 @@ package com.omni.framework.mucp.driver;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.ConnectorSpi;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.Connector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 
@@ -34,7 +34,7 @@ public interface MucpDriver {
     /** 注入运行时选项、授权策略注册表与本连接器的能力层；由驱动注册表在装配时调用一次。 */
     void bind(com.omni.framework.mucp.RuntimeOptions runtime,
               com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry strategies,
-              ConnectorSpi capability);
+              Connector capability);
 
     /** 加载底层驱动类（Class.forName / 外部 jar），已加载的直接复用。 */
     Class<?> load() throws MucpException;
@@ -45,7 +45,7 @@ public interface MucpDriver {
      * <p>授权方案在建连前已由 URL 确定，连接构造完成即带授权态，调用方无法（也不需要）
      * 再单独授权。</p>
      */
-    MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException;
+    MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException;
 
     /** 幂等关闭原生句柄。 */
     void close(Object nativeHandle);

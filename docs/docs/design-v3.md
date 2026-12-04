@@ -21,7 +21,7 @@
 ## 2. 分层与依赖方向
 
 ```
-L0 装配层   @MucpModule → DefaultDriverRegistry → MucpDriverManager(静态表)
+L0 装配层   ConnectorModule → DefaultDriverRegistry → MucpDriverManager(静态表)
                  │ 只向 L1 暴露目录（MucpCatalog）与驱动实例（按 id 取）
                  ▼
 L1 意图层   EndpointSpec        （用户写了什么，不做推断）
@@ -30,7 +30,7 @@ L1 意图层   EndpointSpec        （用户写了什么，不做推断）
 L2 事实层   EndpointFacts       （每字段一个生效值 + 来源）
                  │
                  ▼
-L3 建连层   MucpUrl + Credential → MucpConnector
+L3 建连层   MucpUrl + Credential → MucpConnection
                  │
                  ▼
 L4 会话层   MucpSession
@@ -184,24 +184,24 @@ public final class ProbeVerdict {
 | 3 | PROBE | ProbeRequest(Facts, RuntimeOptions) | ProbeVerdict → merge 成新 Facts | 不失败，降级为低置信度 | 是 |
 | 4 | VERIFY | DriverDescriptor | 无 | `INTEGRITY_FAILED` | 是 |
 | 5 | LOAD | DriverDescriptor | MucpDriver | `CONNECTOR_NOT_FOUND` | 是，只查表不加载类 |
-| 6 | CONNECT | MucpUrl + Credential | MucpConnector | `AUTH_REQUIRED` / `AUTH_FAILED` / `EP_NOT_REACHABLE` | 否 |
-| 7 | SESSION | MucpConnector | MucpSession | `SESSION_EXPIRED` | 否 |
+| 6 | CONNECT | MucpUrl + Credential | MucpConnection | `AUTH_REQUIRED` / `AUTH_FAILED` / `EP_NOT_REACHABLE` | 否 |
+| 7 | SESSION | MucpConnection | MucpSession | `SESSION_EXPIRED` | 否 |
 
 ### 4.1 编排器形态：抽象模板 + 默认实现
 
-流程在抽象类 `AbstractConnectorBuilder` 里，`MucpConnectorBuilder` 只是"用 `MucpConfig` 填实现"的默认子类。
+流程在抽象类 `AbstractConnectorBuilder` 里，`DefaultConnectorBuilder` 只是"用 `MucpConfig` 填实现"的默认子类。
 
 ```java
 // 抽象层：三段入口 final，统一进同一骨架
-public final MucpConnector build(String url, Properties props) → build(spec(url, props));
-public final MucpConnector build(EndpointSpec spec)            → build(resolve(spec));
-public final MucpConnector build(EndpointFacts facts) {
+public final MucpConnection build(String url, Properties props) → build(spec(url, props));
+public final MucpConnection build(EndpointSpec spec)            → build(resolve(spec));
+public final MucpConnection build(EndpointFacts facts) {
     long started = System.currentTimeMillis();
     ProbeVerdict verdict     = probe(facts);                        // 3 PROBE
     EndpointFacts merged     = adopt(facts, verdict);               // 3' 采纳结论
     DriverDescriptor desc    = verify(merged);                      // 4 VERIFY
     MucpDriver driver        = load(desc);                          // 5 LOAD
-    MucpConnector connector  = connect(merged, verdict, driver);    // 6 CONNECT
+    MucpConnection connection = connect(merged, verdict, driver);    // 6 CONNECT
     logBuilt(merged, verdict, desc, started);
     return connector;
 }
@@ -209,13 +209,13 @@ public final MucpConnector build(EndpointFacts facts) {
 
 ```java
 // 默认实现：只填阶段，不持有流程
-public class MucpConnectorBuilder extends AbstractConnectorBuilder {
+public class DefaultConnectorBuilder extends AbstractConnectorBuilder {
     @Override protected EndpointFacts resolve(EndpointSpec spec) { return EndpointResolver.resolve(spec, config.getCatalog()); }
     @Override protected ProbeVerdict probe(EndpointFacts facts)  { return config.probeEngine().probe(...); }
     @Override protected EndpointFacts adopt(EndpointFacts f, ProbeVerdict v) { return f.merge(v, config.getCatalog()); }
     @Override protected DriverDescriptor verify(EndpointFacts f) { ...签名校验... }
     @Override protected MucpDriver load(DriverDescriptor d)      { return MucpDriverManager.driver(d.getId()); }
-    @Override protected MucpConnector connect(...)               { return driver.getConnection(encode(f, v), credential(f)); }
+    @Override protected MucpConnection connect(...)               { return driver.getConnection(encode(f, v), credential(f)); }
 }
 ```
 
@@ -233,7 +233,7 @@ public class MucpConnectorBuilder extends AbstractConnectorBuilder {
 
 | 想改什么 | 怎么做 |
 |---|---|
-| 换某一步（缓存、审计、换探测策略） | `extends MucpConnectorBuilder`，覆写对应阶段方法 |
+| 换某一步（缓存、审计、换探测策略） | `extends DefaultConnectorBuilder`，覆写对应阶段方法 |
 | 换整条编排（不同顺序、跳过校验） | `extends AbstractConnectorBuilder`，实现六个阶段 |
 
 `MucpSessionBuilder` 与 Spring 的 `@Bean` 都以 `AbstractConnectorBuilder` 为类型，
@@ -242,7 +242,7 @@ public class MucpConnectorBuilder extends AbstractConnectorBuilder {
 ### 阶段 0：ASSEMBLE（启动，唯一有副作用的一次）
 
 ```java
-for (MucpModule m : ServiceLoader.load(MucpModule.class)) {
+for (ConnectorModule m : ServiceLoader.load(ConnectorModule.class)) {
     catalog.merge(m.catalog());                     // 连接器 + 型号 + 默认 auth
     registry.register(m.driver(), m.authStrategy());// 反射实例化 + configure + bind
 }
@@ -306,7 +306,7 @@ registry 在 `configure()` 时已注入，URL 传 `driverClass` 属于第三条�
 ```java
 MucpUrl url = ProbeReport.apply(facts.toUrl(), verdict);      // T3 + 快照，唯一编码点
 Credential credential = vault.resolve(facts.credentialRef);    // 坐标 → 值，只在这一次
-MucpConnector conn = driver.getConnection(url, credential);    // 实例已持有，不再二次查表
+MucpConnection conn = driver.getConnection(url, credential);    // 实例已持有，不再二次查表
 ```
 
 驱动内部：`openConnection(load(), url, credential)` → 需要登录的执行 `strategy.login(url, credential)` → 句柄持有 `LoginInfo` → 连接构造完成即授权态。
@@ -348,7 +348,7 @@ MucpConnector conn = driver.getConnection(url, credential);    // 实例已持�
 ### 6.1 一个类声明一个连接器域
 
 ```java
-public final class DatabaseModule implements MucpModule {
+public final class DatabaseModule implements ConnectorModule {
 
     @Override public String connector() { return "database-connector"; }
 
@@ -364,24 +364,24 @@ public final class DatabaseModule implements MucpModule {
 }
 ```
 
-> 与初稿的差异：不引入 `@MucpModule` 注解（与接口语义重复），`catalog()` 也不再返回型号清单——
+> 与初稿的差异：不引入 `ConnectorModule` 注解（与接口语义重复），`catalog()` 也不再返回型号清单——
 > 型号是数据（YAML / 配置中心），模块只声明"我是谁、默认型号、用哪个驱动、默认怎么登录"。
 
 三条规则：
 
 1. **一个类一个连接器域**，不是"一个驱动一个类"。驱动、型号、默认授权同属一个域，一起声明才不会出现"驱动注册了但连接器不存在"。
 2. **方法体只有 `new` 和字面量**。这是装配声明（composition root），不是业务类；任何 `if`/IO 都说明它该拆出去。
-3. **ServiceLoader 发现**，`META-INF/services/com.omni.framework.mucp.MucpModule` 一行。
+3. **ServiceLoader 发现**，`META-INF/services/com.omni.framework.mucp.module.ConnectorModule` 一行。
    配置侧的 `mucpDrivers` 只做"换实现 / 换默认标记"，不再需要"同 id 同实现只更新元数据"这条分支。
 
 ### 6.2 与现有机制的关系
 
 | 现有 | 保留？ | 处理 |
 |---|---|---|
-| `@MucpDriverBinding` | 保留 | 驱动身份仍写在驱动类上，`MucpModule` 只负责把它交给 registry |
-| ServiceLoader 扫 `MucpDriver` | 删除 | 改扫 `MucpModule`，一次拿三件套 |
+| `@MucpDriverBinding` | 保留 | 驱动身份仍写在驱动类上，`ConnectorModule` 只负责把它交给 registry |
+| ServiceLoader 扫 `MucpDriver` | 删除 | 改扫 `ConnectorModule`，一次拿三件套 |
 | `mucpDrivers` 配置覆盖 | 保留 | 只允许换 className / source / defaultDriver |
-| Spring Bean 驱动 | 保留 | starter 把 Bean 包装成 `MucpModule` 注册 |
+| Spring Bean 驱动 | 保留 | starter 把 Bean 包装成 `ConnectorModule` 注册 |
 
 ---
 
@@ -401,7 +401,7 @@ public final class DatabaseModule implements MucpModule {
 
 - `ResolvedEndpoint` → `EndpointFacts`：删 `protocol/send*`，`driverClassName` 归位，加 `merge(verdict)`。
 - `SystemDescriptor` → `ProbeVerdict`：`null` 表示不表态，`recognized` 显式化。
-- 合并规则从 `MucpConnectorBuilder.adopt()` 移进 `EndpointFacts.merge()`。
+- 合并规则从 `DefaultConnectorBuilder.adopt()` 移进 `EndpointFacts.merge()`。
 
 **验证**：新增三个用例——置信度 90 改判连接器、置信度 50 只补版本、显式 connector 不被覆盖。
 
@@ -409,7 +409,7 @@ public final class DatabaseModule implements MucpModule {
 
 - `EndpointSpec` 落地；`EndpointConfig` 变成它的 YAML 绑定形态（或直接替换）。
 - 删除 `EndpointResolver.resolve(key, url, props, catalog)` 重载。
-- `MucpConnectorBuilder.build(String, Properties)` 改为 `build(EndpointSpec)`，字符串入口在 `MucpSessionBuilder` 里调 `EndpointSpec.of`。
+- `DefaultConnectorBuilder.build(String, Properties)` 改为 `build(EndpointSpec)`，字符串入口在 `MucpSessionBuilder` 里调 `EndpointSpec.of`。
 
 **验证**：Main / Controller / Service / 测试四处入口全部走 Spec；全量 55+ 测试通过。
 
@@ -431,7 +431,7 @@ public final class DatabaseModule implements MucpModule {
 | 层次依赖 | `import` 图无 L4→L2、L3→L1 的反向边 |
 | 探测可扩展 | 新增 `Probe` 实现不改任何现有类，只加 ServiceLoader 一行 |
 | 授权完整性 | 不存在"已连接未授权"状态；401 由策略续期后重试一次 |
-| 自动注册 | 新增一个连接器域只需一个 `@MucpModule` 类 + services 文件 |
+| 自动注册 | 新增一个连接器域只需一个 `ConnectorModule` 类 + services 文件 |
 
 ---
 
@@ -458,20 +458,20 @@ public final class DatabaseModule implements MucpModule {
 | T2 解析 | `EndpointResolver.resolve(spec, catalog)` | 删掉 `resolve(key, url, props, catalog)` 重载；纯函数 |
 | T3 编码 | `EndpointFacts.toUrl()` + `MucpUrl.Builder` | 字段有名，取代 7 个同类型参数的 `withResolved` |
 | 探测结论 | `probe.ProbeVerdict` | 取代 `message.SystemDescriptor`；null = 不表态 |
-| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `MucpConnectorBuilder.adopt()` 移入，builder 不再判归属 |
+| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `DefaultConnectorBuilder.adopt()` 移入，builder 不再判归属 |
 | URL 快照 | `ProbeReport.apply` 只写 3 个字段 | 删掉 evidence / capabilities / version 的 URL 编码 |
 | 驱动类名通道 | 删除 | `AbstractDriver.getConnection` 只读 `load()`，URL 不再带 `driverClass` |
 | 编排器形态 | `builder.AbstractConnectorBuilder` | 三段入口 final；六阶段 protected 抽象方法；骨架只做阶段调用 |
-| 默认编排 | `builder.MucpConnectorBuilder` | 只填阶段实现（目录/探测/注册表/凭证），不持有流程；SESSION/Spring 均以抽象类型注入 |
+| 默认编排 | `builder.DefaultConnectorBuilder` | 只填阶段实现（目录/探测/注册表/凭证），不持有流程；SESSION/Spring 均以抽象类型注入 |
 | LOAD 语义 | 只查表确认实例 | 不调 `loadDriver`、不调 `load()`；底层驱动类由驱动建连时加载 |
-| 自动注册 | `module.MucpModule` × 4 + services | 装配时先并入连接器身份，再绑定驱动，最后校验 |
+| 自动注册 | `module.ConnectorModule` × 4 + services | 装配时先并入连接器身份，再绑定驱动，最后校验 |
 
 ### 10.2 三处对设计稿的校准
 
 1. **`protocol` 留在 Facts**：协议不由用户写、不进 URL，只在事实层存生效值（与 host / port 同级）。
    删掉的是 Spec / EndpointConfig / URL 三处副本；若连 Facts 也删，连接器自述就只能硬编码协议
    （邮件域曾出现目录 `imaps` 与自述 `imap` 不一致）。
-2. **`MucpModule` 不加注解**：`@MucpModule(connector=...)` 与 `implements MucpModule` 语义重复；
+2. **`ConnectorModule` 不加注解**：若加 `@ConnectorModule(connector=...)` 注解，与 `implements ConnectorModule` 语义重复；
    模块声明的型号清单改为"目录数据"，代码只保证连接器不悬空——这正是 §6.1 要解决的问题。
 3. **`merge` 的显式判定读 `sources`**：`merge(verdict, catalog)` 内部判断 `user` / `probe` 来源，
    不让调用方传 `explicitConnector` 布尔值。用户显式写下的 `system` 与 `connector` 同权，
@@ -488,4 +488,4 @@ public final class DatabaseModule implements MucpModule {
 | 授权完整性 | 建连即授权；401 由策略续期重试一次，连接对象不变 |
 | 编排可替换 | 骨架 `final`，六个阶段方法 `protected`；默认实现可只覆写一步，也可整体替换 Bean |
 | 类加载时机 | 编排层零 `Class.forName`；契约测试断言整条链只 load 一次、且不早于建连 |
-| 自动注册 | 新增域 = 一个 `MucpModule` 类 + services 一行 + 目录型号数据 |
+| 自动注册 | 新增域 = 一个 `ConnectorModule` 类 + services 一行 + 目录型号数据 |

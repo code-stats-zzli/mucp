@@ -5,7 +5,7 @@ import com.omni.framework.mucp.catalog.MucpCatalog;
 import java.util.ServiceLoader;
 
 /**
- * 装配器：把各 {@link MucpModule} 声明的连接器域并入目录。
+ * 装配器：把各 {@link ConnectorModule} 声明的连接器域并入目录。
  *
  * <p>装配只发生在启动期一次（ASSEMBLE）：目录与驱动表装配完成后即只读，运行期不再注册。
  * 顺序上先并入连接器身份，再由驱动注册表扫描模块取驱动，最后统一校验，
@@ -17,8 +17,8 @@ public final class MucpAssembler {
     }
 
     /** ServiceLoader 发现全部连接器域；发现失败即启动失败，不做静默降级。 */
-    public static Iterable<MucpModule> modules() {
-        return ServiceLoader.load(MucpModule.class);
+    public static Iterable<ConnectorModule> modules() {
+        return ServiceLoader.load(ConnectorModule.class);
     }
 
     /** 把"连接器身份 + 默认型号"并入目录：只补缺失项，不覆盖已有型号数据。 */
@@ -27,7 +27,7 @@ public final class MucpAssembler {
             return;
         }
         MucpCatalog overlay = new MucpCatalog();
-        for (MucpModule module : modules()) {
+        for (ConnectorModule module : modules()) {
             MucpCatalog.Connector shell = new MucpCatalog.Connector();
             shell.setId(module.connector());
             shell.setDefaultSystem(module.defaultSystem());

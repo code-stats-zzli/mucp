@@ -19,7 +19,7 @@ import java.util.Map;
  * 两个阶段：授权方案是建连的输入（URL 上的 auth 策略或驱动声明），构造完成即为完整连接，
  * 因此本接口只有读取授权态的方法，没有任何写入授权态的方法。</p>
  */
-public interface MucpConnector {
+public interface MucpConnection {
 
     /** 连接 id（进程内唯一）。 */
     String id();

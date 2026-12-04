@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.session;
 
 import com.omni.framework.mucp.MucpConfig;
-import com.omni.framework.mucp.connector.MucpConnector;
-import com.omni.framework.mucp.connector.support.DefaultMucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
+import com.omni.framework.mucp.connector.support.DefaultConnection;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
@@ -25,38 +25,38 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
 
     private final MucpConfig config;
     private final Map<String, MucpSession> sessions = new ConcurrentHashMap<String, MucpSession>();
-    private final Map<String, MucpConnector> connectors = new ConcurrentHashMap<String, MucpConnector>();
+    private final Map<String, MucpConnection> connections = new ConcurrentHashMap<String, MucpConnection>();
 
     public DefaultMucpSessionManager(MucpConfig config) {
         this.config = config;
     }
 
     @Override
-    public MucpSession open(MucpConnector connector) throws MucpException {
-        if (connector == null) {
+    public MucpSession open(MucpConnection connection) throws MucpException {
+        if (connection == null) {
             throw new MucpException(MucpErrorCode.MUCP_SESSION_EXPIRED, "不能为空的连接创建会话");
         }
         String id = Ids.sessionId();
         MucpSession session = new MucpSession();
         session.setSessionId(id);
-        session.setSystemType(connector.systemType());
-        session.setConnector(connector.connectorType());
-        session.setEndpoint(String.valueOf(connector.endpoint()));
-        session.setCredentialRef(connector.url().getCredential());
+        session.setSystemType(connection.systemType());
+        session.setConnector(connection.connectorType());
+        session.setEndpoint(String.valueOf(connection.endpoint()));
+        session.setCredentialRef(connection.url().getCredential());
         session.setCreatedAt(Ids.nowIso());
         session.setExpiresAt(Instant.now()
                 .plusSeconds(config.runtime().getSessionTtlMinutes() * 60L).toString());
         session.setCapabilitiesEndpoint("mucp://session/" + id + "/capabilities");
-        session.setConnectionRef(connector.id());
-        session.setAuthScheme(connector.authScheme());
-        session.setAuthTokenRef(connector.authTokenRef());
+        session.setConnectionRef(connection.id());
+        session.setAuthScheme(connection.authScheme());
+        session.setAuthTokenRef(connection.authTokenRef());
         session.setState(MucpSession.State.ACTIVE);
 
         sessions.put(id, session);
-        connectors.put(id, connector);
-        session.setConnection(connector);
-        if (connector instanceof DefaultMucpConnector) {
-            ((DefaultMucpConnector) connector).attachSession(session);
+        connections.put(id, connection);
+        session.setConnection(connection);
+        if (connection instanceof DefaultConnection) {
+            ((DefaultConnection) connection).attachSession(session);
         }
         LOG.info("session opened sessionId={} systemType={} connector={} expiresAt={}",
                 id, session.getSystemType(), session.getConnector(), session.getExpiresAt());
@@ -79,38 +79,38 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
     }
 
     @Override
-    public MucpConnector connector(String sessionId) throws MucpException {
+    public MucpConnection connection(String sessionId) throws MucpException {
         get(sessionId);
-        MucpConnector connector = connectors.get(sessionId);
-        if (connector == null) {
+        MucpConnection connection = connections.get(sessionId);
+        if (connection == null) {
             throw MucpException.of(MucpErrorCode.MUCP_SESSION_EXPIRED,
                     "会话未绑定活连接: " + sessionId, sessionId);
         }
-        return connector;
+        return connection;
     }
 
     @Override
     public CapabilityInvocation invoke(String sessionId, String capability,
                                        Map<String, String> params) throws MucpException {
-        return connector(sessionId).invoke(capability, params);
+        return connection(sessionId).invoke(capability, params);
     }
 
     @Override
     public void close(String sessionId) {
-        MucpConnector connector = connectors.remove(sessionId);
+        MucpConnection connection = connections.remove(sessionId);
         MucpSession session = sessions.remove(sessionId);
         if (session != null) {
             session.setState(MucpSession.State.CLOSED);
         }
-        if (connector != null) {
-            connector.close();
+        if (connection != null) {
+            connection.close();
         }
         LOG.info("session closed sessionId={}", sessionId);
     }
 
     @Override
     public void closeAll() {
-        for (String id : new ArrayList<String>(connectors.keySet())) {
+        for (String id : new ArrayList<String>(connections.keySet())) {
             close(id);
         }
         for (String id : new ArrayList<String>(sessions.keySet())) {

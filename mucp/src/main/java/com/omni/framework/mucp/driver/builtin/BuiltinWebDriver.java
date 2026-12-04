@@ -5,7 +5,7 @@ import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.web.WebSession;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpException;
@@ -41,7 +41,7 @@ public class BuiltinWebDriver extends AbstractDriver {
     }
 
     @Override
-    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         WebSession session = new WebSession(url);
         // 通过唯一 id 取策略：登录与后续填充、续期都用同一个策略

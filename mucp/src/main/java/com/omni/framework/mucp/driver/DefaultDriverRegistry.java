@@ -6,7 +6,7 @@ import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.module.MucpAssembler;
-import com.omni.framework.mucp.module.MucpModule;
+import com.omni.framework.mucp.module.ConnectorModule;
 import com.omni.framework.mucp.util.Hashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +25,7 @@ import java.util.Map;
 /**
  * 默认驱动注册表：代码侧自声明 + 配置侧覆盖，两层进同一张表。
  *
- * <p>启动顺序：ServiceLoader 扫描 {@link MucpModule}（连接器域声明：驱动 + 默认授权）→
+ * <p>启动顺序：ServiceLoader 扫描 {@link ConnectorModule}（连接器域声明：驱动 + 默认授权）→
  * 用目录里的 {@code mucpDrivers} 按 id 覆盖（换实现、换默认、加自定义）→
  * Spring Bean 驱动再由 starter 注册 → 统一校验绑定与唯一性。</p>
  *
@@ -63,13 +63,13 @@ public class DefaultDriverRegistry implements DriverRegistry {
     }
 
     /**
-     * 代码侧声明：ServiceLoader 扫 {@link MucpModule}，一个类给齐连接器身份、驱动与默认授权。
+     * 代码侧声明：ServiceLoader 扫 {@link ConnectorModule}，一个类给齐连接器身份、驱动与默认授权。
      *
      * <p>不再扫 {@code MucpDriver}：驱动脱离连接器域单独出现，正是"驱动在、连接器不在"
      * 这类启动期错误的来源。</p>
      */
     private void scanCodeDeclared() {
-        for (MucpModule module : MucpAssembler.modules()) {
+        for (ConnectorModule module : MucpAssembler.modules()) {
             MucpDriver driver = module.driver();
             if (driver == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,

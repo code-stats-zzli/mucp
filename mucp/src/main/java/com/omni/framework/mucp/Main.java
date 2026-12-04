@@ -1,8 +1,8 @@
 package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
-import com.omni.framework.mucp.connector.ConnectorSpi;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.Connector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHandoff;
 import com.omni.framework.mucp.message.CapabilityHint;
@@ -87,7 +87,7 @@ public final class Main {
         out("");
         out("[连接器] ServiceLoader 发现 " + registry.all().size()
                 + " 个（新增实现类 + SPI 注册即可扩展）:");
-        for (ConnectorSpi connector : registry.all()) {
+        for (Connector connector : registry.all()) {
             out("  - " + connector.id() + "  protocols=" + connector.protocols());
         }
 
@@ -115,7 +115,7 @@ public final class Main {
             long started = System.currentTimeMillis();
             try {
                 MucpSession session = builder.build(resolved);
-                MucpConnector connection = session.getConnection();
+                MucpConnection connection = session.getConnection();
                 out("  PROBE     systemType=" + session.getSystemType()
                         + "  protocol=" + (connection.system() == null
                         ? resolved.getProtocol() : connection.system().getProtocol())

@@ -356,7 +356,7 @@ params.put(<span class="j-str">"url"</span>, <span class="j-str">"https://github
 System.out.println(invocation.getData());   <span class="j-null">// 真正的能力执行结果</span>
 
 runtime.closeAll();</pre>
-      <p class="note" style="margin-top:14px">想扩展连接器有两条路：① 实现 <code>MucpConnector</code> 并在 <code>META-INF/services</code> 登记；② 只配 <code>drivers[].className</code> 让 Runtime 反射加载，或从 download / database 来源加载，<b>不用改 Runtime 代码</b>。授权同理，实现 <code>AuthStrategy</code> 后配 <code>authStrategies[].className</code>。</p>
+      <p class="note" style="margin-top:14px">想扩展连接器有三种：① 新增一类系统：实现 <code>Connector</code> 并登记 <code>META-INF/services/...connector.Connector</code>；② 新增一个域：实现 <code>ConnectorModule</code> 并在 services 登记（声明连接器、驱动与默认授权）；③ 只配 <code>drivers[].className</code> 让 Runtime 反射加载，或从 download / database 来源加载，<b>不用改 Runtime 代码</b>。授权同理，实现 <code>AuthStrategy</code> 后配 <code>authStrategies[].className</code>。</p>
     </div>
 
     <div id="p-cfg" class="pane" hidden>

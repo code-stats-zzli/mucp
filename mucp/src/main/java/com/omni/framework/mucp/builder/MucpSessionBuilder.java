@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.builder;
 
 import com.omni.framework.mucp.MucpConfig;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.EndpointFacts;
@@ -18,7 +18,7 @@ import java.util.Properties;
  * <pre>
  *   MucpSessionBuilder
  *     → AbstractConnectorBuilder       PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT
- *       （默认实现 MucpConnectorBuilder，可换成自定义编排）
+ *       （默认实现 DefaultConnectorBuilder，可换成自定义编排）
  *       → MucpDriver.getConnection(url, credential)  建连（认证 + 加载底层驱动类）后返回活连接
  *     → MucpSessionManager.open(connection)          会话是本层的事
  * </pre>
@@ -32,7 +32,7 @@ public class MucpSessionBuilder {
     private final MucpSessionManager sessionManager;
 
     public MucpSessionBuilder(MucpConfig config) {
-        this(new MucpConnectorBuilder(config), new DefaultMucpSessionManager(config));
+        this(new DefaultConnectorBuilder(config), new DefaultMucpSessionManager(config));
     }
 
     public MucpSessionBuilder(AbstractConnectorBuilder connectorBuilder, MucpSessionManager sessionManager) {
@@ -60,19 +60,19 @@ public class MucpSessionBuilder {
     }
 
     /** 只建连、不创建会话：拿到的是已授权的活连接，脱离会话独立使用。 */
-    public MucpConnector connect(String url, Properties props) throws MucpException {
+    public MucpConnection connect(String url, Properties props) throws MucpException {
         return connectorBuilder.build(url, props);
     }
 
-    public MucpConnector connect(String url) throws MucpException {
+    public MucpConnection connect(String url) throws MucpException {
         return connect(url, new Properties());
     }
 
-    public MucpConnector connect(EndpointSpec spec) throws MucpException {
+    public MucpConnection connect(EndpointSpec spec) throws MucpException {
         return connectorBuilder.build(spec);
     }
 
-    public MucpConnector connect(EndpointFacts facts) throws MucpException {
+    public MucpConnection connect(EndpointFacts facts) throws MucpException {
         return connectorBuilder.build(facts);
     }
 

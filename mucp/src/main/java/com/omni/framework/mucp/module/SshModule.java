@@ -6,7 +6,7 @@ import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.builtin.BuiltinSshDriver;
 
 /** SSH 域声明：建连即认证，默认型号 linux。 */
-public final class SshModule implements MucpModule {
+public final class SshModule implements ConnectorModule {
 
     @Override
     public String connector() {

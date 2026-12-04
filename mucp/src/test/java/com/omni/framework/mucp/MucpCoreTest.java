@@ -5,10 +5,10 @@ import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategies;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
-import com.omni.framework.mucp.builder.MucpConnectorBuilder;
+import com.omni.framework.mucp.builder.DefaultConnectorBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
@@ -84,7 +84,7 @@ class MucpCoreTest {
             assertNotNull(session.getAuthScheme());
             assertNotNull(session.getAuthTokenRef());
             assertNotNull(session.getExpiresAt());
-            MucpConnector connection = session.getConnection();
+            MucpConnection connection = session.getConnection();
             assertTrue(connection.isOpen());
             assertTrue(connection.capabilities().size() > 0);
             connection.close();
@@ -147,7 +147,7 @@ class MucpCoreTest {
     void customBuilderOverridesSinglePhaseWithoutChangingFlow() throws Exception {
         MucpConfig config = config();
         final List<String> phases = new ArrayList<String>();
-        MucpConnectorBuilder custom = new MucpConnectorBuilder(config) {
+        DefaultConnectorBuilder custom = new DefaultConnectorBuilder(config) {
             @Override
             protected com.omni.framework.mucp.probe.ProbeVerdict probe(EndpointFacts facts)
                     throws MucpException {
@@ -163,7 +163,7 @@ class MucpCoreTest {
             }
 
             @Override
-            protected MucpConnector connect(EndpointFacts facts,
+            protected MucpConnection connect(EndpointFacts facts,
                                             com.omni.framework.mucp.probe.ProbeVerdict verdict,
                                             com.omni.framework.mucp.driver.MucpDriver driver)
                     throws MucpException {
@@ -190,7 +190,7 @@ class MucpCoreTest {
         config.setDriverRegistry(new DefaultDriverRegistry(config));
         CountingDriver.reset();
 
-        MucpConnector connector = new MucpSessionBuilder(config)
+        MucpConnection connector = new MucpSessionBuilder(config)
                 .connect("mucp:web//localhost:18080?connector=web-connector&driver=" + CountingDriver.ID);
 
         assertNotNull(connector);
@@ -262,7 +262,7 @@ class MucpCoreTest {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         // 不写系统名，只给 host:port：靠端口指纹判定小类与连接器
-        MucpConnector connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
+        MucpConnection connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
         assertEquals("database-connector", connection.connectorType());
         assertEquals("mysql", connection.systemType());
         connection.close();
@@ -317,7 +317,7 @@ class MucpCoreTest {
     void unsupportedCapabilityIsRejected() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpConnector connection = builder.connect("mucp:github//github.com:443", credential("vault://test/github"));
+        MucpConnection connection = builder.connect("mucp:github//github.com:443", credential("vault://test/github"));
         MucpException exception = assertThrows(MucpException.class,
                 () -> connection.invoke("dropTable", Collections.<String, String>emptyMap()));
         assertEquals(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED, exception.getCode());
@@ -414,7 +414,7 @@ class MucpCoreTest {
     @Test
     void pathAndBusinessParamsSurviveIntoUrl() {
         MucpSessionBuilder builder = new MucpSessionBuilder(config());
-        MucpConnector connection = builder.connect(
+        MucpConnection connection = builder.connect(
                 "mucp:mysql://10.0.0.5:3306/demo?useSSL=false", credential("vault://test/mysql"));
         MucpUrl url = connection.url();
         assertEquals("demo", url.getPath());
@@ -430,7 +430,7 @@ class MucpCoreTest {
         EndpointFacts resolved = config().fact("ssh_demo");
         MucpSessionBuilder builder = new MucpSessionBuilder(config());
 
-        MucpConnector connection = builder.connect(resolved);
+        MucpConnection connection = builder.connect(resolved);
         assertEquals("ssh-connector", connection.connectorType());
         assertEquals("linux", connection.systemType());
         connection.close();
@@ -443,7 +443,7 @@ class MucpCoreTest {
         config.runtime().setMock(true);
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
 
-        MucpConnector connection = builder.connect(config.fact("github"));
+        MucpConnection connection = builder.connect(config.fact("github"));
         assertNull(connection.url().param("mock"), "mock 是运行时选项，不应写进 URL");
         CapabilityInvocation invocation = connection.invoke("fetchPage");
         assertTrue(invocation.isSuccess());

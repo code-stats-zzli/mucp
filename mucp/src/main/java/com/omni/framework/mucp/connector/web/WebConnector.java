@@ -2,7 +2,7 @@ package com.omni.framework.mucp.connector.web;
 
 import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -82,7 +82,7 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnector connection, String capability,
+    public CapabilityInvocation invoke(MucpConnection connection, String capability,
                                        Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"fetchPage".equals(capability)) {
@@ -123,7 +123,7 @@ public class WebConnector extends AbstractConnector {
     }
 
     /** 一次真实请求：先按会话容器生成 Cookie 头，再由策略填 token / Basic 头。 */
-    private Page send(MucpConnector connection, String target) throws IOException {
+    private Page send(MucpConnection connection, String target) throws IOException {
         HttpURLConnection request = null;
         try {
             request = (HttpURLConnection) new URL(target).openConnection();
@@ -143,7 +143,7 @@ public class WebConnector extends AbstractConnector {
     }
 
     /** 把认证信息写进请求头：Cookie 只从会话容器来，token 只从策略来。 */
-    protected void fill(HttpURLConnection request, MucpConnector connection, String target) {
+    protected void fill(HttpURLConnection request, MucpConnection connection, String target) {
         Map<String, String> headers = new LinkedHashMap<String, String>();
 
         WebSession session = sessionOf(connection);
@@ -163,7 +163,7 @@ public class WebConnector extends AbstractConnector {
     }
 
     /** 过期就主动续期，避免先打一次注定 401 的请求。 */
-    private void renewIfExpired(MucpConnector connection) {
+    private void renewIfExpired(MucpConnection connection) {
         WebSession session = sessionOf(connection);
         if (session != null && session.needsRenewal()) {
             renew(connection);
@@ -171,7 +171,7 @@ public class WebConnector extends AbstractConnector {
     }
 
     /** 续期一次；失败记录并返回 false，由调用方决定是否继续用旧授权。 */
-    private boolean renew(MucpConnector connection) {
+    private boolean renew(MucpConnection connection) {
         WebSession session = sessionOf(connection);
         if (session == null || session.strategy() == null) {
             return false;
@@ -190,7 +190,7 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
-    private static WebSession sessionOf(MucpConnector connection) {
+    private static WebSession sessionOf(MucpConnection connection) {
         Object handle = connection.nativeHandle();
         return handle instanceof WebSession ? (WebSession) handle : null;
     }

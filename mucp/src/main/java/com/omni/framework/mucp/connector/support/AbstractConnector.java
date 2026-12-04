@@ -1,14 +1,14 @@
 package com.omni.framework.mucp.connector.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
-import com.omni.framework.mucp.connector.ConnectorSpi;
+import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.probe.ProbeVerdict;
 
 import java.util.List;
 
 /** 连接器通用基类：清单加载、能力线索、运行时选项与探测结论构造。 */
-public abstract class AbstractConnector implements ConnectorSpi {
+public abstract class AbstractConnector implements Connector {
 
     /** 连接器自身协议级探测的置信度：端口归属由目录指纹判定，连接器只确认"协议对了"。 */
     public static final int SELF_CONFIDENCE = 90;

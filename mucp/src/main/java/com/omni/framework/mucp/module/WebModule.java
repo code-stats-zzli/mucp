@@ -6,7 +6,7 @@ import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.builtin.BuiltinWebDriver;
 
 /** Web 域声明：连接器身份 + 驱动 + 默认授权（表单 Cookie）。型号清单在目录数据里。 */
-public final class WebModule implements MucpModule {
+public final class WebModule implements ConnectorModule {
 
     @Override
     public String connector() {

@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.resolver;
 
 import com.omni.framework.mucp.RuntimeOptions;
-import com.omni.framework.mucp.connector.ConnectorSpi;
+import com.omni.framework.mucp.connector.Connector;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -19,34 +19,34 @@ import java.util.ServiceLoader;
  */
 public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
 
-    private final Map<String, ConnectorSpi> connectors = new LinkedHashMap<String, ConnectorSpi>();
+    private final Map<String, Connector> connectors = new LinkedHashMap<String, Connector>();
     private final RuntimeOptions runtime;
 
     public ServiceLoaderConnectorRegistry(RuntimeOptions runtime) {
         this.runtime = runtime;
-        ServiceLoader<ConnectorSpi> loader = ServiceLoader.load(ConnectorSpi.class);
-        for (ConnectorSpi connector : loader) {
+        ServiceLoader<Connector> loader = ServiceLoader.load(Connector.class);
+        for (Connector connector : loader) {
             register(connector);
         }
     }
 
     @Override
-    public ConnectorSpi get(String id) {
+    public Connector get(String id) {
         return id == null ? null : connectors.get(id);
     }
 
     @Override
-    public Collection<ConnectorSpi> all() {
-        return new ArrayList<ConnectorSpi>(connectors.values());
+    public Collection<Connector> all() {
+        return new ArrayList<Connector>(connectors.values());
     }
 
     @Override
-    public Collection<ConnectorSpi> findBySystemType(String systemType) {
-        List<ConnectorSpi> result = new ArrayList<ConnectorSpi>();
+    public Collection<Connector> findBySystemType(String systemType) {
+        List<Connector> result = new ArrayList<Connector>();
         if (systemType == null) {
             return result;
         }
-        for (ConnectorSpi connector : connectors.values()) {
+        for (Connector connector : connectors.values()) {
             if (connector.systemTypes().contains(systemType)) {
                 result.add(connector);
             }
@@ -55,12 +55,12 @@ public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
     }
 
     @Override
-    public Collection<ConnectorSpi> findByProtocol(String protocol) {
-        List<ConnectorSpi> result = new ArrayList<ConnectorSpi>();
+    public Collection<Connector> findByProtocol(String protocol) {
+        List<Connector> result = new ArrayList<Connector>();
         if (protocol == null) {
             return result;
         }
-        for (ConnectorSpi connector : connectors.values()) {
+        for (Connector connector : connectors.values()) {
             if (connector.protocols().contains(protocol)) {
                 result.add(connector);
             }
@@ -69,7 +69,7 @@ public class ServiceLoaderConnectorRegistry implements ConnectorRegistry {
     }
 
     @Override
-    public void register(ConnectorSpi connector) {
+    public void register(Connector connector) {
         if (connector != null && connector.id() != null) {
             connector.configure(runtime);
             connectors.put(connector.id(), connector);

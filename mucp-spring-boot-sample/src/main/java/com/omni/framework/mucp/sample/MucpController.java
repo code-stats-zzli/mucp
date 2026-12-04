@@ -3,7 +3,7 @@ package com.omni.framework.mucp.sample;
 import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.message.CapabilityHandoff;
@@ -171,7 +171,7 @@ public class MucpController {
         }
         long started = System.currentTimeMillis();
         MucpSession session = sessionBuilder.build(resolved);
-        MucpConnector connection = session.getConnection();
+        MucpConnection connection = session.getConnection();
         sessionsByKey.put(key, session.getSessionId());
         audit(key, resolved);
 
@@ -226,7 +226,7 @@ public class MucpController {
             props.setProperty("credential", credential);
         }
         MucpSession session = sessionBuilder.build(url, props);
-        MucpConnector connection = session.getConnection();
+        MucpConnection connection = session.getConnection();
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("sessionId", session.getSessionId());
         body.put("systemType", connection.systemType());
@@ -245,7 +245,7 @@ public class MucpController {
         Map<String, String> params = new LinkedHashMap<String, String>(allParams);
         params.remove("capability");
         CapabilityInvocation invocation = sessionBuilder.sessionManager()
-                .connector(sessionId).invoke(capability, params);
+                .connection(sessionId).invoke(capability, params);
         return invocationBody(invocation);
     }
 

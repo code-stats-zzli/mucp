@@ -2,7 +2,7 @@ package com.omni.framework.mucp.driver.builtin;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -31,7 +31,7 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
     }
 
     @Override
-    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (runtime().isMock()) {
             return connection(url, "mock-jdbc-handle");

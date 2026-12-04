@@ -4,9 +4,9 @@ import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.ConnectorSpi;
-import com.omni.framework.mucp.connector.MucpConnector;
-import com.omni.framework.mucp.connector.support.DefaultMucpConnector;
+import com.omni.framework.mucp.connector.Connector;
+import com.omni.framework.mucp.connector.MucpConnection;
+import com.omni.framework.mucp.connector.support.DefaultConnection;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -43,7 +43,7 @@ public abstract class AbstractDriver implements MucpDriver {
     /** 运行时选项、授权策略注册表与本连接器的能力层，由驱动注册表在装配时注入。 */
     private RuntimeOptions runtime = new RuntimeOptions();
     private DefaultAuthStrategyRegistry strategies;
-    private ConnectorSpi capability;
+    private Connector capability;
 
     protected AbstractDriver() {
     }
@@ -57,7 +57,7 @@ public abstract class AbstractDriver implements MucpDriver {
 
     @Override
     public void bind(RuntimeOptions runtime, DefaultAuthStrategyRegistry strategies,
-                     ConnectorSpi capability) {
+                     Connector capability) {
         if (runtime != null) {
             this.runtime = runtime;
         }
@@ -76,7 +76,7 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     /** 本连接器的能力层；未注入时为 null，能力调用会明确拒绝。 */
-    protected ConnectorSpi capability() {
+    protected Connector capability() {
         return capability;
     }
 
@@ -97,7 +97,7 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     @Override
-    public final MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
+    public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
         return openConnection(load(), url, credential);
     }
 
@@ -108,12 +108,12 @@ public abstract class AbstractDriver implements MucpDriver {
      * 执行 {@code login} 拿登录信息，再交给连接器填充；建连即认证的驱动
      * （数据库 / SSH / 邮件）什么都不用做。</p>
      */
-    protected abstract MucpConnector openConnection(Class<?> driverClass, MucpUrl url,
+    protected abstract MucpConnection openConnection(Class<?> driverClass, MucpUrl url,
                                                     Credential credential) throws MucpException;
 
     /** 构造完整连接：登录信息由句柄承载，运行时选项随驱动注入连接。 */
-    protected final MucpConnector connection(MucpUrl url, Object nativeHandle) {
-        return new DefaultMucpConnector(url, nativeHandle, this, capability, runtime);
+    protected final MucpConnection connection(MucpUrl url, Object nativeHandle) {
+        return new DefaultConnection(url, nativeHandle, this, capability, runtime);
     }
 
     /**

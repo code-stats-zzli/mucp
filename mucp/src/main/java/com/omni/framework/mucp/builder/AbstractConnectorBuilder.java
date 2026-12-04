@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.builder;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpException;
@@ -26,7 +26,7 @@ import java.util.Properties;
  *
  * <p>三个入口（URL+props / Spec / Facts）都是 {@code final}，内部归一到同一个
  * {@link #build(EndpointFacts)} 骨架；子类只实现阶段方法，改不了流程顺序。
- * 默认实现见 {@link MucpConnectorBuilder}（基于 {@code MucpConfig}）。</p>
+ * 默认实现见 {@link DefaultConnectorBuilder}（基于 {@code MucpConfig}）。</p>
  *
  * <p><b>骨架里不出现转换细节</b>：合并、编码 URL、解析凭证都由实现方收在对应阶段方法内，
  * 模板只负责"什么时候调用谁"。</p>
@@ -43,12 +43,12 @@ public abstract class AbstractConnectorBuilder {
     // ------------------------------------------------------------------
 
     /** 1) PARSE：URL + props → 意图。 */
-    public final MucpConnector build(String url, Properties props) throws MucpException {
+    public final MucpConnection build(String url, Properties props) throws MucpException {
         return build(spec(url, props));
     }
 
     /** 2) RESOLVE 后进骨架。 */
-    public final MucpConnector build(EndpointSpec spec) throws MucpException {
+    public final MucpConnection build(EndpointSpec spec) throws MucpException {
         return build(resolve(spec));
     }
 
@@ -57,17 +57,17 @@ public abstract class AbstractConnectorBuilder {
      *
      * <p>只做阶段调用、计时与日志；子类覆写阶段方法即可替换某一步的行为。</p>
      */
-    public final MucpConnector build(EndpointFacts facts) throws MucpException {
+    public final MucpConnection build(EndpointFacts facts) throws MucpException {
         long started = System.currentTimeMillis();
 
         ProbeVerdict verdict = probe(facts);                                 // 3 PROBE
         EndpointFacts merged = adopt(facts, verdict);                        // 采纳结论
         DriverDescriptor descriptor = verify(merged);                        // 4 VERIFY
-        MucpDriver driver = load(descriptor);                                // 5 LOAD
-        MucpConnector connector = connect(merged, verdict, driver);          // 6 CONNECT
+        MucpDriver driver = lookupDriver(descriptor);                                // 5 LOAD
+        MucpConnection connection = connect(merged, verdict, driver);          // 6 CONNECT
 
         logBuilt(merged, verdict, descriptor, started);
-        return connector;
+        return connection;
     }
 
     // ------------------------------------------------------------------
@@ -96,16 +96,16 @@ public abstract class AbstractConnectorBuilder {
     protected abstract DriverDescriptor verify(EndpointFacts facts) throws MucpException;
 
     /** 5) LOAD：确认运行期驱动实例可用，不做类加载。 */
-    protected abstract MucpDriver load(DriverDescriptor descriptor) throws MucpException;
+    protected abstract MucpDriver lookupDriver(DriverDescriptor descriptor) throws MucpException;
 
     /** 6) CONNECT：编码 URL、解析凭证、交给驱动一步建连（授权随建连完成）。 */
-    protected abstract MucpConnector connect(EndpointFacts facts, ProbeVerdict verdict,
+    protected abstract MucpConnection connect(EndpointFacts facts, ProbeVerdict verdict,
                                              MucpDriver driver) throws MucpException;
 
     /** 建连诊断：默认一行汇总 + 证据；需要接审计或指标的实现可覆写。 */
     protected void logBuilt(EndpointFacts facts, ProbeVerdict verdict,
                             DriverDescriptor descriptor, long started) {
-        LOG.info("connector built connector={} system={} driver={} confidence={} probes={} elapsedMs={}",
+        LOG.info("connection built connector={} system={} driver={} confidence={} probes={} elapsedMs={}",
                 facts.getConnectorId(), facts.getSystemKey(), descriptor.getId(),
                 verdict == null ? 0 : verdict.getConfidence(),
                 verdict == null ? null : verdict.getProbeId(),

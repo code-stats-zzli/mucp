@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.session;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
@@ -17,15 +17,15 @@ import java.util.Map;
 public interface MucpSessionManager {
 
     /** 为已授权连接创建会话并托管（1:1）。 */
-    MucpSession open(MucpConnector connector) throws MucpException;
+    MucpSession open(MucpConnection connection) throws MucpException;
 
     /** 取会话（不存在或过期抛异常）。 */
     MucpSession get(String sessionId) throws MucpException;
 
     /** 取会话绑定的活连接。 */
-    MucpConnector connector(String sessionId) throws MucpException;
+    MucpConnection connection(String sessionId) throws MucpException;
 
-    /** 用会话执行能力：等价于 connector(sessionId).invoke(...)。 */
+    /** 用会话执行能力：等价于 connection(sessionId).invoke(...)。 */
     CapabilityInvocation invoke(String sessionId, String capability, Map<String, String> params)
             throws MucpException;
 

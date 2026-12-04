@@ -23,7 +23,7 @@ public class MucpSession {
     /** 认证方案（form-cookie / token-header / basic ...），来自连接的授权态。 */
     private String authScheme;
     /** 会话绑定的活连接：仅内存持有，上层拿到会话即可执行能力。 */
-    private transient com.omni.framework.mucp.connector.MucpConnector connection;
+    private transient com.omni.framework.mucp.connector.MucpConnection connection;
     private State state = State.ACTIVE;
 
     public boolean isExpired() {
@@ -129,11 +129,11 @@ public class MucpSession {
     }
 
     /** 会话绑定的活连接；由 MucpSessionManager 在托管会话时挂载。 */
-    public com.omni.framework.mucp.connector.MucpConnector getConnection() {
+    public com.omni.framework.mucp.connector.MucpConnection getConnection() {
         return connection;
     }
 
-    public void setConnection(com.omni.framework.mucp.connector.MucpConnector connection) {
+    public void setConnection(com.omni.framework.mucp.connector.MucpConnection connection) {
         this.connection = connection;
     }
 

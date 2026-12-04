@@ -2,7 +2,7 @@ package com.omni.framework.mucp.builder;
 
 import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.MucpDriverManager;
@@ -27,11 +27,11 @@ import com.omni.framework.mucp.url.MucpUrl;
  * <p>本类不持有流程顺序，也不做类加载：LOAD 只查表确认驱动实例，底层驱动类由
  * {@link MucpDriver#getConnection} 建连时加载。</p>
  */
-public class MucpConnectorBuilder extends AbstractConnectorBuilder {
+public class DefaultConnectorBuilder extends AbstractConnectorBuilder {
 
     private final MucpConfig config;
 
-    public MucpConnectorBuilder(MucpConfig config) {
+    public DefaultConnectorBuilder(MucpConfig config) {
         this.config = config;
     }
 
@@ -72,7 +72,7 @@ public class MucpConnectorBuilder extends AbstractConnectorBuilder {
      * <p>不调 {@code loadDriver}、不调 {@code driver.load()}：底层驱动类由驱动建连时加载。</p>
      */
     @Override
-    protected MucpDriver load(DriverDescriptor descriptor) throws MucpException {
+    protected MucpDriver lookupDriver(DriverDescriptor descriptor) throws MucpException {
         MucpDriver driver = MucpDriverManager.driver(descriptor.getId());
         if (driver == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
@@ -83,7 +83,7 @@ public class MucpConnectorBuilder extends AbstractConnectorBuilder {
 
     /** 6) CONNECT：T3 编码 + 探测快照 → 凭证 → 驱动建连。 */
     @Override
-    protected MucpConnector connect(EndpointFacts facts, ProbeVerdict verdict, MucpDriver driver)
+    protected MucpConnection connect(EndpointFacts facts, ProbeVerdict verdict, MucpDriver driver)
             throws MucpException {
         return driver.getConnection(encode(facts, verdict), credential(facts));
     }

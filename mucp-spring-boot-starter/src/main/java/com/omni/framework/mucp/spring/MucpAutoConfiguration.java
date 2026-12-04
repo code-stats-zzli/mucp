@@ -4,11 +4,11 @@ import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.builder.AbstractConnectorBuilder;
-import com.omni.framework.mucp.builder.MucpConnectorBuilder;
+import com.omni.framework.mucp.builder.DefaultConnectorBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.ConnectorSpi;
+import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
@@ -67,7 +67,7 @@ public class MucpAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ConnectorRegistry.class)
-    public ConnectorRegistry mucpConnectorRegistry(ObjectProvider<ConnectorSpi> connectors,
+    public ConnectorRegistry mucpConnectorRegistry(ObjectProvider<Connector> connectors,
                                                    MucpConfig config) {
         ConnectorRegistry registry = new ServiceLoaderConnectorRegistry(config.runtime());
         connectors.orderedStream().forEach(registry::register);
@@ -107,7 +107,7 @@ public class MucpAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(AbstractConnectorBuilder.class)
     public AbstractConnectorBuilder mucpConnectorBuilder(MucpConfig config) {
-        return new MucpConnectorBuilder(config);
+        return new DefaultConnectorBuilder(config);
     }
 
     /** 会话管理器：会话是本层的职责，不属于建连流程。 */

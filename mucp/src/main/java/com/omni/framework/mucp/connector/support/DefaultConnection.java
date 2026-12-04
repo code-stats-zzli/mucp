@@ -4,8 +4,8 @@ import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.auth.login.LoginAware;
 import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.connector.ConnectorSpi;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.Connector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -34,22 +34,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>探测结论同样不另存：它已经写进 URL（{@link ProbeReport}），
  * {@link #system()} 按需还原，驱动与连接器看到的是同一份。</p>
  */
-public class DefaultMucpConnector implements MucpConnector {
+public class DefaultConnection implements MucpConnection {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DefaultMucpConnector.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultConnection.class);
 
     private final String id = Ids.requestId().replace("req_", "conn_");
     private final MucpUrl url;
     private final Object nativeHandle;
     private final MucpDriver driver;
-    private final ConnectorSpi capability;
+    private final Connector capability;
     private final RuntimeOptions runtime;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile MucpSession session;
 
-    public DefaultMucpConnector(MucpUrl url, Object nativeHandle, MucpDriver driver,
-                                ConnectorSpi capability, RuntimeOptions runtime) {
+    public DefaultConnection(MucpUrl url, Object nativeHandle, MucpDriver driver,
+                                Connector capability, RuntimeOptions runtime) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.driver = driver;

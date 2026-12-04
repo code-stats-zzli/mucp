@@ -2,7 +2,7 @@ package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.module.MucpAssembler;
-import com.omni.framework.mucp.module.MucpModule;
+import com.omni.framework.mucp.module.ConnectorModule;
 import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +22,7 @@ class ModuleAssemblyTest {
     @Test
     void serviceLoaderDiscoversOneModulePerConnectorDomain() {
         List<String> connectors = new ArrayList<String>();
-        for (MucpModule module : MucpAssembler.modules()) {
+        for (ConnectorModule module : MucpAssembler.modules()) {
             connectors.add(module.connector());
             assertNotNull(module.driver(), module.connector() + " 必须提供驱动");
             assertEquals(module.connector(), module.driver().connectorType(),

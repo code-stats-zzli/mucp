@@ -1,7 +1,7 @@
 package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.MucpDriverManager;
@@ -79,7 +79,7 @@ class JdbcStyleFacadeTest {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         // 裸 host:port → 端口指纹补全 mysql → 目录默认 database-driver
-        MucpConnector connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
+        MucpConnection connection = builder.connect("10.0.0.5:3306", credential("vault://test/mysql"));
         assertTrue(connection.isOpen());
         assertNull(connection.session(), "connect 只建连，会话属于会话层");
         assertEquals("database-connector", connection.connectorType());
@@ -97,7 +97,7 @@ class JdbcStyleFacadeTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpSession session = builder.build(
                 "mucp:mysql://10.0.0.5:3306/demo?useSSL=false", credential("vault://test/mysql"));
-        MucpConnector connection = session.getConnection();
+        MucpConnection connection = session.getConnection();
         Map<String, String> params = new HashMap<String, String>();
         params.put("sql", "SELECT 1");
         CapabilityInvocation invocation = connection.invoke("query", params);
@@ -114,15 +114,15 @@ class JdbcStyleFacadeTest {
     void sessionManagerUnifiesSessionsAndConnections() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        MucpConnector connection = builder.connect("10.0.0.6:22", credential("vault://test/ssh"));
+        MucpConnection connection = builder.connect("10.0.0.6:22", credential("vault://test/ssh"));
         MucpSessionManager sessions = builder.sessionManager();
         MucpSession session = sessions.open(connection);
 
         String sessionId = session.getSessionId();
         MucpSession got = sessions.get(sessionId);
         assertEquals("linux", got.getSystemType());
-        assertNotNull(sessions.connector(sessionId));
-        assertSame(connection, sessions.connector(sessionId), "会话与活连接必须 1:1");
+        assertNotNull(sessions.connection(sessionId));
+        assertSame(connection, sessions.connection(sessionId), "会话与活连接必须 1:1");
 
         CapabilityInvocation invocation = sessions.invoke(sessionId, "exec",
                 Collections.singletonMap("command", "echo ok"));
@@ -152,7 +152,7 @@ class JdbcStyleFacadeTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpSession session = builder.build("mucp:github//github.com:443",
                 credential("vault://test/github"));
-        MucpConnector connection = session.getConnection();
+        MucpConnection connection = session.getConnection();
         assertNotNull(session.getAuthScheme());
         assertNotNull(session.getAuthTokenRef());
         // 授权态就是连接自身的字段，没有独立的授权结果对象
@@ -170,7 +170,7 @@ class JdbcStyleFacadeTest {
         // URL 只有 host:port，props 显式给 system
         Properties props = credential("vault://test/mysql");
         props.setProperty("systemType", "mysql");
-        MucpConnector connection = builder.connect("127.0.0.1:3306", props);
+        MucpConnection connection = builder.connect("127.0.0.1:3306", props);
         assertEquals("mysql", connection.systemType());
         assertEquals("database-connector", connection.connectorType());
         connection.close();

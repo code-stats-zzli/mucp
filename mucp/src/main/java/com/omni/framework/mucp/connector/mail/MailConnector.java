@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.connector.mail;
 
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -58,7 +58,7 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnector connection, String capability,
+    public CapabilityInvocation invoke(MucpConnection connection, String capability,
                                        Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"listMessages".equals(capability)) {

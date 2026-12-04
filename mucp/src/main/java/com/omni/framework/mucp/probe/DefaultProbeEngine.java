@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.probe;
 
 import com.omni.framework.mucp.catalog.MucpCatalog;
-import com.omni.framework.mucp.connector.ConnectorSpi;
+import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import org.slf4j.Logger;
@@ -41,7 +41,7 @@ public class DefaultProbeEngine implements ProbeEngine {
             probes.add(new TcpFingerprintProbe(catalog.fingerprints()));
         }
         if (registry != null) {
-            for (ConnectorSpi connector : registry.all()) {
+            for (Connector connector : registry.all()) {
                 probes.add(new ConnectorProbe(connector));
             }
         }

@@ -2,7 +2,7 @@ package com.omni.framework.mucp.fixtures;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
@@ -50,7 +50,7 @@ public class CountingDriver extends AbstractDriver {
     }
 
     @Override
-    protected MucpConnector openConnection(Class<?> driverClass, MucpUrl url, Credential credential) {
+    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential) {
         loadCallsAtConnect = loadCalls;
         return connection(url, "counting-handle");
     }

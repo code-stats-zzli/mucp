@@ -3,7 +3,7 @@ package com.omni.framework.mucp.connector.ssh;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
@@ -38,7 +38,7 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnector connection, String capability,
+    public CapabilityInvocation invoke(MucpConnection connection, String capability,
                                        Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"exec".equals(capability)) {

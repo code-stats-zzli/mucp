@@ -6,7 +6,7 @@ import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.builtin.BuiltinDatabaseDriver;
 
 /** 数据库域声明：建连即认证，默认型号 mysql。 */
-public final class DatabaseModule implements MucpModule {
+public final class DatabaseModule implements ConnectorModule {
 
     @Override
     public String connector() {

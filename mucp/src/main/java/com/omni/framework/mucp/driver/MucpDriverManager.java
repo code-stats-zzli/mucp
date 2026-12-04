@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.driver;
 
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.connector.MucpConnector;
+import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
@@ -120,7 +120,7 @@ public final class MucpDriverManager {
      *
      * <p>驱动未登记时直接报错——"用哪个驱动"是解析/探测阶段的结论，不在建连时猜。</p>
      */
-    public static MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
+    public static MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
         if (url == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND, "url 不能为空");
         }
@@ -134,9 +134,9 @@ public final class MucpDriverManager {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "驱动未注册: " + driverId + "（先 registerDriver 或 loadDriver）");
         }
-        MucpConnector connector = driver.getConnection(url, credential);
+        MucpConnection connection = driver.getConnection(url, credential);
         LOG.info("connection established connector={} system={} driver={} id={}",
-                url.getConnectorId(), url.getSystemType(), driverId, connector.id());
-        return connector;
+                url.getConnectorId(), url.getSystemType(), driverId, connection.id());
+        return connection;
     }
 }

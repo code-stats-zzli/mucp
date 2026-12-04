@@ -6,7 +6,7 @@ import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.builtin.BuiltinMailDriver;
 
 /** 邮件域声明：建连即认证（IMAP 口令），默认型号 generic-imaps。 */
-public final class MailModule implements MucpModule {
+public final class MailModule implements ConnectorModule {
 
     @Override
     public String connector() {
