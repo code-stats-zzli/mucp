@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.probe;
 
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.SystemDescriptor;
 
 /**
  * 探测器 SPI：一种"看到端点后怎么确认它是什么"的实现。
@@ -15,7 +14,8 @@ import com.omni.framework.mucp.message.SystemDescriptor;
  * 后期要加 MySQL 握手解析、SSH 算法协商、SNMP、TLS 证书、甚至跨网段扫描，
  * 新增一个 {@code Probe} 并注册即可，不用改流程与引擎。</p>
  *
- * <p>实现要求：只读、无副作用、遵守 {@link ProbeRequest#timeoutMs()}。</p>
+ * <p>实现要求：只读、无副作用、遵守 {@link ProbeRequest#timeoutMs()}；
+ * 没看到的字段一律留 null（不表态），不要用猜测填满 {@link ProbeVerdict}。</p>
  */
 public interface Probe {
 
@@ -39,5 +39,5 @@ public interface Probe {
      * 执行探测。允许返回 {@code null} 表示"我看不出来"，由引擎继续尝试其他探测器；
      * 抛出 {@link MucpException} 表示探测过程本身失败（不可达、超时），由引擎按场景决定上报或跳过。
      */
-    SystemDescriptor probe(ProbeRequest request) throws MucpException;
+    ProbeVerdict probe(ProbeRequest request) throws MucpException;
 }

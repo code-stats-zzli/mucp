@@ -83,7 +83,7 @@ public final class MucpDriverManager {
     /**
      * 加载驱动：已登记的直接复用；否则 {@code Class.forName} + 实例化 + 登记。
      *
-     * <p>这是"启动时按类名拿驱动类"的唯一入口，也是六步里 LOAD 的落点。</p>
+     * <p>这是"启动时按类名拿驱动类"的唯一入口，也是七阶段里 LOAD 的落点。</p>
      */
     public static MucpDriver loadDriver(String idOrClassName) throws MucpException {
         MucpDriver registered = driver(idOrClassName);

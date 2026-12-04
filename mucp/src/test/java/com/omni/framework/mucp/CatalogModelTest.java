@@ -4,7 +4,7 @@ import com.omni.framework.mucp.catalog.CatalogLoader;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.resolver.EndpointResolver;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.util.YamlConfigLoader;
 import org.junit.jupiter.api.Test;
 
@@ -112,16 +112,16 @@ class CatalogModelTest {
         config.endpointsForWrite().put("gh", endpoint);
         EndpointResolver.resolveAll(config);
 
-        ResolvedEndpoint resolved = config.resolved("gh");
+        EndpointFacts resolved = config.fact("gh");
         assertEquals("web-connector", resolved.getConnectorId());
         assertEquals("github", resolved.getSystemKey());
-        assertEquals("https", resolved.getProtocol());
+        assertEquals("https://github.com", resolved.getHomeUrl());
         assertEquals("github.com", resolved.getHost());
         assertEquals(Integer.valueOf(443), resolved.getPort());
         assertEquals("token-header", resolved.getAuth());
-        assertEquals("web-driver", resolved.getMucpDriverId());
-        assertEquals(ResolvedEndpoint.CATALOG, resolved.getSources().get("host"));
-        assertEquals(ResolvedEndpoint.USER, resolved.getSources().get("system"));
+        assertEquals("web-driver", resolved.getDriverId());
+        assertEquals(EndpointFacts.CATALOG, resolved.getSources().get("host"));
+        assertEquals(EndpointFacts.USER, resolved.getSources().get("system"));
     }
 
     @Test
@@ -133,12 +133,12 @@ class CatalogModelTest {
         config.endpointsForWrite().put("db", endpoint);
         EndpointResolver.resolveAll(config);
 
-        ResolvedEndpoint resolved = config.resolved("db");
+        EndpointFacts resolved = config.fact("db");
         assertEquals("mysql", resolved.getSystemKey());
         assertEquals(Integer.valueOf(3306), resolved.getPort());
         assertEquals("com.mysql.cj.jdbc.Driver", resolved.getDriverClassName());
-        assertEquals("database-driver", resolved.getMucpDriverId());
-        assertEquals(ResolvedEndpoint.CATALOG, resolved.getSources().get("system"));
+        assertEquals("database-driver", resolved.getDriverId());
+        assertEquals(EndpointFacts.CATALOG, resolved.getSources().get("system"));
     }
 
     @Test
@@ -148,8 +148,8 @@ class CatalogModelTest {
         config.endpointsForWrite().put("old", mysqlEndpoint("5.7.44"));
         EndpointResolver.resolveAll(config);
 
-        assertEquals("com.mysql.cj.jdbc.Driver", config.resolved("new").getDriverClassName());
-        assertEquals("com.mysql.jdbc.Driver", config.resolved("old").getDriverClassName());
+        assertEquals("com.mysql.cj.jdbc.Driver", config.fact("new").getDriverClassName());
+        assertEquals("com.mysql.jdbc.Driver", config.fact("old").getDriverClassName());
     }
 
     @Test
@@ -157,18 +157,16 @@ class CatalogModelTest {
         MucpConfig config = config();
         MucpConfig.EndpointConfig endpoint = mysqlEndpoint(null);
         endpoint.setPort(3399);
-        endpoint.setProtocol("mariadb");
         endpoint.setAuth("basic");
         endpoint.setMucpDriver("database-driver");
         config.endpointsForWrite().put("custom", endpoint);
         EndpointResolver.resolveAll(config);
 
-        ResolvedEndpoint resolved = config.resolved("custom");
+        EndpointFacts resolved = config.fact("custom");
         assertEquals(Integer.valueOf(3399), resolved.getPort());
-        assertEquals("mariadb", resolved.getProtocol());
         assertEquals("basic", resolved.getAuth());
-        assertEquals(ResolvedEndpoint.USER, resolved.getSources().get("port"));
-        assertEquals(ResolvedEndpoint.USER, resolved.getSources().get("auth"));
+        assertEquals(EndpointFacts.USER, resolved.getSources().get("port"));
+        assertEquals(EndpointFacts.USER, resolved.getSources().get("auth"));
     }
 
     @Test
@@ -205,7 +203,7 @@ class CatalogModelTest {
         config.endpointsForWrite().put("pg", endpoint);
         EndpointResolver.resolveAll(config);
 
-        ResolvedEndpoint resolved = config.resolved("pg");
+        EndpointFacts resolved = config.fact("pg");
         assertEquals("database-connector", resolved.getConnectorId());
         assertEquals("postgresql", resolved.getSystemKey());
         assertEquals("10.0.0.6", resolved.getHost());
@@ -222,14 +220,14 @@ class CatalogModelTest {
         config.endpointsForWrite().put("ssh", endpoint);
         EndpointResolver.resolveAll(config);
 
-        ResolvedEndpoint resolved = config.resolved("ssh");
+        EndpointFacts resolved = config.fact("ssh");
         assertEquals("ssh-connector", resolved.getConnectorId());
         assertEquals("linux", resolved.getSystemKey());
-        assertEquals(ResolvedEndpoint.PROBE, resolved.getSources().get("connector"));
+        assertEquals(EndpointFacts.PROBE, resolved.getSources().get("connector"));
     }
 
     @Test
-    void mailSystemCarriesSendEndpoint() {
+    void mailSystemResolvesImapEndpointAndAuth() {
         MucpConfig config = config();
         MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
         endpoint.setConnector("mail-connector");
@@ -237,12 +235,13 @@ class CatalogModelTest {
         config.endpointsForWrite().put("mail", endpoint);
         EndpointResolver.resolveAll(config);
 
-        ResolvedEndpoint resolved = config.resolved("mail");
+        EndpointFacts resolved = config.fact("mail");
         assertEquals("imap.163.com", resolved.getHost());
-        assertEquals("imaps", resolved.getProtocol());
-        assertEquals("smtp.163.com", resolved.getSendHost());
-        assertEquals(Integer.valueOf(465), resolved.getSendPort());
+        assertEquals(Integer.valueOf(993), resolved.getPort());
         assertEquals("imap-password", resolved.getAuth());
+        assertEquals("mail-driver", resolved.getDriverId());
+        // 发信侧不在端点事实里：发送是连接器的能力，不是解析结果
+        assertEquals("imap.163.com", resolved.getHost());
     }
 
     @Test

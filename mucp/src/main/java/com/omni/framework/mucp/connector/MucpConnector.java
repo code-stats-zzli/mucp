@@ -6,7 +6,7 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.util.List;
@@ -34,12 +34,12 @@ public interface MucpConnector {
     String connectorType();
 
     /**
-     * 探测结论：系统、协议、置信度、判定证据、能力线索。
+     * 探测结论快照：系统、协议、置信度。
      *
-     * <p>结论在 PROBE 阶段写进 URL，这里按需还原。下游（能力层、会话记录、诊断）
-     * 因此能解释"为什么用这个驱动、为什么是这个参数"，探测不会止步于一行日志。</p>
+     * <p>结论对象只在编排层完整存在；连接上可读的是 URL 上的三个只读标签
+     * （probeId / confidence / protocol），用于展示与排障，不参与任何判定。</p>
      */
-    SystemDescriptor system();
+    ProbeVerdict system();
 
     /** 授权方案（form-cookie / token-header / password ...）。 */
     String authScheme();

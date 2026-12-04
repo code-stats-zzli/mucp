@@ -10,7 +10,7 @@ import com.omni.framework.mucp.message.CapabilityHandoff;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.sample.service.MucpCapabilityService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -94,7 +94,7 @@ public class MucpController {
     @GetMapping("/mucp/endpoints")
     public Map<String, Object> endpoints() {
         Map<String, Object> items = new LinkedHashMap<String, Object>();
-        for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
+        for (Map.Entry<String, EndpointFacts> entry : config.getFacts().entrySet()) {
             items.put(entry.getKey(), entry.getValue().toMap());
         }
         Map<String, Object> body = new LinkedHashMap<String, Object>();
@@ -162,10 +162,10 @@ public class MucpController {
         return item;
     }
 
-    /** connect：按配置端点建会话（建连六步内化），并把结果摘要返回。 */
+    /** connect：按配置端点建会话（PARSE/RESOLVE 在启动期完成，建连只走 PROBE→CONNECT），并把结果摘要返回。 */
     @PostMapping("/mucp/connect")
     public Map<String, Object> connect(@RequestParam String key) {
-        ResolvedEndpoint resolved = config.resolved(key);
+        EndpointFacts resolved = config.fact(key);
         if (resolved == null) {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }
@@ -184,7 +184,8 @@ public class MucpController {
         body.put("connector", resolved.getConnectorId());
         body.put("system", resolved.getSystemKey());
         body.put("protocol", resolved.getProtocol());
-        body.put("mucpDriver", resolved.getMucpDriverId());
+        body.put("homeUrl", resolved.getHomeUrl());
+        body.put("mucpDriver", resolved.getDriverId());
         body.put("driverClass", resolved.getDriverClassName());
         body.put("auth", session.getAuthScheme());
         body.put("tokenRef", session.getAuthTokenRef());
@@ -215,7 +216,7 @@ public class MucpController {
 
     /**
      * JDBC 式取连接：mucp:协议//host:port/db?参数 或 host:port 裸端点。
-     * 底层探测 + 六步模板 + DriverManager 匹配真实驱动，返回 sessionId 供后续 invoke。
+     * 底层探测 + 七阶段模板 + DriverManager 匹配真实驱动，返回 sessionId 供后续 invoke。
      */
     @PostMapping("/mucp/jdbc/connect")
     public Map<String, Object> jdbcConnect(@RequestParam String url,
@@ -284,10 +285,10 @@ public class MucpController {
         return body;
     }
 
-    private void audit(String key, ResolvedEndpoint resolved) {
+    private void audit(String key, EndpointFacts resolved) {
         jdbc.update("INSERT INTO mucp_connect_audit (endpoint_key, connector, system_key, mucp_driver) "
                         + "VALUES (?, ?, ?, ?)",
-                key, resolved.getConnectorId(), resolved.getSystemKey(), resolved.getMucpDriverId());
+                key, resolved.getConnectorId(), resolved.getSystemKey(), resolved.getDriverId());
     }
 
     private static Map<String, Object> wrap(Map<String, Object> data) {

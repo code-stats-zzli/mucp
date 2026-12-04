@@ -3,7 +3,7 @@ package com.omni.framework.mucp.sample;
 import com.omni.framework.mucp.MucpConfig;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.driver.DriverRegistry;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -72,34 +72,34 @@ class SampleApplicationTests {
 
     @Test
     void endpointsAreResolvedAtStartup() {
-        Map<String, ResolvedEndpoint> resolved = config.getResolved();
+        Map<String, EndpointFacts> resolved = config.getFacts();
         assertTrue(resolved.size() >= 8, "端点应全部解析: " + resolved.keySet());
 
-        ResolvedEndpoint github = resolved.get("github");
+        EndpointFacts github = resolved.get("github");
         assertEquals("web-connector", github.getConnectorId());
-        assertEquals("https", github.getProtocol());
+        assertEquals("https://github.com", github.getHomeUrl());
         assertEquals("github.com", github.getHost());
         assertEquals("oauth2-demo", github.getAuth(), "端点级授权覆盖应生效");
-        assertEquals("web-driver", github.getMucpDriverId());
+        assertEquals("web-driver", github.getDriverId());
         assertEquals(com.omni.framework.mucp.sample.driver.SampleWebDriver.class.getName(),
                 driverRegistry.descriptor("web-driver").getClassName(), "配置应换掉 web 驱动实现");
 
-        ResolvedEndpoint mysql = resolved.get("mysql_local");
+        EndpointFacts mysql = resolved.get("mysql_local");
         assertEquals("com.mysql.cj.jdbc.Driver", mysql.getDriverClassName(), "版本 8.0.36 命中 >=8.0 版本段");
         assertEquals(Integer.valueOf(3306), mysql.getPort());
 
-        ResolvedEndpoint oracle = resolved.get("oracle_erp");
+        EndpointFacts oracle = resolved.get("oracle_erp");
         assertEquals("oracle.jdbc.OracleDriver", oracle.getDriverClassName());
-        assertEquals("sample-db-driver", oracle.getMucpDriverId());
+        assertEquals("sample-db-driver", oracle.getDriverId());
 
-        ResolvedEndpoint pg = resolved.get("pg_report");
+        EndpointFacts pg = resolved.get("pg_report");
         assertEquals("postgresql", pg.getSystemKey(), "只给 URL 也要拆出方言");
         assertEquals("10.0.0.22", pg.getHost());
         assertEquals("org.postgresql.Driver", pg.getDriverClassName());
 
-        ResolvedEndpoint mail = resolved.get("mail_163");
+        EndpointFacts mail = resolved.get("mail_163");
         assertEquals("imap.163.com", mail.getHost());
-        assertEquals("smtp.163.com", mail.getSendHost());
+        assertEquals("imap-password", mail.getAuth());
     }
 
     @Test
@@ -175,7 +175,7 @@ class SampleApplicationTests {
     @SuppressWarnings("unchecked")
     @Test
     void jdbcStyleEndpointsNeedNoKeyOrSessionId() {
-        // 一行 build(url)：mucp 协议 URL + 凭证引用，底层探测 + 六步 + DriverManager
+        // 一行 build(url)：mucp 协议 URL + 凭证引用，底层探测 + 七阶段 + DriverManager
         Map<String, Object> connected = rest.postForObject(
                 "/mucp/jdbc/connect?url=mucp:mysql://10.0.0.5:3306/demo"
                         + "&credential=vault://sample/mysql",

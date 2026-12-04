@@ -9,7 +9,7 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import com.omni.framework.mucp.util.JsonUtil;
 import com.omni.framework.mucp.util.YamlConfigLoader;
@@ -27,7 +27,7 @@ import java.util.Map;
  *
  * <pre>
  *   MucpSessionBuilder.build(url, props)
- *     → MucpConnectorBuilder（六步 PARSE/RESOLVE/PROBE/VERIFY/LOAD/CONNECT）
+ *     → MucpConnectorBuilder（七阶段 PARSE/RESOLVE/PROBE/VERIFY/LOAD/CONNECT，ASSEMBLE 在启动期）
  *       → MucpDriverManager.getConnection → MucpDriver.getConnection（建连 + 授权）
  *     → MucpSessionManager.open(connection)
  * </pre>
@@ -66,7 +66,7 @@ public final class Main {
 
         line('=');
         out(" MUCP Runtime " + VERSION + "  |  Model Unified Connection Protocol");
-        out(" 唯一入口 MucpSessionBuilder.build(url, props)  →  建连六步内化  →  活连接 + 会话");
+        out(" 唯一入口 MucpSessionBuilder.build(...)  →  PARSE→RESOLVE→PROBE→VERIFY→LOAD→CONNECT  →  活连接 + 会话");
         line('=');
 
         MucpConfig config = YamlConfigLoader.loadBase("classpath:" + YamlConfigLoader.BUILTIN_CATALOG);
@@ -92,24 +92,25 @@ public final class Main {
         }
 
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        int total = config.getResolved().size();
+        int total = config.getFacts().size();
         int success = 0;
         int failed = 0;
         int index = 0;
 
-        for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
+        for (Map.Entry<String, EndpointFacts> entry : config.getFacts().entrySet()) {
             index++;
-            ResolvedEndpoint resolved = entry.getValue();
+            EndpointFacts resolved = entry.getValue();
             out("");
             line('-');
             out("[" + index + "/" + total + "] " + entry.getKey() + "  "
                     + resolved.getConnectorId() + "/" + resolved.getSystemKey()
                     + "  " + resolved.getHost() + ":" + resolved.getPort()
                     + "  protocol=" + resolved.getProtocol()
-                    + "  driver=" + resolved.getMucpDriverId());
-            out("  PARSE     driverClass=" + (resolved.getDriverClassName() == null
+                    + "  driver=" + resolved.getDriverId());
+            out("  RESOLVE   driverClass=" + (resolved.getDriverClassName() == null
                             ? "(驱动内置默认)" : resolved.getDriverClassName())
                     + "  auth=" + resolved.getAuth()
+                    + "  path=" + resolved.getPath()
                     + "  sources=" + resolved.getSources());
             long started = System.currentTimeMillis();
             try {
@@ -123,7 +124,7 @@ public final class Main {
                         + "  connector=" + session.getConnector()
                         + "  capabilities=" + connection.capabilities());
                 out("  VERIFY    driver signature OK");
-                out("  LOAD      driver=" + resolved.getMucpDriverId() + "  loaded=true");
+                out("  LOAD      driver=" + resolved.getDriverId() + "  loaded=true");
                 out("  CONNECT   建连即授权 scheme=" + session.getAuthScheme()
                         + "  tokenRef=" + session.getAuthTokenRef() + "（无独立授权步骤）");
                 out("  SESSION   " + session.getSessionId() + "  expiresAt=" + session.getExpiresAt());
@@ -151,7 +152,7 @@ public final class Main {
                 }
                 out("  ELAPSED   " + (System.currentTimeMillis() - started) + "ms");
                 if (!brief) {
-                    out("  --- 说明: 建连六步与授权已内化到 Builder/Driver，上层只拿到活连接 ---");
+                    out("  --- 说明: 事实→URL 只在 CONNECT 前编码一次；授权随建连完成，上层只拿到活连接 ---");
                 }
             } catch (MucpException e) {
                 failed++;
@@ -233,7 +234,7 @@ public final class Main {
         return null;
     }
 
-    private static Map<String, String> paramsFor(String connectorId, ResolvedEndpoint resolved) {
+    private static Map<String, String> paramsFor(String connectorId, EndpointFacts resolved) {
         Map<String, String> params = new LinkedHashMap<String, String>();
         if ("web-connector".equals(connectorId)) {
             params.put("url", resolved.getHomeUrl());

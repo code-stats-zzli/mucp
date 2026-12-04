@@ -9,7 +9,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeVerdict;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.io.ByteArrayOutputStream;
@@ -29,10 +30,11 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(MucpUrl url) throws MucpException {
-        return mockDescriptor("ssh", "ssh",
+    public ProbeVerdict probe(EndpointFacts facts) throws MucpException {
+        return verdict(facts == null || facts.getSystemKey() == null ? "unknown" : facts.getSystemKey(),
+                facts == null || facts.getProtocol() == null ? "ssh" : facts.getProtocol(),
                 mock() ? "SSH-2.0-MUCP-Mock" : "SSH-2.0 (tcp probe)",
-                AbstractConnector.MOCK_CONFIDENCE);
+                AbstractConnector.SELF_CONFIDENCE);
     }
 
     @Override

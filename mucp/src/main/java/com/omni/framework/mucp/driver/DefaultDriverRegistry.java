@@ -5,6 +5,8 @@ import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.module.MucpAssembler;
+import com.omni.framework.mucp.module.MucpModule;
 import com.omni.framework.mucp.util.Hashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,12 +21,11 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.ServiceLoader;
 
 /**
  * 默认驱动注册表：代码侧自声明 + 配置侧覆盖，两层进同一张表。
  *
- * <p>启动顺序：ServiceLoader 扫描 {@link MucpDriverBinding} 声明的驱动 →
+ * <p>启动顺序：ServiceLoader 扫描 {@link MucpModule}（连接器域声明：驱动 + 默认授权）→
  * 用目录里的 {@code mucpDrivers} 按 id 覆盖（换实现、换默认、加自定义）→
  * Spring Bean 驱动再由 starter 注册 → 统一校验绑定与唯一性。</p>
  *
@@ -61,14 +62,29 @@ public class DefaultDriverRegistry implements DriverRegistry {
         }
     }
 
-    /** 代码侧声明：没写 @MucpDriverBinding 的驱动不注册，写明必须带 id 与 connector。 */
+    /**
+     * 代码侧声明：ServiceLoader 扫 {@link MucpModule}，一个类给齐连接器身份、驱动与默认授权。
+     *
+     * <p>不再扫 {@code MucpDriver}：驱动脱离连接器域单独出现，正是"驱动在、连接器不在"
+     * 这类启动期错误的来源。</p>
+     */
     private void scanCodeDeclared() {
-        for (MucpDriver driver : ServiceLoader.load(MucpDriver.class)) {
+        for (MucpModule module : MucpAssembler.modules()) {
+            MucpDriver driver = module.driver();
+            if (driver == null) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "模块 " + module.getClass().getName() + " 未提供驱动");
+            }
             MucpDriverBinding binding = driver.getClass().getAnnotation(MucpDriverBinding.class);
             if (binding == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                         "驱动 " + driver.getClass().getName()
                                 + " 未使用 @MucpDriverBinding 声明 id 与 connector");
+            }
+            if (!module.connector().equals(binding.connector())) {
+                throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                        "模块 " + module.getClass().getName() + " 声明连接器 " + module.connector()
+                                + "，但驱动注解绑定的是 " + binding.connector());
             }
             MucpCatalog.Driver spec = new MucpCatalog.Driver();
             spec.setId(binding.id());
@@ -78,6 +94,9 @@ public class DefaultDriverRegistry implements DriverRegistry {
             spec.setDefaultDriver(binding.defaultDriver());
             spec.setOrigin("code");
             register(new DriverDescriptor(spec, driver));
+            if (module.auth() != null) {
+                config.authStrategyRegistry().register(module.auth());
+            }
         }
     }
 

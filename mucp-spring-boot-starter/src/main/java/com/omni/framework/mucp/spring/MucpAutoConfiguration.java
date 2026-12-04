@@ -33,7 +33,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 
 /**
- * MUCP 自动装配：配置 → 注册表（连接器 / 驱动 / 授权策略）→ 驱动管理器 → 六步编排器 → 会话构建器。
+ * MUCP 自动装配：配置 → 注册表（连接器 / 驱动 / 授权策略）→ 驱动管理器 → 七阶段编排器 → 会话构建器。
  *
  * <p>装配顺序刻意写死：配置（含 customizer）→ 校验 → 驱动注册（会比对代码侧声明与目录声明）
  * → 编排器。驱动 bean 与代码侧自声明同权，身份仍以 {@code @MucpDriverBinding} 为准，
@@ -97,7 +97,7 @@ public class MucpAutoConfiguration {
         return registry;
     }
 
-    /** 内部六步编排器：PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT（授权在驱动内完成）。 */
+    /** 内部七阶段编排器：PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT（ASSEMBLE 在启动期，授权在驱动内完成）。 */
     @Bean
     @ConditionalOnMissingBean(MucpConnectorBuilder.class)
     public MucpConnectorBuilder mucpConnectorBuilder(MucpConfig config) {

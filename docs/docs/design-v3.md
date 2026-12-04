@@ -1,0 +1,428 @@
+# MUCP 设计 v3：三段参数模型与七阶段执行流
+
+> 目标：信息只存一处、转换只发生在三处、每层入参职责唯一。
+> 约束来源：URL 唯一传输格式、无中间对象、无半成品连接、配置类自动注册。
+
+---
+
+## 1. 四条硬约束
+
+| # | 约束 | 判定方式 |
+|---|---|---|
+| C1 | 一个信息只有一个主位置 | 出现第二处可写副本即为违规 |
+| C2 | 一个对象只有一个生产者 | 出现第二个 `new`/setter 写入者即为违规 |
+| C3 | 转换只在三个阶段边界发生 | 阶段内部不得改变字段归属 |
+| C4 | URL 只作为边界格式 | 层间传递不得依赖 URL 反解 |
+
+违反任意一条，都会出现"两边都能读、以谁为准"的判断——这正是当前转换逻辑发散的根因。
+
+---
+
+## 2. 分层与依赖方向
+
+```
+L0 装配层   @MucpModule → DefaultDriverRegistry → MucpDriverManager(静态表)
+                 │ 只向 L1 暴露目录（MucpCatalog）与驱动实例（按 id 取）
+                 ▼
+L1 意图层   EndpointSpec        （用户写了什么，不做推断）
+                 │
+                 ▼
+L2 事实层   EndpointFacts       （每字段一个生效值 + 来源）
+                 │
+                 ▼
+L3 建连层   MucpUrl + Credential → MucpConnector
+                 │
+                 ▼
+L4 会话层   MucpSession
+```
+
+依赖单向：L4 不回头读 L2，L3 不读 L1，L0 不认识 L2/L3 的类型。
+任何"反向读取"都会让某层变成隐式全局状态。
+
+---
+
+## 3. 数据对象契约
+
+### 3.1 EndpointSpec（L1，用户意图）
+
+替代现在的 `MucpConfig.EndpointConfig` + `Properties` + 裸 URL 字符串三个入口。
+
+```java
+public final class EndpointSpec {
+    private final String key;            // 端点别名，必填
+    private final String host;           // 网络坐标
+    private final Integer port;          // 可为空，由目录补
+    private final String path;           // 库名 / 站点路径
+    private final String connectorId;    // 显式指定（可空）
+    private final String systemKey;      // 显式型号（可空）
+    private final String version;        // 显式版本段（可空）
+    private final String driverId;       // 显式驱动（可空）
+    private final String auth;           // 授权策略 id（可空）
+    private final String credentialRef;  // 凭证坐标，不是凭证值
+    private final String homeUrl;        // 可空
+    private final Map<String, String> params; // 业务参数：useSSL / database / charset
+}
+```
+
+工厂只有三个，全部收敛到同一形态：
+
+```java
+EndpointSpec.of(String key, String url)                  // 用户写 mucp:... 或 host:port
+EndpointSpec.of(String key, EndpointConfig config)       // YAML / Java Bean
+EndpointSpec.of(String key, EndpointConfig c, Properties p) // 旧入口兼容，内部转字段
+```
+
+**不变量**
+- 不含 `mock` / `timeout` / `ttl`：运行时开关归 `RuntimeOptions`。
+- 不含探测结论：那是 L2/L3 的产物。
+- 不做任何推断：host 为空就是空，等 RESOLVE 报错或补默认。
+- `params` 只放业务参数；控制字段一律是字段。
+
+### 3.2 EndpointFacts（L2，解析事实）
+
+即现有 `ResolvedEndpoint` 的收敛版。
+
+```java
+public final class EndpointFacts {
+    String key;
+    String connectorId;     // 必填（RESOLVE 后）
+    String systemKey;       // 必填
+    String driverId;        // 必填
+    String host;  Integer port;  String path;
+    String version;         // 可空
+    String auth;            // 可空，none 表示建连即认证
+    String credentialRef;   // 可空
+    String homeUrl;         // 可空
+    Map<String, String> params;    // 业务参数，原样透传
+    Map<String, String> sources;   // 每个字段的来源：user / catalog / probe / default
+}
+```
+
+**相对现状的删除**
+- `protocol` 的副本：Spec / EndpointConfig / URL 都不再存协议，只保留 Facts 里的**生效值**
+  （由目录 `System.protocol` 决定，用户不可写）。理由见 §10：连接器自述与首页拼装需要它，
+  否则每个连接器都要自己硬编码协议。
+- `sendProtocol` / `sendHost` / `sendPort`：全仓 0 次读取。
+- `driverClassName`：从"URL 参数"改回字段；且不再下传给驱动（见 5.2）。
+
+**唯一写入者**：`EndpointResolver.resolve(EndpointSpec, MucpCatalog)`。
+探测要改判时，不直接 set，而是走 `Facts.merge(verdict)`（见 3.3）。
+
+**唯一出口**：`toUrl()`，只允许被 L3 与日志/移交调用。
+
+### 3.3 ProbeVerdict（L2→L3，探测结论）
+
+现有 `SystemDescriptor` 语义不清（既是结论又是标签）。收敛为"结论 + patch"：
+
+```java
+public final class ProbeVerdict {
+    String probeId;
+    String connectorId;      // null = 不表态
+    String systemKey;        // null = 不表态
+    String version;          // null = 不表态
+    String protocol;
+    String homeUrl;
+    int confidence;          // 0-100
+    boolean recognized;      // 是否识别出任何已知系统
+    boolean needsCredential;
+    String evidence;         // 可截断，只用于诊断
+    List<String> capabilityHint;
+}
+```
+
+**合并规则集中在一处**（`EndpointFacts.merge(verdict, explicitConnector)`）：
+
+| 条件 | 动作 |
+|---|---|
+| 用户显式指定 connector | connector 不变；system 可细化，但必须仍属该 connector，否则忽略 |
+| 未显式 + `recognized` + `confidence ≥ 70` | 采用探测的 connector/system/version/homeUrl |
+| 未显式 + `30 ≤ confidence < 70` | 只补 `version` / `homeUrl`，不改 connector |
+| `confidence < 30` 或未识别 | 全部忽略，保留解析结果 |
+
+规则之外不允许任何地方再判 `explicitConnector`。
+
+### 3.4 MucpUrl（L3，边界格式）
+
+**允许存在的三个位置**：用户输入的字符串、L3 建连入参、日志与 MCP 移交输出。
+**禁止**：层间传递时反解 URL；用 `withParam` 传内部控制信息。
+
+保留的字段：`connector / system / driver / version / credential / auth / homeUrl` + 业务 params。
+删除传递用途的 `driverClass`（见 5.2）。
+
+探测快照：`probeId / probeConfidence / probeProtocol` 允许作为**只读标签**留在 URL 上（连接与诊断要展示），但必须满足：唯一写入者是 builder 末尾，且**没有任何代码用它做决策**。这是快照，不是通道。
+
+### 3.5 Credential（L3，凭证值）
+
+- `credentialRef` 是坐标，可出现在 Spec / Facts / URL，到处传都安全。
+- `Credential` 是值，只允许出现在 CONNECT 调用与驱动内部，不进任何中间对象、不进日志。
+
+### 3.6 信息归属矩阵
+
+| 信息 | 主位置 | 允许的只读副本 |
+|---|---|---|
+| key | EndpointSpec | Facts.key、Session |
+| host / port / path | EndpointSpec → Facts | URL（仅 L3） |
+| connector / system / version / driver | EndpointFacts | URL（仅 L3） |
+| auth 策略 id | EndpointFacts | URL（仅 L3） |
+| credentialRef | EndpointSpec → Facts | URL（仅 L3） |
+| 业务参数 | EndpointSpec → Facts | URL（仅 L3） |
+| 探测结论 | ProbeVerdict | URL 上的 probeId/confidence/protocol（只读快照） |
+| mock / timeout / ttl / secret | RuntimeOptions | 无副本，经 `bind` 注入 |
+| 驱动元数据（class/source/sha） | DriverDescriptor | 无 |
+| 驱动实例 | MucpDriverManager 静态表 | 无 |
+| 授权态（token/cookie/过期） | `LoginInfo`（在原生句柄里） | 连接只读转发 |
+
+---
+
+## 4. 七阶段执行流
+
+| # | 阶段 | 入参 | 出参 | 失败码 | 幂等 |
+|---|---|---|---|---|---|
+| 0 | ASSEMBLE | MucpCatalog + Bean | 驱动表就绪 | `CONNECTOR_NOT_FOUND` / `INTEGRITY_FAILED` | 是 |
+| 1 | PARSE | String url 或 EndpointConfig | EndpointSpec | `URL_INVALID` | 是 |
+| 2 | RESOLVE | EndpointSpec + Catalog | EndpointFacts | `CONNECTOR_NOT_FOUND` / `EP_NOT_REACHABLE` | 是 |
+| 3 | PROBE | ProbeRequest(Facts, RuntimeOptions) | ProbeVerdict → merge 成新 Facts | 不失败，降级为低置信度 | 是 |
+| 4 | VERIFY | DriverDescriptor | 无 | `INTEGRITY_FAILED` | 是 |
+| 5 | LOAD | DriverDescriptor | MucpDriver | `CONNECTOR_NOT_FOUND` | 是，复用实例 |
+| 6 | CONNECT | MucpUrl + Credential | MucpConnector | `AUTH_REQUIRED` / `AUTH_FAILED` / `EP_NOT_REACHABLE` | 否 |
+| 7 | SESSION | MucpConnector | MucpSession | `SESSION_EXPIRED` | 否 |
+
+### 阶段 0：ASSEMBLE（启动，唯一有副作用的一次）
+
+```java
+for (MucpModule m : ServiceLoader.load(MucpModule.class)) {
+    catalog.merge(m.catalog());                     // 连接器 + 型号 + 默认 auth
+    registry.register(m.driver(), m.authStrategy());// 反射实例化 + configure + bind
+}
+MucpDriverManager.registerDriver(...);              // 静态表
+registry.validate();                                // 绑定、唯一性、默认驱动
+```
+
+不变量：装配完成后 `catalog` 与驱动表只读；运行期不再 `register`。
+
+### 阶段 1：PARSE
+
+只做字符串 → 结构，不推断、不查目录。
+
+```java
+EndpointSpec spec = EndpointSpec.of("adhoc", url);
+```
+
+校验只有两条：url 可解析、host 非空（否则 `URL_INVALID`）。
+
+### 阶段 2：RESOLVE
+
+纯函数：`(EndpointSpec, MucpCatalog) → EndpointFacts`，无 IO、无网络、无探测。
+
+判定顺序（逐字段独立）：`用户显式 > 端点指纹 > 目录默认 > 连接器默认型号`。
+结束后三个必填字段必须齐全，否则抛 `CONNECTOR_NOT_FOUND` 并给出候选列表。
+
+**这一步不允许访问驱动、不允许发网络请求**——探测是下一步的事。
+
+### 阶段 3：PROBE
+
+```java
+ProbeVerdict verdict = probeEngine.probe(new ProbeRequest(facts, runtime));
+EndpointFacts finalFacts = facts.merge(verdict);   // 合并规则唯一入口
+```
+
+探测器可插拔（`Probe` SPI），按顺序执行、取置信度最高者；单个体失败不影响整体。
+**探测失败不阻断建连**：`confidence=0` 即视为无结论。
+
+### 阶段 4：VERIFY
+
+只做供应链校验：download 来源必须有 sha256 + signature，签名不正确直接拒绝。
+内置/classpath 来源无签名即视为可信（与现状一致）。
+
+### 阶段 5：LOAD
+
+```java
+MucpDriver driver = MucpDriverManager.loadDriver(facts.driverId); // 已注册即复用
+driver.load();                                                     // 底层依赖类，结果留在驱动内
+```
+
+**不再把 Class 名回写 URL**。驱动类名由驱动自身声明（`spec.options.driverClass` 或子类默认），
+registry 在 `configure()` 时已注入，URL 传 `driverClass` 属于第三条冗余通道。
+
+### 阶段 6：CONNECT
+
+```java
+Credential credential = vault.resolve(facts.credentialRef);   // 坐标 → 值，只在这一次
+MucpConnector conn = MucpDriverManager.getConnection(facts.toUrl(), credential);
+```
+
+驱动内部：`openConnection` → 需要登录的执行 `strategy.login(url, credential)` → 句柄持有 `LoginInfo` → 连接构造完成即授权态。
+建连完成即完整，上层拿不到"已连接未授权"的状态。
+
+### 阶段 7：SESSION
+
+`sessionManager.open(conn)`，会话与连接 1:1。会话层不再读取 Facts 或 URL。
+
+---
+
+## 5. 转换矩阵
+
+### 5.1 只允许的三次转换
+
+| 转换 | 位置 | 方向 | 备注 |
+|---|---|---|---|
+| T1 归一 | PARSE | 三种输入 → EndpointSpec | 唯一获准读 `Properties` 的地方 |
+| T2 解析 | RESOLVE | EndpointSpec → EndpointFacts | 纯函数，可缓存 |
+| T3 编码 | CONNECT 前 | EndpointFacts → MucpUrl | 唯一允许构造 URL 的地方 |
+
+### 5.2 明确删除的转换
+
+| 现有转换 | 为什么删 |
+|---|---|
+| `Properties` → `EndpointConfig` → `MucpUrl` → `EndpointResolver` 再解析 | 同一信息三次搬家；`resolve(key,url,props,catalog)` 与 `resolve(key,EndpointConfig,catalog)` 两个重载是症状 |
+| `ResolvedEndpoint.toUrl()` → `withResolved(7 个 String)` | 7 个同类型参数顺序不可校验，且与 T3 重复 |
+| `driverClass` 写入 URL → 驱动 `resolveClass()` 读回 | 驱动已由 registry `configure`，属第三条通道，删 |
+| `ProbeReport.apply` 把 evidence/capabilities 编码进 URL params 再解码 | 有损（截断 200、逗号 join）；结论走对象，URL 只留快照 |
+
+### 5.3 边界编码（非转换）
+
+只发生在对外输出：日志、诊断接口、MCP 移交。允许从 Facts/Verdict 生成展示用 URL 或 JSON，但生成物不得回流为输入。
+
+---
+
+## 6. 自动注册模型
+
+### 6.1 一个类声明一个连接器域
+
+```java
+public final class DatabaseModule implements MucpModule {
+
+    @Override public String connector() { return "database-connector"; }
+
+    @Override public String defaultSystem() { return "mysql"; }
+
+    @Override public MucpDriver driver() {
+        return new BuiltinDatabaseDriver();       // 只 new，不含逻辑
+    }
+
+    @Override public AuthStrategy auth() {
+        return DefaultAuthStrategies.PASSWORD;    // 建连即认证也要有显式策略
+    }
+}
+```
+
+> 与初稿的差异：不引入 `@MucpModule` 注解（与接口语义重复），`catalog()` 也不再返回型号清单——
+> 型号是数据（YAML / 配置中心），模块只声明"我是谁、默认型号、用哪个驱动、默认怎么登录"。
+
+三条规则：
+
+1. **一个类一个连接器域**，不是"一个驱动一个类"。驱动、型号、默认授权同属一个域，一起声明才不会出现"驱动注册了但连接器不存在"。
+2. **方法体只有 `new` 和字面量**。这是装配声明（composition root），不是业务类；任何 `if`/IO 都说明它该拆出去。
+3. **ServiceLoader 发现**，`META-INF/services/com.omni.framework.mucp.MucpModule` 一行。
+   配置侧的 `mucpDrivers` 只做"换实现 / 换默认标记"，不再需要"同 id 同实现只更新元数据"这条分支。
+
+### 6.2 与现有机制的关系
+
+| 现有 | 保留？ | 处理 |
+|---|---|---|
+| `@MucpDriverBinding` | 保留 | 驱动身份仍写在驱动类上，`MucpModule` 只负责把它交给 registry |
+| ServiceLoader 扫 `MucpDriver` | 删除 | 改扫 `MucpModule`，一次拿三件套 |
+| `mucpDrivers` 配置覆盖 | 保留 | 只允许换 className / source / defaultDriver |
+| Spring Bean 驱动 | 保留 | starter 把 Bean 包装成 `MucpModule` 注册 |
+
+---
+
+## 7. 迁移计划
+
+三个 PR，每个都能独立回归，失败可单独回退。
+
+### PR1 关通道（不改结构，只删双读）
+
+- `driverClass` 不再写入 URL；`AbstractDriver.resolveClass` 只读 `load()` 结果。
+- `ProbeReport.apply` 只写 `probeId / probeConfidence / probeProtocol` 三个快照字段。
+- `MucpUrl.withParam` 加 `@Deprecated`，仅剩业务参数与快照使用。
+
+**验证**：`mvn -o test` 全绿；Main 冒烟 4/4；新增断言——`facts.toUrl().param("driverClass") == null`，且四类驱动仍能建连。
+
+### PR2 对象收敛
+
+- `ResolvedEndpoint` → `EndpointFacts`：删 `protocol/send*`，`driverClassName` 归位，加 `merge(verdict)`。
+- `SystemDescriptor` → `ProbeVerdict`：`null` 表示不表态，`recognized` 显式化。
+- 合并规则从 `MucpConnectorBuilder.adopt()` 移进 `EndpointFacts.merge()`。
+
+**验证**：新增三个用例——置信度 90 改判连接器、置信度 50 只补版本、显式 connector 不被覆盖。
+
+### PR3 入口归一
+
+- `EndpointSpec` 落地；`EndpointConfig` 变成它的 YAML 绑定形态（或直接替换）。
+- 删除 `EndpointResolver.resolve(key, url, props, catalog)` 重载。
+- `MucpConnectorBuilder.build(String, Properties)` 改为 `build(EndpointSpec)`，字符串入口在 `MucpSessionBuilder` 里调 `EndpointSpec.of`。
+
+**验证**：Main / Controller / Service / 测试四处入口全部走 Spec；全量 55+ 测试通过。
+
+### 每步的 DoD
+
+- 编译零警告新增
+- 测试数不减少，新增用例覆盖本次改动
+- `Main --brief` 四类连接器全通
+- 文档中对应章节更新（本文件 + README 扩展点表）
+
+---
+
+## 8. 验收标准
+
+| 项 | 标准 |
+|---|---|
+| 信息唯一性 | 全仓 grep 每个控制字段，写入点 ≤1 |
+| 转换次数 | 一次 build 只有 T1/T2/T3 三次转换 |
+| 层次依赖 | `import` 图无 L4→L2、L3→L1 的反向边 |
+| 探测可扩展 | 新增 `Probe` 实现不改任何现有类，只加 ServiceLoader 一行 |
+| 授权完整性 | 不存在"已连接未授权"状态；401 由策略续期后重试一次 |
+| 自动注册 | 新增一个连接器域只需一个 `@MucpModule` 类 + services 文件 |
+
+---
+
+## 9. 不做清单
+
+| 建议 | 不做的理由 |
+|---|---|
+| `ConnectSpec` 建连上下文 | 与 `(MucpUrl, Credential)` 重复，等于把已删除的中间层请回来 |
+| 把 `RuntimeOptions` 塞进建连入参 | 已由 `bind` 注入驱动；入了参就变成"每次建连带一份配置" |
+| URL 完全移除 params | 业务参数（useSSL、database）必须能透传，删了就得另造参数通道 |
+| 事实层做缓存 | 解析是纯函数，缓存属于上层优化；过早缓存会掩盖"解析依赖运行期"的设计错误 |
+
+---
+
+## 10. 落地记录（v3 已执行）
+
+三个 PR 合并为一次重构落地，`mvn -o test` 63 个用例全绿，`Main --brief` 四类连接器 4/4。
+
+### 10.1 实际落点
+
+| 设计项 | 落点 | 说明 |
+|---|---|---|
+| T1 归一 | `EndpointSpec.of(...)` 三个工厂 | 唯一读 `Properties` 的地方；解析只做字符串 → 字段 |
+| T2 解析 | `EndpointResolver.resolve(spec, catalog)` | 删掉 `resolve(key, url, props, catalog)` 重载；纯函数 |
+| T3 编码 | `EndpointFacts.toUrl()` + `MucpUrl.Builder` | 字段有名，取代 7 个同类型参数的 `withResolved` |
+| 探测结论 | `probe.ProbeVerdict` | 取代 `message.SystemDescriptor`；null = 不表态 |
+| 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `MucpConnectorBuilder.adopt()` 移入，builder 不再判归属 |
+| URL 快照 | `ProbeReport.apply` 只写 3 个字段 | 删掉 evidence / capabilities / version 的 URL 编码 |
+| 驱动类名通道 | 删除 | `AbstractDriver.getConnection` 只读 `load()`，URL 不再带 `driverClass` |
+| 自动注册 | `module.MucpModule` × 4 + services | 装配时先并入连接器身份，再绑定驱动，最后校验 |
+
+### 10.2 三处对设计稿的校准
+
+1. **`protocol` 留在 Facts**：协议不由用户写、不进 URL，只在事实层存生效值（与 host / port 同级）。
+   删掉的是 Spec / EndpointConfig / URL 三处副本；若连 Facts 也删，连接器自述就只能硬编码协议
+   （邮件域曾出现目录 `imaps` 与自述 `imap` 不一致）。
+2. **`MucpModule` 不加注解**：`@MucpModule(connector=...)` 与 `implements MucpModule` 语义重复；
+   模块声明的型号清单改为"目录数据"，代码只保证连接器不悬空——这正是 §6.1 要解决的问题。
+3. **`merge` 的显式判定读 `sources`**：`merge(verdict, catalog)` 内部判断 `user` / `probe` 来源，
+   不让调用方传 `explicitConnector` 布尔值。用户显式写下的 `system` 与 `connector` 同权，
+   探测不得把 `github` 改成连接器默认型号。
+
+### 10.3 验收
+
+| 项 | 结果 |
+|---|---|
+| 信息唯一性 | 控制字段写入点：Spec/Config（用户输入）→ Facts（生效值）→ URL（仅 T3） |
+| 转换次数 | 一次 build 只有 T1（按需）/ T2 / T3，PROBE 不再编码 URL |
+| 层次依赖 | `resolver` 不 import `builder`；`probe` 只依赖 facts 与 catalog；`url` 不依赖 resolver |
+| 探测可扩展 | 新增 `Probe` 只实现 4 个方法 + 注册，不改引擎与 builder |
+| 授权完整性 | 建连即授权；401 由策略续期重试一次，连接对象不变 |
+| 自动注册 | 新增域 = 一个 `MucpModule` 类 + services 一行 + 目录型号数据 |

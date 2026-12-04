@@ -12,8 +12,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
-import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.probe.ProbeReport;
+import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.url.MucpUrl;
 import com.omni.framework.mucp.util.Ids;
 import org.slf4j.Logger;
@@ -73,7 +73,7 @@ public class DefaultMucpConnector implements MucpConnector {
     public String connectorType() { return url.getConnectorId(); }
 
     @Override
-    public SystemDescriptor system() { return ProbeReport.read(url); }
+    public ProbeVerdict system() { return ProbeReport.read(url); }
 
     @Override
     public String authScheme() {

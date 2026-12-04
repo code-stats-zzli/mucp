@@ -6,7 +6,7 @@ import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 封装成四类语义方法，供业务代码/控制器直接调用。
  *
  * <p>建连统一走 {@link MucpSessionBuilder#build}：URL + props 进，会话 + 活连接出，
- * 六步骤全部内化。本类不依赖任何 HTTP 类型（Controller 才处理 Request/Response）。</p>
+ * 七阶段全部内化。本类不依赖任何 HTTP 类型（Controller 才处理 Request/Response）。</p>
  */
 @Service
 public class MucpCapabilityService {
@@ -36,7 +36,7 @@ public class MucpCapabilityService {
 
     /** 显式连接：业务可在启动或调度时预热会话。 */
     public synchronized String connect(String key) {
-        ResolvedEndpoint resolved = config.resolved(key);
+        EndpointFacts resolved = config.fact(key);
         if (resolved == null) {
             throw new IllegalArgumentException("未配置的 endpoint key: " + key);
         }

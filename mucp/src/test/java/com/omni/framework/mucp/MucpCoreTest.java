@@ -18,7 +18,7 @@ import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
 import com.omni.framework.mucp.resolver.IntegrityVerifier;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 import com.omni.framework.mucp.url.MucpUrl;
 import com.omni.framework.mucp.util.Hashes;
@@ -68,10 +68,10 @@ class MucpCoreTest {
     void fullFlowSucceedsForFourFamilies() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        assertEquals(4, config.getResolved().size());
+        assertEquals(4, config.getFacts().size());
 
-        for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
-            ResolvedEndpoint resolved = entry.getValue();
+        for (Map.Entry<String, EndpointFacts> entry : config.getFacts().entrySet()) {
+            EndpointFacts resolved = entry.getValue();
             MucpSession session = builder.build(resolved);
             assertNotNull(session.getSessionId());
             assertNotNull(session.getConnection(), "会话必须绑定活连接");
@@ -220,8 +220,8 @@ class MucpCoreTest {
     void capabilityInvocationReturnsMockData() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
-        for (Map.Entry<String, ResolvedEndpoint> entry : config.getResolved().entrySet()) {
-            ResolvedEndpoint resolved = entry.getValue();
+        for (Map.Entry<String, EndpointFacts> entry : config.getFacts().entrySet()) {
+            EndpointFacts resolved = entry.getValue();
             String connectorId = resolved.getConnectorId();
             MucpSession session = builder.build(resolved);
 
@@ -333,24 +333,40 @@ class MucpCoreTest {
     }
 
     @Test
-    void resolvedEndpointConvertsToUrlWithAllFieldsAndNoRuntimeSwitches() {
-        ResolvedEndpoint resolved = config().resolved("mysql_demo");
+    void endpointFactsConvertToUrlWithAllFieldsAndNoRuntimeSwitches() {
+        EndpointFacts resolved = config().fact("mysql_demo");
 
         MucpUrl url = resolved.toUrl();
         assertEquals("database-connector", url.getConnectorId());
         assertEquals("mysql", url.getSystemType());
-        assertEquals(resolved.getMucpDriverId(), url.getDriverId());
+        assertEquals(resolved.getDriverId(), url.getDriverId());
         assertEquals("vault://test/mysql", url.getCredential());
         assertEquals(resolved.getPort(), url.getPort());
         assertEquals(resolved.getHomeUrl(), url.getHomeUrl());
         // 运行时开关不进传输格式
         assertNull(url.param("mock"));
         assertNull(url.param("timeoutMs"));
+        // 驱动类名不再经 URL 传递：唯一来源是驱动自身的 configure(options.driverClass)
+        assertNull(url.param("driverClass"));
     }
 
     @Test
-    void connectFromResolvedEndpointSkipsReResolution() {
-        ResolvedEndpoint resolved = config().resolved("ssh_demo");
+    void pathAndBusinessParamsSurviveIntoUrl() {
+        MucpSessionBuilder builder = new MucpSessionBuilder(config());
+        MucpConnector connection = builder.connect(
+                "mucp:mysql://10.0.0.5:3306/demo?useSSL=false", credential("vault://test/mysql"));
+        MucpUrl url = connection.url();
+        assertEquals("demo", url.getPath());
+        assertEquals("false", url.param("useSSL"));
+        // 探测快照是只读标签，不是决策输入
+        assertEquals("connector:database-connector", url.param("probeId"));
+        connection.close();
+        builder.sessionManager().closeAll();
+    }
+
+    @Test
+    void connectFromEndpointFactsSkipsReResolution() {
+        EndpointFacts resolved = config().fact("ssh_demo");
         MucpSessionBuilder builder = new MucpSessionBuilder(config());
 
         MucpConnector connection = builder.connect(resolved);
@@ -366,7 +382,7 @@ class MucpCoreTest {
         config.runtime().setMock(true);
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
 
-        MucpConnector connection = builder.connect(config.resolved("github"));
+        MucpConnector connection = builder.connect(config.fact("github"));
         assertNull(connection.url().param("mock"), "mock 是运行时选项，不应写进 URL");
         CapabilityInvocation invocation = connection.invoke("fetchPage");
         assertTrue(invocation.isSuccess());

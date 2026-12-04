@@ -6,7 +6,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeVerdict;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.url.MucpUrl;
 
 import java.sql.ResultSet;
@@ -34,10 +35,18 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(MucpUrl url) throws MucpException {
-        return mockDescriptor("mysql", "mysql-wire",
+    public ProbeVerdict probe(EndpointFacts facts) throws MucpException {
+        // 自述只说"这个端点在我这个域、线路协议是 mysql-wire"；型号沿用解析结果，
+        // 不在探测里重复判定（型号由目录 + 横幅证据决定）
+        String protocol = facts == null || facts.getProtocol() == null
+                ? "mysql-wire" : facts.getProtocol();
+        return verdict(systemOf(facts), protocol,
                 mock() ? "MySQL 8.0.36 (mock)" : "MySQL wire handshake",
-                AbstractConnector.MOCK_CONFIDENCE);
+                AbstractConnector.SELF_CONFIDENCE);
+    }
+
+    private String systemOf(EndpointFacts facts) {
+        return facts == null || facts.getSystemKey() == null ? "unknown" : facts.getSystemKey();
     }
 
     @Override

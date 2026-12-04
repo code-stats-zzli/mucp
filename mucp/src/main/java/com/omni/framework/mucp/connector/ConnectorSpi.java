@@ -6,8 +6,8 @@ import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.SystemDescriptor;
-import com.omni.framework.mucp.url.MucpUrl;
+import com.omni.framework.mucp.probe.ProbeVerdict;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 
 import java.util.List;
 import java.util.Map;
@@ -17,6 +17,8 @@ import java.util.Map;
  *
  * <p>只描述"这一类系统能做什么"——探测、能力清单、数据面执行；建连与授权由
  * {@code MucpDriver} 负责。一个能力类型可对接任意多个驱动。</p>
+ *
+ * <p>探测入参是端点事实而不是 URL：连接器要的是 host/port/业务参数，不是一串待反解的字符串。</p>
  *
  * <p>数据面只收一个 {@link MucpConnector}：端点、参数、原生句柄、授权态都在连接上，
  * 不再拆成多个参数，也没有单独的授权结果对象。</p>
@@ -40,8 +42,8 @@ public interface ConnectorSpi {
     /** 该连接器统一暴露的能力名，如 fetchPage / query / exec / listMessages。 */
     List<String> capabilities();
 
-    /** 无副作用只读探测，带超时。 */
-    SystemDescriptor probe(MucpUrl url) throws MucpException;
+    /** 无副作用只读探测，带超时；只填确认的字段，没看到就留 null。 */
+    ProbeVerdict probe(EndpointFacts facts) throws MucpException;
 
     /** 能力线索，语义由 MCP Adapter 细化。 */
     CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException;

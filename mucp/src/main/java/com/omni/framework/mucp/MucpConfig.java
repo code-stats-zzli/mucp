@@ -9,11 +9,12 @@ import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.handoff.DefaultHandoffBridge;
 import com.omni.framework.mucp.handoff.HandoffBridge;
+import com.omni.framework.mucp.module.MucpAssembler;
 import com.omni.framework.mucp.probe.DefaultProbeEngine;
 import com.omni.framework.mucp.probe.Probe;
 import com.omni.framework.mucp.probe.ProbeEngine;
 import com.omni.framework.mucp.resolver.ConnectorRegistry;
-import com.omni.framework.mucp.resolver.ResolvedEndpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.resolver.ServiceLoaderConnectorRegistry;
 
 import java.util.Collections;
@@ -26,8 +27,8 @@ import java.util.Map;
  * <p>运行时开关（mock / 超时 / TTL / 签名密钥）不在本类，见 {@link RuntimeOptions}：
  * 一个对象只回答一类问题，配置不再五职合一。</p>
  *
- * <p>启动流程：组装配置 → 可选注入注册器 → {@code validate()} → 端点解析。
- * 注册器支持延迟初始化：纯 Java SE 场景自行扫描 SPI 建立；Spring Boot 场景注入已装配的 Bean。</p>
+ * <p>端点在这里存的是<b>解析事实</b>（{@link EndpointFacts}），不是原始配置：
+ * 启动期算一次，运行期只读，避免每次建连重新推断。</p>
  */
 public class MucpConfig {
 
@@ -38,7 +39,7 @@ public class MucpConfig {
     private Map<String, EndpointConfig> endpoints = new LinkedHashMap<String, EndpointConfig>();
     private Map<String, CredentialConfig> credentials = new LinkedHashMap<String, CredentialConfig>();
     private Map<String, AuthStrategyConfig> authStrategies = new LinkedHashMap<String, AuthStrategyConfig>();
-    private Map<String, ResolvedEndpoint> resolved = new LinkedHashMap<String, ResolvedEndpoint>();
+    private Map<String, EndpointFacts> facts = new LinkedHashMap<String, EndpointFacts>();
 
     // ===== 注册器容器（延迟初始化，可被注入覆盖）=====
     private ConnectorRegistry connectorRegistry;
@@ -51,9 +52,14 @@ public class MucpConfig {
     /** 运行时选项：mock / 超时 / 会话 TTL / 签名密钥 / MCP 服务地址。 */
     public RuntimeOptions runtime() { return runtime; }
 
-    /** 启动校验：运行时参数 + 目录（驱动绑定、唯一性、默认驱动）。 */
+    /**
+     * 启动校验：运行时参数 → 并入各连接器域声明 → 目录校验（驱动绑定、唯一性、默认驱动）。
+     *
+     * <p>先并入再校验，保证代码声明的连接器不会指向不存在的域；校验幂等，可重复调用。</p>
+     */
     public void validate() {
         runtime.validate();
+        MucpAssembler.mergeCatalog(catalog);
         catalog.validate();
         refreshAuthStrategies();
     }
@@ -78,9 +84,9 @@ public class MucpConfig {
         // 目录变了，指纹与连接器探测都得重建
         this.probeEngine = null;
     }
-    public Map<String, ResolvedEndpoint> getResolved() { return Collections.unmodifiableMap(resolved); }
-    public ResolvedEndpoint resolved(String key) { return key == null ? null : resolved.get(key); }
-    public Map<String, ResolvedEndpoint> resolvedForWrite() { return resolved; }
+    public Map<String, EndpointFacts> getFacts() { return Collections.unmodifiableMap(facts); }
+    public EndpointFacts fact(String key) { return key == null ? null : facts.get(key); }
+    public Map<String, EndpointFacts> factsForWrite() { return facts; }
     public void setMock(boolean mock) {
         runtime.setMock(mock);
         // mock 影响凭证兜底，换开关就换保险库
@@ -130,7 +136,7 @@ public class MucpConfig {
     public ProbeEngine probeEngine() {
         if (probeEngine == null) {
             // 内置 TCP 指纹探测 + 各连接器自述探测；目录替换后重建
-            probeEngine = new DefaultProbeEngine(connectorRegistry(), catalog, runtime);
+            probeEngine = new DefaultProbeEngine(connectorRegistry(), catalog);
         }
         return probeEngine;
     }
@@ -192,7 +198,12 @@ public class MucpConfig {
     }
 
     // ===== 配置内部类 =====
-    /** 上层端点声明：所有字段都可省略，缺的由指纹与目录补。 */
+    /**
+     * YAML / Java Bean 的端点声明形态（L1 的输入，不是运行时对象）。
+     *
+     * <p>它只描述用户写了什么：控制字段一律是字段，业务参数走 {@code url} 的参数段；
+     * 运行时开关与探测结论都不在这里。</p>
+     */
     public static class EndpointConfig {
         private String connector;
         private String system;
@@ -200,13 +211,10 @@ public class MucpConfig {
         private String endpoint;
         private Integer port;
         private String url;
-        private String protocol;
         private String auth;
         private String mucpDriver;
-        private String credential;
         private String credentialRef;
         private String homeUrl;
-        private SendRef send;
 
         public String getConnector() { return connector; }
         public void setConnector(String connector) { this.connector = connector; }
@@ -220,41 +228,18 @@ public class MucpConfig {
         public void setPort(Integer port) { this.port = port; }
         public String getUrl() { return url; }
         public void setUrl(String url) { this.url = url; }
-        public String getProtocol() { return protocol; }
-        public void setProtocol(String protocol) { this.protocol = protocol; }
         public String getAuth() { return auth; }
         public void setAuth(String auth) { this.auth = auth; }
         public String getMucpDriver() { return mucpDriver; }
         public void setMucpDriver(String mucpDriver) { this.mucpDriver = mucpDriver; }
-        public String getCredential() { return credential; }
-        public void setCredential(String credential) {
-            this.credential = credential;
-            if (this.credentialRef == null && credential != null) {
-                this.credentialRef = credential;
-            }
-        }
+        /** 兼容 YAML 里的 {@code credential:} 写法，与 {@code credentialRef} 是同一个字段。 */
+        public String getCredential() { return credentialRef; }
+        public void setCredential(String credential) { this.credentialRef = credential; }
         public String getCredentialRef() { return credentialRef; }
         public void setCredentialRef(String credentialRef) { this.credentialRef = credentialRef; }
         public String getHomeUrl() { return homeUrl; }
         public void setHomeUrl(String homeUrl) { this.homeUrl = homeUrl; }
-        public SendRef getSend() { return send; }
-        public void setSend(SendRef send) { this.send = send; }
-        public String credentialRef() {
-            return credentialRef == null || credentialRef.trim().isEmpty() ? credential : credentialRef;
-        }
-    }
-
-    /** 邮件发信端点声明。 */
-    public static class SendRef {
-        private String protocol;
-        private String host;
-        private Integer port;
-        public String getProtocol() { return protocol; }
-        public void setProtocol(String protocol) { this.protocol = protocol; }
-        public String getHost() { return host; }
-        public void setHost(String host) { this.host = host; }
-        public Integer getPort() { return port; }
-        public void setPort(Integer port) { this.port = port; }
+        public String credentialRef() { return credentialRef; }
     }
 
     public static class CredentialConfig {

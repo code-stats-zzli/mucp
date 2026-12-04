@@ -5,372 +5,242 @@ import com.omni.framework.mucp.catalog.Fingerprints;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.url.MucpUrl;
+import com.omni.framework.mucp.spec.EndpointSpec;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
- * 端点解析：逐字段取第一个非空值，并记录来源。
+ * 解析（T2）：{@code (EndpointSpec, MucpCatalog) → EndpointFacts}，纯函数，无 IO、无网络、无探测。
  *
- * <p>顺序固定为 {@code 端点显式 > 指纹识别 > 上层目录覆盖 > 内置目录 > 连接器默认型号}。
- * 每个字段独立判定，某个字段缺失不会影响其他字段已经命中的结果。</p>
- *
- * <p>解析结果在启动时算好，connect 直接消费；任何"无法判定"都在启动期报错，
+ * <p>判定顺序逐字段独立：{@code 用户显式 > 端点指纹 > 目录默认 > 连接器默认型号}。
+ * 结束后三个必填字段（connector / system / driver）必须齐全，否则启动期报错并给出候选，
  * 不把歧义留到运行期。</p>
+ *
+ * <p>不访问驱动、不发网络请求——探测是下一步 {@code PROBE} 的事。</p>
  */
 public final class EndpointResolver {
-
-    private static final Pattern JDBC =
-            Pattern.compile("^jdbc:([a-z0-9]+)://([^:/]+)(?::(\\d+))?(?:/.*)?$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern HTTP =
-            Pattern.compile("^(https?)://([^:/]+)(?::(\\d+))?(?:/.*)?$", Pattern.CASE_INSENSITIVE);
 
     private EndpointResolver() {
     }
 
+    /** 启动期批量解析：配置里的每个端点只在这里算一次。 */
     public static MucpConfig resolveAll(MucpConfig config) {
-        Map<String, ResolvedEndpoint> resolved = config.resolvedForWrite();
-        resolved.clear();
+        Map<String, EndpointFacts> facts = config.factsForWrite();
+        facts.clear();
         for (Map.Entry<String, MucpConfig.EndpointConfig> entry : config.getEndpoints().entrySet()) {
-            resolved.put(entry.getKey(), resolve(entry.getKey(), entry.getValue(), config.getCatalog()));
+            facts.put(entry.getKey(), resolve(entry.getKey(), entry.getValue(), config.getCatalog()));
         }
         return config;
     }
 
-    public static ResolvedEndpoint resolve(String key, MucpConfig.EndpointConfig endpoint,
-                                           MucpCatalog catalog) {
-        if (endpoint == null) {
-            throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE, "端点 " + key + " 配置为空");
-        }
-        ResolvedEndpoint result = new ResolvedEndpoint();
-        result.setKey(key);
+    private static EndpointFacts resolve(String key, MucpConfig.EndpointConfig endpoint,
+                                         MucpCatalog catalog) {
+        return resolve(EndpointSpec.of(key, endpoint), catalog);
+    }
 
-        UrlParts url = UrlParts.parse(endpoint.getUrl());
-        Integer explicitPort = endpoint.getPort() != null ? endpoint.getPort() : url.port;
-        Fingerprints.PortRule rule = explicitPort == null ? null
-                : catalog.fingerprints().portRule(explicitPort);
+    public static EndpointFacts resolve(EndpointSpec spec, MucpCatalog catalog) {
+        if (spec == null) {
+            throw new MucpException(MucpErrorCode.MUCP_URL_INVALID, "端点规格不能为空");
+        }
+        if (catalog == null) {
+            throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "端点 " + spec.key() + " 解析时目录为空");
+        }
+        EndpointFacts facts = new EndpointFacts();
+        String key = spec.key();
+        facts.set("key", key, null);
+
+        Integer port = spec.port();
+        Fingerprints.PortRule rule = port == null ? null : catalog.fingerprints().portRule(port);
         Map<Integer, MucpCatalog.PortBinding> index = catalog.portIndex();
-        MucpCatalog.PortBinding binding = explicitPort == null ? null : index.get(explicitPort);
+        MucpCatalog.PortBinding binding = port == null ? null : index.get(port);
 
         // 0) 认得出但没建模的服务：用户没显式声明型号时直接给明确提示，不要瞎猜
-        String hint = explicitPort == null ? null : catalog.fingerprints().unsupportedHint(explicitPort);
-        if (hint != null && !notBlank(endpoint.getSystem()) && !notBlank(endpoint.getConnector())) {
+        String unsupported = port == null ? null : catalog.fingerprints().unsupportedHint(port);
+        if (unsupported != null && blank(spec.systemKey()) && blank(spec.connectorId())) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "端点 " + key + " 的端口 " + explicitPort + " 识别为未支持服务：" + hint);
+                    "端点 " + key + " 的端口 " + port + " 识别为未支持服务：" + unsupported);
         }
 
-        // 1) 连接器：显式 > 型号归属 > 指纹规则 > 端口索引
+        // 1) 连接器：显式 > 提示位 > 型号归属 > 指纹规则 > 端口索引
         String connectorId = null;
-        String connectorOrigin = ResolvedEndpoint.USER;
-        if (notBlank(endpoint.getConnector())) {
-            connectorId = endpoint.getConnector().trim();
-        } else if (notBlank(endpoint.getSystem())) {
-            connectorId = catalog.connectorOfSystem(endpoint.getSystem().trim());
+        String connectorOrigin = EndpointFacts.USER;
+        if (!blank(spec.connectorId())) {
+            connectorId = spec.connectorId();
+        } else if (!blank(spec.systemKey())) {
+            connectorId = catalog.connectorOfSystem(spec.systemKey());
             if (connectorId == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                        "端点 " + key + " 的型号 " + endpoint.getSystem() + " 不属于任何连接器");
+                        "端点 " + key + " 的型号 " + spec.systemKey() + " 不属于任何连接器");
             }
-            connectorOrigin = ResolvedEndpoint.CATALOG;
-        } else if (rule != null && notBlank(rule.getConnector())) {
-            connectorId = rule.getConnector().trim();
-            connectorOrigin = ResolvedEndpoint.PROBE;
-        } else if (rule != null && notBlank(rule.getSystem())) {
-            connectorId = catalog.connectorOfSystem(rule.getSystem().trim());
-            connectorOrigin = ResolvedEndpoint.PROBE;
+            connectorOrigin = EndpointFacts.CATALOG;
+        } else if (fromHint(spec.hint(), catalog) != null) {
+            String hinted = fromHint(spec.hint(), catalog);
+            connectorId = hinted;
+            connectorOrigin = EndpointFacts.USER;
+        } else if (rule != null && !blank(rule.getConnector())) {
+            connectorId = rule.getConnector();
+            connectorOrigin = EndpointFacts.PROBE;
+        } else if (rule != null && !blank(rule.getSystem())) {
+            connectorId = catalog.connectorOfSystem(rule.getSystem());
+            connectorOrigin = EndpointFacts.PROBE;
         } else if (binding != null) {
             connectorId = binding.getConnectorId();
-            connectorOrigin = ResolvedEndpoint.PROBE;
+            connectorOrigin = EndpointFacts.PROBE;
         }
         if (connectorId == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "端点 " + key + " 无法判定连接器：请指定 connector 或 system，"
-                            + "或确认端口 " + explicitPort + " 在目录中");
+                            + "或确认端口 " + port + " 在目录中");
         }
         if (catalog.connector(connectorId) == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "端点 " + key + " 指定的连接器不存在: " + connectorId);
         }
-        result.setConnectorId(connectorId);
-        result.source("connector", connectorOrigin);
+        facts.set("connector", connectorId, connectorOrigin);
 
-        // 2) 型号：显式 > 指纹规则 > 端口索引 > 连接器默认
+        // 2) 型号：显式 > 提示位 > 指纹规则 > 端口索引 > 连接器默认
         String systemKey = null;
-        String systemOrigin = ResolvedEndpoint.USER;
-        if (notBlank(endpoint.getSystem())) {
-            systemKey = endpoint.getSystem().trim();
-        } else if (rule != null && notBlank(rule.getSystem())
-                && connectorId.equals(catalog.connectorOfSystem(rule.getSystem().trim()))) {
-            systemKey = rule.getSystem().trim();
-            systemOrigin = ResolvedEndpoint.PROBE;
+        String systemOrigin = EndpointFacts.USER;
+        if (!blank(spec.systemKey())) {
+            systemKey = spec.systemKey();
+        } else if (!blank(spec.hint()) && catalog.system(connectorId, spec.hint()) != null) {
+            systemKey = spec.hint();
+        } else if (rule != null && !blank(rule.getSystem())
+                && connectorId.equals(catalog.connectorOfSystem(rule.getSystem()))) {
+            systemKey = rule.getSystem();
+            systemOrigin = EndpointFacts.PROBE;
         } else if (binding != null && connectorId.equals(binding.getConnectorId())) {
             systemKey = binding.getSystemKey();
-            systemOrigin = ResolvedEndpoint.PROBE;
+            systemOrigin = EndpointFacts.PROBE;
         }
         if (systemKey == null) {
             systemKey = catalog.defaultSystem(connectorId);
-            systemOrigin = ResolvedEndpoint.CATALOG;
+            systemOrigin = EndpointFacts.CATALOG;
         }
         MucpCatalog.System system = catalog.system(connectorId, systemKey);
         if (system == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "连接器 " + connectorId + " 下没有型号 " + systemKey
-                            + "，可用型号: " + keys(catalog.connector(connectorId)));
+                            + "，可用型号: " + candidateSystems(catalog, connectorId));
         }
-        result.setSystemKey(systemKey);
-        result.source("system", systemOrigin);
+        facts.set("system", systemKey, systemOrigin);
+        facts.set("protocol", system.getProtocol(), EndpointFacts.CATALOG);
 
-        if (hint != null && !ResolvedEndpoint.USER.equals(systemOrigin)) {
+        if (unsupported != null && !EndpointFacts.USER.equals(systemOrigin)) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "端点 " + key + " 的端口 " + explicitPort + " 识别为未支持服务：" + hint);
+                    "端点 " + key + " 的端口 " + port + " 识别为未支持服务：" + unsupported);
         }
 
-        // 3) 协议：显式 > URL 的 http(s) > 型号默认 > 指纹规则
-        String urlProtocol = "http".equalsIgnoreCase(url.protocol) || "https".equalsIgnoreCase(url.protocol)
-                ? url.protocol : null;
-        String protocol = first(endpoint.getProtocol(), urlProtocol,
-                system.getProtocol(), rule == null ? null : rule.getProtocol());
-        result.setProtocol(protocol);
-        result.source("protocol", firstOrigin(endpoint.getProtocol(), urlProtocol, ResolvedEndpoint.CATALOG));
-
-        // 4) 地址与端口
-        String host = first(endpoint.getEndpoint(), url.host, system.getHost());
+        // 3) 地址与端口
+        String host = first(spec.host(), system.getHost());
         if (host == null) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
                     "端点 " + key + " 缺少 host（型号 " + systemKey + " 没有默认地址）");
         }
-        Integer port = explicitPort;
-        if (port == null && !system.getPorts().isEmpty()) {
-            port = system.getPorts().get(0);
+        Integer resolvedPort = port;
+        if (resolvedPort == null && !system.getPorts().isEmpty()) {
+            resolvedPort = system.getPorts().get(0);
         }
-        if (port == null) {
+        if (resolvedPort == null) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
                     "端点 " + key + " 缺少 port（型号 " + systemKey + " 没有默认端口）");
         }
-        if (port < 1 || port > 65535) {
+        if (resolvedPort < 1 || resolvedPort > 65535) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "端点 " + key + " 的端口越界: " + port);
+                    "端点 " + key + " 的端口越界: " + resolvedPort);
         }
-        result.setHost(host);
-        result.setPort(port);
-        result.source("host", firstOrigin(endpoint.getEndpoint(), url.host, ResolvedEndpoint.CATALOG));
-        result.source("port", explicitPort != null ? (endpoint.getPort() != null
-                ? ResolvedEndpoint.USER : ResolvedEndpoint.PROBE) : ResolvedEndpoint.CATALOG);
+        facts.set("host", host, blank(spec.host()) ? EndpointFacts.CATALOG : EndpointFacts.USER);
+        facts.setPort(resolvedPort, port != null ? EndpointFacts.USER : EndpointFacts.CATALOG);
+        if (!blank(spec.path())) {
+            facts.set("path", spec.path(), EndpointFacts.USER);
+        }
 
-        // 5) 版本段 → 底层驱动类名
-        MucpCatalog.Band band = system.band(endpoint.getVersion());
-        result.setVersion(endpoint.getVersion());
+        // 4) 版本段 → 底层驱动类名
+        if (!blank(spec.version())) {
+            facts.set("version", spec.version(), EndpointFacts.USER);
+        }
+        MucpCatalog.Band band = system.band(spec.version());
         if (band != null) {
-            result.setDriverClassName(band.getClassName());
+            facts.set("driverClass", band.getClassName(), EndpointFacts.CATALOG);
         }
 
-        // 6) MUCP 驱动：显式必须属于该连接器；否则取默认
+        // 5) MUCP 驱动：显式必须属于该连接器；否则取默认
         MucpCatalog.Driver driver;
-        if (notBlank(endpoint.getMucpDriver())) {
-            String ref = endpoint.getMucpDriver().trim();
-            driver = catalog.driver(ref);
+        if (!blank(spec.driverId())) {
+            driver = catalog.driver(spec.driverId());
             if (driver == null) {
-                driver = catalog.driverByClass(ref);
+                driver = catalog.driverByClass(spec.driverId());
             }
             if (driver == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                        "端点 " + key + " 指定的 MUCP 驱动不存在: " + ref);
+                        "端点 " + key + " 指定的 MUCP 驱动不存在: " + spec.driverId());
             }
             if (!connectorId.equals(driver.getConnectorId())) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                         "MUCP 驱动 " + driver.getId() + " 绑定的是 " + driver.getConnectorId()
                                 + "，不能用于 " + connectorId);
             }
-            result.source("mucpDriver", ResolvedEndpoint.USER);
+            facts.set("driver", driver.getId(), EndpointFacts.USER);
         } else {
             driver = catalog.defaultDriver(connectorId);
             if (driver == null) {
                 throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                         "连接器 " + connectorId + " 没有默认驱动");
             }
-            result.source("mucpDriver", ResolvedEndpoint.CATALOG);
-        }
-        result.setMucpDriverId(driver.getId());
-
-        // 7) 授权类型与凭证
-        String auth = first(endpoint.getAuth(), system.getAuth());
-        result.setAuth(auth);
-        result.source("auth", firstOrigin(endpoint.getAuth(), null, ResolvedEndpoint.CATALOG));
-        result.setCredentialRef(endpoint.credentialRef());
-
-        // 8) 首页地址（Web 登录用）
-        result.setHomeUrl(first(endpoint.getHomeUrl(), url.raw, defaultHome(protocol, host, port)));
-        result.setSubsystem(system.getSubsystem());
-
-        // 9) 邮件发信端点
-        MucpConfig.SendRef send = endpoint.getSend();
-        if (send != null) {
-            result.setSendProtocol(send.getProtocol());
-            result.setSendHost(send.getHost());
-            result.setSendPort(send.getPort());
-        } else if (system.getSend() != null) {
-            result.setSendProtocol(system.getSend().getProtocol());
-            result.setSendHost(system.getSend().getHost());
-            result.setSendPort(system.getSend().getPort());
-        }
-        return result;
-    }
-
-    /**
-     * 从已解析的 URL + props 解析端点：提示、覆盖与端口指纹都在这里判定。
-     *
-     * <p>编排层不再自己 new 一个 {@code EndpointConfig} 再往里搬字段——那份映射
-     * 只应存在一处，否则 URL、解析结果、配置三者的字段迟早对不齐。</p>
-     */
-    public static ResolvedEndpoint resolve(String key, MucpUrl url, Properties props,
-                                           MucpCatalog catalog) {
-        return resolve(key, from(url, props, catalog), catalog);
-    }
-
-    private static MucpConfig.EndpointConfig from(MucpUrl url, Properties props,
-                                                  MucpCatalog catalog) {
-        MucpConfig.EndpointConfig endpoint = new MucpConfig.EndpointConfig();
-        endpoint.setEndpoint(url.getHost());
-        endpoint.setPort(url.getPort());
-        endpoint.setUrl(url.isMucpScheme() ? url.getRaw() : null);
-        endpoint.setProtocol(httpProtocol(url.getHint()));
-        if (notBlank(url.getConnectorId())) {
-            endpoint.setConnector(url.getConnectorId());
-        }
-        endpoint.setCredentialRef(first(prop(props, "credential"), prop(props, "credentialRef"),
-                url.getCredential()));
-        endpoint.setMucpDriver(url.getDriverId());
-        endpoint.setAuth(url.getAuth());
-        endpoint.setVersion(url.getVersion());
-
-        // 协议位提示：大类=connector，小类=system，驱动 id=直接指定
-        String hint = url.getHint();
-        if (notBlank(hint) && !notBlank(endpoint.getProtocol())) {
-            if (catalog.connector(hint) != null) {
-                endpoint.setConnector(hint);
-            } else if (catalog.connectorOfSystem(hint) != null) {
-                endpoint.setSystem(hint);
-            } else if (catalog.driver(hint) != null) {
-                endpoint.setMucpDriver(hint);
-            }
+            facts.set("driver", driver.getId(), EndpointFacts.CATALOG);
         }
 
-        if (props != null) {
-            String driver = props.getProperty("driver");
-            if (notBlank(driver)) {
-                endpoint.setMucpDriver(driver);
-            }
-            String system = notBlank(props.getProperty("systemType"))
-                    ? props.getProperty("systemType") : props.getProperty("system");
-            if (notBlank(system)) {
-                endpoint.setSystem(system);
-            }
-            String connector = props.getProperty("connector");
-            if (notBlank(connector)) {
-                endpoint.setConnector(connector);
-            }
-            String auth = props.getProperty("auth");
-            if (notBlank(auth)) {
-                endpoint.setAuth(auth);
-            }
-            String version = props.getProperty("version");
-            if (notBlank(version)) {
-                endpoint.setVersion(version);
-            }
-        }
-        return endpoint;
+        // 6) 授权类型与凭证坐标（凭证值不进来）
+        String auth = first(spec.auth(), system.getAuth());
+        facts.set("auth", auth, blank(spec.auth()) ? EndpointFacts.CATALOG : EndpointFacts.USER);
+        facts.set("credential", spec.credentialRef(), EndpointFacts.USER);
+
+        // 7) 首页地址（Web 登录用）与业务参数
+        String home = first(spec.homeUrl(),
+                EndpointFacts.defaultHome(system.getProtocol(), host, resolvedPort));
+        facts.set("homeUrl", home,
+                blank(spec.homeUrl()) ? EndpointFacts.CATALOG : EndpointFacts.USER);
+        facts.putParams(spec.params());
+        return facts;
     }
 
-    private static String prop(Properties props, String key) {
-        return props == null ? null : props.getProperty(key);
-    }
-
-    private static String httpProtocol(String hint) {
-        return "http".equalsIgnoreCase(hint) || "https".equalsIgnoreCase(hint) ? hint : null;
-    }
-
-    private static String defaultHome(String protocol, String host, Integer port) {
-        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+    /** 提示位：{@code mucp:<hint>//...} 里的大类 / 小类 / 驱动 id，只用于连接器定位。 */
+    private static String fromHint(String hint, MucpCatalog catalog) {
+        if (blank(hint)) {
             return null;
         }
-        boolean standard = ("http".equalsIgnoreCase(protocol) && port == 80)
-                || ("https".equalsIgnoreCase(protocol) && port == 443);
-        return protocol.toLowerCase() + "://" + host + (standard ? "" : ":" + port);
-    }
-
-    private static String keys(MucpCatalog.Connector connector) {
-        if (connector == null) {
-            return "[]";
+        if (catalog.connector(hint) != null) {
+            return hint;
         }
-        List<String> keys = new ArrayList<String>(connector.getSystems().keySet());
-        return keys.toString();
-    }
-
-    private static String first(String... values) {
-        for (String value : values) {
-            if (notBlank(value)) {
-                return value;
-            }
+        if (catalog.connectorOfSystem(hint) != null) {
+            return catalog.connectorOfSystem(hint);
+        }
+        if (catalog.driver(hint) != null) {
+            return catalog.driver(hint).getConnectorId();
         }
         return null;
     }
 
-    private static String firstOrigin(String explicit, String second, String catalogOrigin) {
-        if (notBlank(explicit)) {
-            return ResolvedEndpoint.USER;
-        }
-        if (notBlank(second)) {
-            return ResolvedEndpoint.PROBE;
-        }
-        return catalogOrigin;
+    private static String candidateSystems(MucpCatalog catalog, String connectorId) {
+        MucpCatalog.Connector connector = catalog.connector(connectorId);
+        return connector == null ? "[]" : new ArrayList<String>(connector.getSystems().keySet()).toString();
     }
 
-    private static boolean notBlank(String value) {
-        return value != null && !value.trim().isEmpty();
+    private static String first(String value, String fallback) {
+        return blank(value) ? fallback : value.trim();
     }
 
-    /** URL 拆解：jdbc:mysql://host:3306/db 或 https://host。 */
-    private static final class UrlParts {
-        private String raw;
-        private String protocol;
-        private String host;
-        private Integer port;
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
 
-        static UrlParts parse(String url) {
-            UrlParts parts = new UrlParts();
-            if (url == null || url.trim().isEmpty()) {
-                return parts;
-            }
-            parts.raw = url.trim();
-            Matcher jdbc = JDBC.matcher(parts.raw);
-            if (jdbc.matches()) {
-                parts.protocol = jdbc.group(1);
-                parts.host = jdbc.group(2);
-                parts.port = parseInt(jdbc.group(3));
-                return parts;
-            }
-            Matcher http = HTTP.matcher(parts.raw);
-            if (http.matches()) {
-                parts.protocol = http.group(1);
-                parts.host = http.group(2);
-                parts.port = parseInt(http.group(3));
-            }
-            return parts;
-        }
-
-        private static Integer parseInt(String value) {
-            if (value == null || value.trim().isEmpty()) {
-                return null;
-            }
-            try {
-                return Integer.valueOf(value.trim());
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
+    /** 诊断：某端点在目录中的候选型号（错误信息与接口共用）。 */
+    public static List<String> systemsOf(MucpCatalog catalog, String connectorId) {
+        MucpCatalog.Connector connector = catalog == null ? null : catalog.connector(connectorId);
+        return connector == null ? new ArrayList<String>()
+                : new ArrayList<String>(connector.getSystems().keySet());
     }
 }

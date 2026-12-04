@@ -3,7 +3,7 @@ package com.omni.framework.mucp.probe;
 import com.omni.framework.mucp.catalog.Fingerprints;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -48,18 +48,20 @@ public final class TcpFingerprintProbe implements Probe {
 
     @Override
     public boolean supports(ProbeRequest request) {
-        if (request.mock() || request.url().getPort() == null) {
+        EndpointFacts facts = request.facts();
+        if (request.mock() || facts == null || facts.getPort() == null) {
             return false;
         }
-        Fingerprints.PortRule rule = fingerprints.portRule(request.url().getPort());
+        Fingerprints.PortRule rule = fingerprints.portRule(facts.getPort());
         return rule == null || !isHttp(rule.getProtocol());
     }
 
     @Override
-    public SystemDescriptor probe(ProbeRequest request) throws MucpException {
+    public ProbeVerdict probe(ProbeRequest request) throws MucpException {
         long started = System.currentTimeMillis();
-        String host = request.url().getHost();
-        int port = request.url().getPort();
+        EndpointFacts facts = request.facts();
+        String host = facts.getHost();
+        int port = facts.getPort();
         String banner = readBanner(host, port, request.timeoutMs());
 
         Fingerprints.ServiceRule service = banner.isEmpty() ? null
@@ -70,36 +72,28 @@ public final class TcpFingerprintProbe implements Probe {
             return null;
         }
 
-        SystemDescriptor descriptor = new SystemDescriptor();
-        descriptor.setProbeId(id());
-        descriptor.setElapsedMs(System.currentTimeMillis() - started);
-        descriptor.setNeedsCredential(Boolean.TRUE);
-        if (!banner.isEmpty()) {
-            descriptor.setBanner(banner);
-            descriptor.setEvidence("banner=" + banner);
-        }
+        ProbeVerdict verdict = new ProbeVerdict();
+        verdict.setProbeId(id());
+        verdict.setElapsedMs(System.currentTimeMillis() - started);
+        verdict.setNeedsCredential(true);
 
         if (service != null) {
-            descriptor.setSystemType(service.getSystem());
-            descriptor.setProtocol(service.getProtocol());
-            descriptor.setConnector(service.getConnector());
-            descriptor.setConfidence(service.getConfidence());
-            String version = extractVersion(service.getVersionRegex(), banner);
-            if (version != null) {
-                descriptor.attribute("version", version);
-            }
-            descriptor.attribute("rule", service.getName());
-            return descriptor;
+            verdict.setSystemKey(service.getSystem());
+            verdict.setProtocol(service.getProtocol());
+            verdict.setConnectorId(service.getConnector());
+            verdict.setConfidence(service.getConfidence());
+            verdict.setVersion(extractVersion(service.getVersionRegex(), banner));
+            verdict.setEvidence("banner=" + banner);
+            return verdict;
         }
 
         // 有端口归属但没有服务证据：可以给型号，置信度必须低于"抓到了横幅"的情况
-        descriptor.setSystemType(portRule.getSystem());
-        descriptor.setProtocol(portRule.getProtocol());
-        descriptor.setConnector(portRule.getConnector());
-        descriptor.setConfidence(Math.min(portRule.getConfidence(), 55));
-        descriptor.setEvidence("port=" + port + (banner.isEmpty() ? "(no banner)" : ""));
-        descriptor.attribute("rule", portRule.getName());
-        return descriptor;
+        verdict.setSystemKey(portRule.getSystem());
+        verdict.setProtocol(portRule.getProtocol());
+        verdict.setConnectorId(portRule.getConnector());
+        verdict.setConfidence(Math.min(portRule.getConfidence(), 55));
+        verdict.setEvidence("port=" + port + (banner.isEmpty() ? "(no banner)" : ""));
+        return verdict;
     }
 
     private static boolean isHttp(String protocol) {
@@ -136,7 +130,7 @@ public final class TcpFingerprintProbe implements Probe {
         }
     }
 
-    /** 只保留可打印字符：二进制握手包里的版本串仍然可读，控制字符不进入日志与 URL。 */
+    /** 只保留可打印字符：二进制握手包里的版本串仍然可读，控制字符不进入日志与证据。 */
     private static String printable(String raw) {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < raw.length(); i++) {

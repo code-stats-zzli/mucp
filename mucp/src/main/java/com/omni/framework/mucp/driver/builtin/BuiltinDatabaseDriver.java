@@ -53,13 +53,14 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
             // 有驱动类就直接用它建连：DriverManager 受调用方类加载器限制，
             // 下载来的驱动（URLClassLoader）在它看来不可见。
             if (driverClass != null) {
-                return ((java.sql.Driver) driverClass.newInstance()).connect(jdbcUrl, info);
+                return ((java.sql.Driver) driverClass.getDeclaredConstructor().newInstance())
+                        .connect(jdbcUrl, info);
             }
             return java.sql.DriverManager.getConnection(jdbcUrl, info);
         } catch (SQLException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "数据库连接失败: " + url.getHost() + ":" + url.getPort(), e);
-        } catch (InstantiationException | IllegalAccessException e) {
+        } catch (ReflectiveOperationException e) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "JDBC 驱动实例化失败: " + driverClass.getName(), e);
         }

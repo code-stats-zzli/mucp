@@ -1,6 +1,8 @@
 package com.omni.framework.mucp.probe;
 
-import com.omni.framework.mucp.url.MucpUrl;
+import com.omni.framework.mucp.RuntimeOptions;
+import com.omni.framework.mucp.message.Endpoint;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -11,21 +13,21 @@ import java.util.Map;
 /**
  * 探测输入：一次探测需要的全部信息。
  *
- * <p>探测器不该自己去 URL 里翻零散参数——端点、候选连接器、超时、mock 与上层提示
+ * <p>探测器不该自己去 URL 里翻零散参数——端点事实、候选连接器、超时、mock 与上层提示
  * 都在这里。后期要加"探测端口段""多协议握手""代理探测"，只需扩展本对象，
  * 不用改 {@link Probe} 的签名。</p>
  */
 public final class ProbeRequest {
 
-    private final MucpUrl url;
+    private final EndpointFacts facts;
     private final List<String> candidates;
     private final boolean mock;
     private final int timeoutMs;
     private final Map<String, String> hints;
 
-    public ProbeRequest(MucpUrl url, List<String> candidates, boolean mock, int timeoutMs,
+    public ProbeRequest(EndpointFacts facts, List<String> candidates, boolean mock, int timeoutMs,
                         Map<String, String> hints) {
-        this.url = url;
+        this.facts = facts;
         this.candidates = candidates == null
                 ? Collections.<String>emptyList()
                 : Collections.unmodifiableList(new ArrayList<String>(candidates));
@@ -36,24 +38,35 @@ public final class ProbeRequest {
                 : Collections.unmodifiableMap(new LinkedHashMap<String, String>(hints));
     }
 
-    /** 常规输入：候选连接器来自 URL，mock 与超时来自运行时选项。 */
-    public static ProbeRequest of(MucpUrl url, com.omni.framework.mucp.RuntimeOptions runtime) {
-        List<String> candidates = new ArrayList<String>();
-        if (url.getConnectorId() != null && !url.getConnectorId().trim().isEmpty()) {
-            candidates.add(url.getConnectorId().trim());
-        }
-        boolean mock = runtime != null && runtime.isMock();
-        int timeoutMs = runtime == null ? 5000 : runtime.getRequestTimeoutMs();
-        return new ProbeRequest(url, candidates, mock, timeoutMs,
+    /**
+     * 常规输入：候选连接器来自"用户是否点名"，mock 与超时来自运行时选项。
+     *
+     * <p>用户点名了连接器，探测就只能在这个连接器范围内确认；没点名才允许跨连接器改判。
+     * 这条信息不再靠 {@code hint("connector.explicit")} 的字符串传递。</p>
+     */
+    public static ProbeRequest of(EndpointFacts facts, RuntimeOptions runtime) {
+        return new ProbeRequest(facts, candidates(facts),
+                runtime != null && runtime.isMock(),
+                runtime == null ? 5000 : runtime.getRequestTimeoutMs(),
                 Collections.<String, String>emptyMap());
     }
 
+    /** 用户显式指定连接器时锁定候选；否则空列表表示"不限定"。 */
+    public static List<String> candidates(EndpointFacts facts) {
+        List<String> candidates = new ArrayList<String>();
+        if (facts != null && EndpointFacts.USER.equals(facts.getSources().get("connector"))
+                && facts.getConnectorId() != null) {
+            candidates.add(facts.getConnectorId());
+        }
+        return candidates;
+    }
+
     public ProbeRequest withCandidates(List<String> connectorIds) {
-        return new ProbeRequest(url, connectorIds, mock, timeoutMs, hints);
+        return new ProbeRequest(facts, connectorIds, mock, timeoutMs, hints);
     }
 
     public ProbeRequest withTimeout(int timeout) {
-        return new ProbeRequest(url, candidates, mock, timeout, hints);
+        return new ProbeRequest(facts, candidates, mock, timeout, hints);
     }
 
     public ProbeRequest withHint(String key, String value) {
@@ -61,10 +74,13 @@ public final class ProbeRequest {
         if (key != null && value != null) {
             merged.put(key, value);
         }
-        return new ProbeRequest(url, candidates, mock, timeoutMs, merged);
+        return new ProbeRequest(facts, candidates, mock, timeoutMs, merged);
     }
 
-    public MucpUrl url() { return url; }
+    public EndpointFacts facts() { return facts; }
+
+    /** 控制面端点：端口在解析后必然已确定。 */
+    public Endpoint endpoint() { return Endpoint.of(facts.getHost(), facts.getPort()); }
 
     /** 候选连接器 id；空表示不限定，逐个探测取置信度最高。 */
     public List<String> candidates() { return candidates; }

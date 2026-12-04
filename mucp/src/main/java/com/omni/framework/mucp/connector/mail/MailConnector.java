@@ -7,7 +7,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeVerdict;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.url.MucpUrl;
 import jakarta.mail.Folder;
 import jakarta.mail.MessagingException;
@@ -34,18 +35,19 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(MucpUrl url) throws MucpException {
+    public ProbeVerdict probe(EndpointFacts facts) throws MucpException {
+        String system = facts == null || facts.getSystemKey() == null ? "unknown" : facts.getSystemKey();
+        String protocol = facts == null || facts.getProtocol() == null ? "imap" : facts.getProtocol();
         if (mock()) {
-            return mockDescriptor("mail", "imap", "IMAP4rev1 MUCP Mock",
-                    AbstractConnector.MOCK_CONFIDENCE);
+            return verdict(system, protocol, "IMAP4rev1 MUCP Mock", AbstractConnector.SELF_CONFIDENCE);
         }
         Socket socket = new Socket();
         try {
-            socket.connect(new java.net.InetSocketAddress(url.getHost(), url.getPort()), timeoutMs());
-            return mockDescriptor("mail", "imap", "IMAP4rev1 (tcp probe)", 85);
+            socket.connect(new java.net.InetSocketAddress(facts.getHost(), facts.getPort()), timeoutMs());
+            return verdict(system, protocol, "IMAP4rev1 (tcp probe)", 85);
         } catch (IOException e) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "邮件端点不可达: " + url.endpoint(), e);
+                    "邮件端点不可达: " + facts.getHost() + ":" + facts.getPort(), e);
         } finally {
             try {
                 socket.close();

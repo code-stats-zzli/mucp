@@ -182,9 +182,6 @@ public final class YamlConfigLoader {
         if (other.getUrl() != null) {
             base.setUrl(other.getUrl());
         }
-        if (other.getProtocol() != null) {
-            base.setProtocol(other.getProtocol());
-        }
         if (other.getAuth() != null) {
             base.setAuth(other.getAuth());
         }
@@ -194,14 +191,8 @@ public final class YamlConfigLoader {
         if (other.getCredentialRef() != null) {
             base.setCredentialRef(other.getCredentialRef());
         }
-        if (other.getCredential() != null) {
-            base.setCredential(other.getCredential());
-        }
         if (other.getHomeUrl() != null) {
             base.setHomeUrl(other.getHomeUrl());
-        }
-        if (other.getSend() != null) {
-            base.setSend(other.getSend());
         }
         return base;
     }
@@ -215,21 +206,12 @@ public final class YamlConfigLoader {
         endpoint.setEndpoint(host == null ? str(values.get("endpoint")) : host);
         endpoint.setPort(integer(values.get("port")));
         endpoint.setUrl(str(values.get("url")));
-        endpoint.setProtocol(str(values.get("protocol")));
         endpoint.setAuth(str(values.get("auth")));
         String driver = str(values.get("mucpDriver"));
         endpoint.setMucpDriver(driver == null ? str(values.get("mucp-driver")) : driver);
-        endpoint.setCredential(str(values.get("credential")));
-        endpoint.setCredentialRef(str(values.get("credentialRef")));
+        String credential = str(values.get("credentialRef"));
+        endpoint.setCredentialRef(credential == null ? str(values.get("credential")) : credential);
         endpoint.setHomeUrl(str(values.get("homeUrl")));
-        Map<String, Object> send = child(values, "send");
-        if (!send.isEmpty()) {
-            MucpConfig.SendRef sendRef = new MucpConfig.SendRef();
-            sendRef.setProtocol(str(send.get("protocol")));
-            sendRef.setHost(str(send.get("host")));
-            sendRef.setPort(integer(send.get("port")));
-            endpoint.setSend(sendRef);
-        }
         return endpoint;
     }
 

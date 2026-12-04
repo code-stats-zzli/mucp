@@ -3,15 +3,15 @@ package com.omni.framework.mucp.connector.support;
 import com.omni.framework.mucp.RuntimeOptions;
 import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.message.ConnectorManifest;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeVerdict;
 
 import java.util.List;
 
-/** 连接器通用基类：清单加载、能力线索、运行时选项与 mock 探测描述。 */
+/** 连接器通用基类：清单加载、能力线索、运行时选项与探测结论构造。 */
 public abstract class AbstractConnector implements ConnectorSpi {
 
     /** 连接器自身协议级探测的置信度：端口归属由目录指纹判定，连接器只确认"协议对了"。 */
-    public static final int MOCK_CONFIDENCE = 90;
+    public static final int SELF_CONFIDENCE = 90;
 
     private final ConnectorManifest manifest;
     private RuntimeOptions runtime = new RuntimeOptions();
@@ -57,12 +57,14 @@ public abstract class AbstractConnector implements ConnectorSpi {
         return manifest.getCapabilityHint();
     }
 
-    /** mock 探测结果：不产生任何副作用。 */
-    protected SystemDescriptor mockDescriptor(String systemType, String protocol, String banner, int confidence) {
-        SystemDescriptor descriptor = new SystemDescriptor(systemType, protocol, id(), confidence);
-        descriptor.setBanner(banner);
-        descriptor.setNeedsCredential(true);
-        descriptor.setCapabilityHint(manifest.getCapabilityHint());
-        return descriptor;
+    /** 连接器自述结论：只填它真的确认的字段，能力线索来自清单。 */
+    protected ProbeVerdict verdict(String systemKey, String protocol, String evidence, int confidence) {
+        ProbeVerdict verdict = new ProbeVerdict(id(), id(), systemKey, protocol, confidence);
+        verdict.setEvidence(evidence);
+        verdict.setNeedsCredential(true);
+        for (String capability : manifest.getCapabilityHint()) {
+            verdict.capability(capability);
+        }
+        return verdict;
     }
 }

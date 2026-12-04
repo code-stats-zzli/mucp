@@ -1,120 +1,55 @@
 package com.omni.framework.mucp.probe;
 
-import com.omni.framework.mucp.message.SystemDescriptor;
 import com.omni.framework.mucp.url.MucpUrl;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * 探测结论的 URL 承载：把 {@link SystemDescriptor} 写进 URL 参数段，下游从 URL 读回。
+ * 探测结论在 URL 上的只读快照：{@code probeId / probeConfidence / probeProtocol}。
  *
- * <p>URL 是整条链路唯一的传输格式，探测"补充或修正 URL 上的信息"就包括结论本身。
- * 这样驱动、连接器、会话记录、诊断接口拿到的都是同一份探测结论，
- * 不需要额外的上下文对象在方法间传递，也不会出现"探测完只打了一行日志"的情况。</p>
+ * <p>只有三个字段，唯一写入者是编排器在 T3 之后的一次调用，<b>没有任何代码用它做决策</b>。
+ * 证据、能力线索、版本这些有损信息不再编码进 URL——它们走 {@link ProbeVerdict} 对象，
+ * 需要诊断时由编排器一次性输出。</p>
  */
 public final class ProbeReport {
 
     public static final String P_PROBE = "probeId";
     public static final String P_CONFIDENCE = "probeConfidence";
     public static final String P_PROTOCOL = "probeProtocol";
-    public static final String P_EVIDENCE = "probeEvidence";
-    public static final String P_VERSION = "probeVersion";
-    public static final String P_NEEDS_CREDENTIAL = "probeNeedsCredential";
-    public static final String P_CAPABILITIES = "probeCapabilities";
 
     private ProbeReport() {
     }
 
-    /** 把结论写进 URL 参数段；已有值被本次结论覆盖，结论为空的字段不写。 */
-    public static MucpUrl apply(MucpUrl url, SystemDescriptor descriptor) {
-        if (url == null || descriptor == null) {
-            return url;
-        }
-        MucpUrl next = url
-                .withParam(P_PROBE, descriptor.getProbeId())
-                .withParam(P_CONFIDENCE, descriptor.getConfidence() == null
-                        ? null : String.valueOf(descriptor.getConfidence()))
-                .withParam(P_PROTOCOL, descriptor.getProtocol())
-                .withParam(P_EVIDENCE, sanitize(descriptor.getEvidence()))
-                .withParam(P_VERSION, descriptor.attribute("version"))
-                .withParam(P_NEEDS_CREDENTIAL, descriptor.getNeedsCredential() == null
-                        ? null : String.valueOf(descriptor.getNeedsCredential()))
-                .withParam(P_CAPABILITIES, join(descriptor.getCapabilityHint()));
-        return next;
+    /** 写快照：结论为空时清掉旧标签，避免上一次探测的残留。 */
+    public static MucpUrl apply(MucpUrl url, ProbeVerdict verdict) {
+        return url == null ? null : url.withProbe(verdict);
     }
 
-    /** 从 URL 参数段还原探测结论；没有探测信息时返回 {@code null}。 */
-    public static SystemDescriptor read(MucpUrl url) {
+    /** 从 URL 读回快照；没有探测标签时返回 {@code null}。 */
+    public static ProbeVerdict read(MucpUrl url) {
         if (url == null || url.param(P_PROBE) == null) {
             return null;
         }
-        SystemDescriptor descriptor = new SystemDescriptor();
-        descriptor.setSystemType(url.getSystemType());
-        descriptor.setConnector(url.getConnectorId());
-        descriptor.setProbeId(url.param(P_PROBE));
-        descriptor.setProtocol(url.param(P_PROTOCOL));
-        descriptor.setEvidence(url.param(P_EVIDENCE));
-        descriptor.setBanner(url.param(P_EVIDENCE));
-        descriptor.setConfidence(integer(url.param(P_CONFIDENCE)));
-        descriptor.setNeedsCredential(Boolean.valueOf(url.param(P_NEEDS_CREDENTIAL, "true")));
-        descriptor.setHomeUrl(url.getHomeUrl());
-        descriptor.attribute("version", url.param(P_VERSION));
-        descriptor.setCapabilityHint(split(url.param(P_CAPABILITIES)));
-        return descriptor;
+        ProbeVerdict verdict = new ProbeVerdict();
+        verdict.setProbeId(url.param(P_PROBE));
+        verdict.setConfidence(integer(url.param(P_CONFIDENCE)));
+        verdict.setProtocol(url.param(P_PROTOCOL));
+        verdict.setSystemKey(url.getSystemType());
+        verdict.setConnectorId(url.getConnectorId());
+        verdict.setRecognized(url.getSystemType() != null);
+        return verdict;
     }
 
     public static boolean present(MucpUrl url) {
         return url != null && url.param(P_PROBE) != null;
     }
 
-    /** 证据会进 URL，去掉分隔符并截断，避免把 URL 结构写坏。 */
-    private static String sanitize(String evidence) {
-        if (evidence == null) {
-            return null;
-        }
-        String value = evidence.replace('&', '/').replace('?', '/').replace('#', '/').trim();
-        return value.length() > 200 ? value.substring(0, 200) : value;
-    }
-
-    private static String join(List<String> values) {
-        if (values == null || values.isEmpty()) {
-            return null;
-        }
-        StringBuilder joined = new StringBuilder();
-        for (String value : values) {
-            if (value == null || value.trim().isEmpty()) {
-                continue;
-            }
-            if (joined.length() > 0) {
-                joined.append(',');
-            }
-            joined.append(value.trim());
-        }
-        return joined.length() == 0 ? null : joined.toString();
-    }
-
-    private static List<String> split(String value) {
-        List<String> values = new ArrayList<String>();
+    private static int integer(String value) {
         if (value == null || value.trim().isEmpty()) {
-            return values;
-        }
-        for (String item : value.split(",")) {
-            if (!item.trim().isEmpty()) {
-                values.add(item.trim());
-            }
-        }
-        return values;
-    }
-
-    private static Integer integer(String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return null;
+            return 0;
         }
         try {
-            return Integer.valueOf(value.trim());
+            return Integer.parseInt(value.trim());
         } catch (NumberFormatException e) {
-            return null;
+            return 0;
         }
     }
 }

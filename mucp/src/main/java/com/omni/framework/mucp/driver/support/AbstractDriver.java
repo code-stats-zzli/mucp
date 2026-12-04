@@ -98,7 +98,7 @@ public abstract class AbstractDriver implements MucpDriver {
 
     @Override
     public final MucpConnector getConnection(MucpUrl url, Credential credential) throws MucpException {
-        return openConnection(resolveClass(url), url, credential);
+        return openConnection(load(), url, credential);
     }
 
     /**
@@ -116,21 +116,11 @@ public abstract class AbstractDriver implements MucpDriver {
         return new DefaultMucpConnector(url, nativeHandle, this, capability, runtime);
     }
 
-    /** URL 上显式给了 driverClass 时以它为准，否则用 load() 的结果。 */
-    private Class<?> resolveClass(MucpUrl url) throws MucpException {
-        String runtime = url.param("driverClass");
-        Class<?> driverClass = load();
-        if (runtime != null && !runtime.trim().isEmpty()
-                && (driverClass == null || !driverClass.getName().equals(runtime.trim()))) {
-            driverClass = loadClass(runtime.trim());
-            loadedClass = driverClass;
-        }
-        return driverClass;
-    }
-
     /**
      * 解析驱动类名：配置 options.driverClass → databaseType 映射 → 子类默认。
-     * URL 参数 driverClass 的优先级在 {@link #resolveClass} 里处理。
+     *
+     * <p>这是唯一的类名来源。URL 不再承载 {@code driverClass}——驱动已由注册表
+     * {@code configure()} 时注入，URL 再传一份就是第三条通道，会让"以谁为准"无从判断。</p>
      */
     protected String resolveDriverClassName() {
         if (spec != null) {

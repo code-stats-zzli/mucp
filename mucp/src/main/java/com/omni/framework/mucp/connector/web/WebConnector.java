@@ -9,7 +9,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.message.CapabilityHint;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
-import com.omni.framework.mucp.message.SystemDescriptor;
+import com.omni.framework.mucp.probe.ProbeVerdict;
+import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,31 +52,28 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public SystemDescriptor probe(MucpUrl url) throws MucpException {
+    public ProbeVerdict probe(EndpointFacts facts) throws MucpException {
         if (mock()) {
-            return mockDescriptor("web", "https", "HTTP/1.1 200 OK (mock)",
-                    AbstractConnector.MOCK_CONFIDENCE);
+            return verdict("web", "https", "HTTP/1.1 200 OK (mock)",
+                    AbstractConnector.SELF_CONFIDENCE);
         }
         HttpURLConnection connection = null;
         try {
-            String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
-            URL home = new URL(homeUrl(url));
+            String protocol = protocolOf(facts);
+            URL home = new URL(homeUrl(facts));
             connection = (HttpURLConnection) home.openConnection();
             connection.setConnectTimeout(timeoutMs());
             connection.setReadTimeout(timeoutMs());
             connection.setRequestMethod("GET");
             int code = connection.getResponseCode();
             String server = connection.getHeaderField("Server");
-            String banner = "HTTP " + code + (server == null ? "" : " server=" + server);
-            SystemDescriptor descriptor = mockDescriptor("web", protocol, banner, 88);
-            descriptor.setHomeUrl(home.toString());
-            descriptor.setEvidence("http.status=" + code
-                    + (server == null ? "" : " server=" + server));
-            descriptor.attribute("status", String.valueOf(code));
-            return descriptor;
+            ProbeVerdict result = verdict("web", protocol,
+                    "http.status=" + code + (server == null ? "" : " server=" + server), 88);
+            result.setHomeUrl(home.toString());
+            return result;
         } catch (IOException e) {
             throw new MucpException(MucpErrorCode.MUCP_EP_NOT_REACHABLE,
-                    "Web 探测失败: " + url.endpoint(), e);
+                    "Web 探测失败: " + facts.getHost() + ":" + facts.getPort(), e);
         } finally {
             if (connection != null) {
                 connection.disconnect();
@@ -203,6 +201,23 @@ public class WebConnector extends AbstractConnector {
         }
         String protocol = url.getPort() != null && url.getPort() == 443 ? "https" : "http";
         return protocol + "://" + url.endpoint();
+    }
+
+    /** 探测用首页：先用事实里的 homeUrl，没有就按端点拼一个。 */
+    private static String homeUrl(EndpointFacts facts) {
+        if (facts.getHomeUrl() != null && !facts.getHomeUrl().trim().isEmpty()) {
+            return facts.getHomeUrl();
+        }
+        return protocolOf(facts) + "://" + facts.getHost()
+                + (facts.getPort() == null ? "" : ":" + facts.getPort());
+    }
+
+    /** 协议来自目录型号（facts 里的生效值）；缺省时才按 443 猜。 */
+    private static String protocolOf(EndpointFacts facts) {
+        if (facts.getProtocol() != null && !facts.getProtocol().trim().isEmpty()) {
+            return facts.getProtocol();
+        }
+        return facts.getPort() != null && facts.getPort() == 443 ? "https" : "http";
     }
 
     private static String read(InputStream in) throws IOException {

@@ -2,7 +2,6 @@ package com.omni.framework.mucp.probe;
 
 import com.omni.framework.mucp.connector.ConnectorSpi;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.SystemDescriptor;
 
 /**
  * 连接器自述探测器：把 {@link ConnectorSpi#probe} 适配成统一探测器。
@@ -30,30 +29,29 @@ public final class ConnectorProbe implements Probe {
 
     @Override
     public boolean supports(ProbeRequest request) {
-        return request.accepts(connector.id());
+        if (request.hasCandidates()) {
+            return request.accepts(connector.id());
+        }
+        // 连接器只为自己说话：已归属的端点由该连接器确认协议；未归属（无连接器）时才允许广播
+        String resolved = request.facts() == null ? null : request.facts().getConnectorId();
+        return resolved == null || resolved.trim().isEmpty() || connector.id().equals(resolved);
     }
 
     @Override
-    public SystemDescriptor probe(ProbeRequest request) throws MucpException {
+    public ProbeVerdict probe(ProbeRequest request) throws MucpException {
         long started = System.currentTimeMillis();
-        SystemDescriptor descriptor = connector.probe(request.url());
-        if (descriptor == null) {
+        ProbeVerdict verdict = connector.probe(request.facts());
+        if (verdict == null) {
             return null;
         }
-        descriptor.setProbeId(id());
-        descriptor.setConnector(connector.id());
-        descriptor.setConnectorVersion(connector.manifest() == null
-                ? null : connector.manifest().getVersion());
-        descriptor.setElapsedMs(System.currentTimeMillis() - started);
-        if (descriptor.getNeedsCredential() == null) {
-            descriptor.setNeedsCredential(Boolean.TRUE);
-        }
-        if (descriptor.getEvidence() == null || descriptor.getEvidence().trim().isEmpty()) {
+        verdict.setProbeId(id());
+        verdict.setConnectorId(connector.id());
+        verdict.setElapsedMs(System.currentTimeMillis() - started);
+        if (verdict.getEvidence() == null || verdict.getEvidence().trim().isEmpty()) {
             // 没有证据的自述不能压过抓到的真实横幅：降权，避免"常量 90"把型号判错
-            int confidence = descriptor.getConfidence() == null ? 0 : descriptor.getConfidence();
-            descriptor.setConfidence(Math.min(confidence, 60));
-            descriptor.setEvidence("self-report");
+            verdict.setConfidence(Math.min(verdict.getConfidence(), 60));
+            verdict.setEvidence("self-report");
         }
-        return descriptor;
+        return verdict;
     }
 }
