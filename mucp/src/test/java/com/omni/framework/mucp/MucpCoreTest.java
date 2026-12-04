@@ -13,6 +13,7 @@ import com.omni.framework.mucp.driver.DriverDescriptor;
 import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
+import com.omni.framework.mucp.fixtures.CountingDriver;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
@@ -136,6 +137,27 @@ class MucpCoreTest {
         assertEquals("com.omni.framework.mucp.fixtures.TestDriver",
                 registry.descriptor("test-reflection-driver").getClassName());
         assertNotNull(registry.driver("test-reflection-driver"));
+    }
+
+    @Test
+    void builderDoesNotPreloadDriverClass() throws Exception {
+        MucpConfig config = config();
+        MucpCatalog.Driver counting = new MucpCatalog.Driver();
+        counting.setId(CountingDriver.ID);
+        counting.setConnectorId("web-connector");
+        counting.setClassName(CountingDriver.class.getName());
+        counting.setSource("classpath");
+        config.getCatalog().addDriver(counting);
+        config.setDriverRegistry(new DefaultDriverRegistry(config));
+        CountingDriver.reset();
+
+        MucpConnector connector = new MucpSessionBuilder(config)
+                .connect("mucp:web//localhost:18080?connector=web-connector&driver=" + CountingDriver.ID);
+
+        assertNotNull(connector);
+        // 编排层只确认驱动实例存在；类加载由 MucpDriver.getConnection 在建连时触发
+        assertEquals(1, CountingDriver.loadCallsAtConnect, "建连前不应有预加载");
+        assertEquals(1, CountingDriver.loadCalls, "整条链只加载一次");
     }
 
     @Test

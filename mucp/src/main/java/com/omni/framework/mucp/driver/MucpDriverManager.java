@@ -18,8 +18,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ol>
  *   <li>{@link #registerDriver(MucpDriver)}：登记驱动实例（注册表构建时调用）；</li>
  *   <li>{@link #loadDriver(String)}：按 id 或类名取驱动，未登记则 {@code Class.forName} 后登记，
- *       之后永远复用同一个实例；</li>
- *   <li>{@link #getConnection(MucpUrl, Credential)}：只收 URL + 认证信息，交给驱动一步建连。</li>
+ *       之后永远复用同一个实例（外部按类名兜底加载用；建连流程只查表，不调它）；</li>
+ *   <li>{@link #getConnection(MucpUrl, Credential)}：只收 URL + 认证信息，交给驱动一步建连
+ *       （手上已有驱动的编排层直接调 {@link MucpDriver#getConnection}，不必二次查表）。</li>
  * </ol>
  *
  * <p>驱动从哪来、怎么配置、签名怎么校验，都是驱动注册表与配置转换的职责；
@@ -83,7 +84,8 @@ public final class MucpDriverManager {
     /**
      * 加载驱动：已登记的直接复用；否则 {@code Class.forName} + 实例化 + 登记。
      *
-     * <p>这是"启动时按类名拿驱动类"的唯一入口，也是七阶段里 LOAD 的落点。</p>
+     * <p>这是"按类名拿驱动类"的兜底入口，通常是配置侧/工具侧调用。七阶段里的 LOAD
+     * 不走这里——它只查表确认实例存在；底层驱动类的加载由驱动建连时自己完成。</p>
      */
     public static MucpDriver loadDriver(String idOrClassName) throws MucpException {
         MucpDriver registered = driver(idOrClassName);

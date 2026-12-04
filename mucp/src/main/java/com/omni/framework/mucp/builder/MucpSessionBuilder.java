@@ -18,9 +18,8 @@ import java.util.Properties;
  * <pre>
  *   MucpSessionBuilder
  *     → MucpConnectorBuilder          PARSE → RESOLVE → PROBE → VERIFY → LOAD → CONNECT
- *       → MucpDriverManager.getConnection(url, credential)   静态表取驱动，一步建连
- *         → MucpDriver.getConnection(url, credential)        建连（认证）后返回完整活连接
- *     → MucpSessionManager.open(connection)                  会话是本层的事
+ *       → MucpDriver.getConnection(url, credential)  建连（认证 + 加载底层驱动类）后返回活连接
+ *     → MucpSessionManager.open(connection)          会话是本层的事
  * </pre>
  *
  * <p>入参三种写法，全部归一为 {@link EndpointSpec}：URL 字符串、Spec（已写完字段）、

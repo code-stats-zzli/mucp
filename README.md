@@ -268,12 +268,13 @@ docs/
 mvn -o test
 ```
 
-63 个测试全绿：
+64 个测试全绿：
 
 - `CatalogModelTest`（17）：目录完整性、驱动绑定与唯一性、端口冲突、逐字段覆盖、版本段选类、URL 反推、指纹消歧、unsupported 提示。
 - `JdbcStyleFacadeTest`（8）：JDBC 式一行 `build(url)`、裸端点推断、凭证引用、会话复用与关闭。
-- `MucpCoreTest`（23）：四类全流程、驱动注册与来源、download 完整性、明文凭证拒绝、能力调用、会话生命周期、
-  事实 → URL 单一转换、业务参数与路径透传、运行时选项不进 URL、授权策略按 id 取用。
+- `MucpCoreTest`（24）：四类全流程、驱动注册与来源、download 完整性、明文凭证拒绝、能力调用、会话生命周期、
+  事实 → URL 单一转换、业务参数与路径透传、运行时选项不进 URL、授权策略按 id 取用、
+  编排层不预加载驱动类（类加载只发生在建连时）。
 - `EndpointFactsMergeTest`（4）：置信度 90 改判连接器、置信度 50 只补版本、显式连接器不被覆盖、未知型号视为不表态。
 - `ModuleAssemblyTest`（3）：四个连接器域被 ServiceLoader 发现、先并入连接器再绑定驱动、校验幂等。
 - `SampleApplicationTests`（8）：上层覆盖生效、五种驱动来源共存、端点启动期解析、指纹覆盖、四类 connect + invoke、语义接口与审计落库。

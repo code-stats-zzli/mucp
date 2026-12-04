@@ -183,9 +183,38 @@ public final class ProbeVerdict {
 | 2 | RESOLVE | EndpointSpec + Catalog | EndpointFacts | `CONNECTOR_NOT_FOUND` / `EP_NOT_REACHABLE` | 是 |
 | 3 | PROBE | ProbeRequest(Facts, RuntimeOptions) | ProbeVerdict → merge 成新 Facts | 不失败，降级为低置信度 | 是 |
 | 4 | VERIFY | DriverDescriptor | 无 | `INTEGRITY_FAILED` | 是 |
-| 5 | LOAD | DriverDescriptor | MucpDriver | `CONNECTOR_NOT_FOUND` | 是，复用实例 |
+| 5 | LOAD | DriverDescriptor | MucpDriver | `CONNECTOR_NOT_FOUND` | 是，只查表不加载类 |
 | 6 | CONNECT | MucpUrl + Credential | MucpConnector | `AUTH_REQUIRED` / `AUTH_FAILED` / `EP_NOT_REACHABLE` | 否 |
 | 7 | SESSION | MucpConnector | MucpSession | `SESSION_EXPIRED` | 否 |
+
+### 4.1 编排器形态：模板方法
+
+`MucpConnectorBuilder.build(EndpointFacts)` 是 `final` 骨架，方法体只有阶段调用与计时日志：
+
+```java
+public final MucpConnector build(EndpointFacts facts) throws MucpException {
+    long started = System.currentTimeMillis();
+    ProbeVerdict verdict     = probe(facts);                        // 3 PROBE
+    EndpointFacts merged     = adopt(facts, verdict);               // 3' 采纳结论
+    DriverDescriptor desc    = verify(merged);                       // 4 VERIFY
+    MucpDriver driver        = load(desc);                           // 5 LOAD
+    MucpConnector connector  = connect(merged, verdict, driver);     // 6 CONNECT
+    logBuilt(merged, verdict, desc, started);
+    return connector;
+}
+```
+
+骨架里不出现表达式级转换，转换各自只有一处：
+
+| 转换 | 收在哪个方法 | 说明 |
+|---|---|---|
+| T1 归一 | `spec(url, props)` | 只在这一处读 `Properties` |
+| T2 解析 | `resolve(spec)` | 纯函数 |
+| 合并结论 | `adopt(facts, verdict)` | 规则只在 `EndpointFacts.merge` |
+| T3 编码 | `encode(facts, verdict)` | `facts.toUrl()` + 探测快照 |
+| 凭证解析 | `credential(facts)` | 坐标 → 值 |
+
+阶段方法是 `protected`，子类只能改某一步的实现，改不了流程顺序。
 
 ### 阶段 0：ASSEMBLE（启动，唯一有副作用的一次）
 
@@ -237,9 +266,14 @@ EndpointFacts finalFacts = facts.merge(verdict);   // 合并规则唯一入口
 ### 阶段 5：LOAD
 
 ```java
-MucpDriver driver = MucpDriverManager.loadDriver(facts.driverId); // 已注册即复用
-driver.load();                                                     // 底层依赖类，结果留在驱动内
+MucpDriver driver = MucpDriverManager.driver(facts.driverId);   // 只查表：实例存在即可
 ```
+
+**这一层不调 `loadDriver`，也不调 `driver.load()`**。编排层只保证 `MucpDriver` 实例可用，
+不关心底层驱动类（JDBC 驱动等）是否已加载，更不替驱动提前 `Class.forName`。
+
+类加载发生在驱动的 `getConnection` 内（`AbstractDriver` 里 `openConnection(load(), ...)`），
+即"谁使用、谁加载"：驱动建连时才知道自己需要哪个类，加载失败也由驱动给出原因。
 
 **不再把 Class 名回写 URL**。驱动类名由驱动自身声明（`spec.options.driverClass` 或子类默认），
 registry 在 `configure()` 时已注入，URL 传 `driverClass` 属于第三条冗余通道。
@@ -247,11 +281,12 @@ registry 在 `configure()` 时已注入，URL 传 `driverClass` 属于第三条�
 ### 阶段 6：CONNECT
 
 ```java
-Credential credential = vault.resolve(facts.credentialRef);   // 坐标 → 值，只在这一次
-MucpConnector conn = MucpDriverManager.getConnection(facts.toUrl(), credential);
+MucpUrl url = ProbeReport.apply(facts.toUrl(), verdict);      // T3 + 快照，唯一编码点
+Credential credential = vault.resolve(facts.credentialRef);    // 坐标 → 值，只在这一次
+MucpConnector conn = driver.getConnection(url, credential);    // 实例已持有，不再二次查表
 ```
 
-驱动内部：`openConnection` → 需要登录的执行 `strategy.login(url, credential)` → 句柄持有 `LoginInfo` → 连接构造完成即授权态。
+驱动内部：`openConnection(load(), url, credential)` → 需要登录的执行 `strategy.login(url, credential)` → 句柄持有 `LoginInfo` → 连接构造完成即授权态。
 建连完成即完整，上层拿不到"已连接未授权"的状态。
 
 ### 阶段 7：SESSION
@@ -403,6 +438,8 @@ public final class DatabaseModule implements MucpModule {
 | 合并规则 | `EndpointFacts.merge(verdict, catalog)` | 从 `MucpConnectorBuilder.adopt()` 移入，builder 不再判归属 |
 | URL 快照 | `ProbeReport.apply` 只写 3 个字段 | 删掉 evidence / capabilities / version 的 URL 编码 |
 | 驱动类名通道 | 删除 | `AbstractDriver.getConnection` 只读 `load()`，URL 不再带 `driverClass` |
+| 编排器形态 | `MucpConnectorBuilder` 模板方法 | `build(facts)` final 骨架只调阶段方法；T1/T2/合并/T3/凭证各自收在一个方法里 |
+| LOAD 语义 | 只查表确认实例 | 不调 `loadDriver`、不调 `load()`；底层驱动类由驱动建连时加载 |
 | 自动注册 | `module.MucpModule` × 4 + services | 装配时先并入连接器身份，再绑定驱动，最后校验 |
 
 ### 10.2 三处对设计稿的校准
@@ -425,4 +462,6 @@ public final class DatabaseModule implements MucpModule {
 | 层次依赖 | `resolver` 不 import `builder`；`probe` 只依赖 facts 与 catalog；`url` 不依赖 resolver |
 | 探测可扩展 | 新增 `Probe` 只实现 4 个方法 + 注册，不改引擎与 builder |
 | 授权完整性 | 建连即授权；401 由策略续期重试一次，连接对象不变 |
+| 编排可替换 | 骨架 `final`，5 个阶段方法 `protected`；换某一步不必复制流程 |
+| 类加载时机 | 编排层零 `Class.forName`；契约测试断言整条链只 load 一次、且不早于建连 |
 | 自动注册 | 新增域 = 一个 `MucpModule` 类 + services 一行 + 目录型号数据 |
