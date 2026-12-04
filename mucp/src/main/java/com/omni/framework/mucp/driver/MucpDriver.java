@@ -33,7 +33,7 @@ public interface MucpDriver {
 
     /** 注入运行时选项、授权策略注册表与本连接器的能力层；由驱动注册表在装配时调用一次。 */
     void bind(com.omni.framework.mucp.RuntimeOptions runtime,
-              com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry strategies,
+              com.omni.framework.mucp.auth.AuthStrategyRegistry strategies,
               Connector capability);
 
     /** 加载底层驱动类（Class.forName / 外部 jar），已加载的直接复用。 */

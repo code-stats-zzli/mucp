@@ -1,10 +1,14 @@
 package com.omni.framework.mucp;
 
-import com.omni.framework.mucp.auth.login.LoginInfo;
-import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategies;
-import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.auth.AuthScheme;
+import com.omni.framework.mucp.auth.AuthState;
+import com.omni.framework.mucp.auth.AuthStrategy;
+import com.omni.framework.mucp.auth.AuthStrategyRegistry;
+import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.auth.NoAuth;
+import com.omni.framework.mucp.auth.RequestAuth;
+import com.omni.framework.mucp.auth.support.FormLoginOptions;
+import com.omni.framework.mucp.auth.support.FormLoginStrategy;
 import com.omni.framework.mucp.builder.DefaultConnectionBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
 import com.omni.framework.mucp.catalog.MucpCatalog;
@@ -420,25 +424,33 @@ class MucpCoreTest {
         AuthStrategy strategy = registry.get("test-oauth2");
         assertEquals("test-oauth2", strategy.id());
         assertEquals("form-cookie", registry.get("form-cookie").id());
-        assertTrue(((AbstractAuthStrategy) registry.get("basic")).highRisk());
+        assertTrue(registry.get("basic").highRisk());
+        // 未知 id 必须报错，不能静默回落到某个内置策略
+        assertThrows(MucpException.class, () -> registry.get("no-such-strategy"));
     }
 
     @Test
-    void authStrategyFillsTokenCookieAndBasicHeaders() {
+    void requestAuthFillsBySchemeAndHonorsCustomHeader() {
         Map<String, String> cookie = new LinkedHashMap<String, String>();
-        DefaultAuthStrategies.FORM_COOKIE.fill(cookie,
-                com.omni.framework.mucp.auth.login.LoginInfo.of("form-cookie", "sid=abc", null, null));
+        RequestAuth.apply(cookie, AuthState.of(AuthScheme.COOKIE, "sid=abc", null, 0L));
         assertEquals("sid=abc", cookie.get("Cookie"));
 
         Map<String, String> token = new LinkedHashMap<String, String>();
-        DefaultAuthStrategies.TOKEN_HEADER.fill(token,
-                com.omni.framework.mucp.auth.login.LoginInfo.of("token-header", "tk-1", null, null));
+        RequestAuth.apply(token, AuthState.of(AuthScheme.BEARER, "tk-1", null, 0L));
         assertEquals("Bearer tk-1", token.get("Authorization"));
 
+        // Basic 的值只存 base64，前缀由填充器补，不会拼两次
         Map<String, String> basic = new LinkedHashMap<String, String>();
-        DefaultAuthStrategies.BASIC.fill(basic,
-                com.omni.framework.mucp.auth.login.LoginInfo.of("basic", "Basic dTpw", null, null));
+        RequestAuth.apply(basic, AuthState.of(AuthScheme.BASIC, "dTpw", null, 0L));
         assertEquals("Basic dTpw", basic.get("Authorization"));
+
+        Map<String, String> apiKey = new LinkedHashMap<String, String>();
+        RequestAuth.apply(apiKey, AuthState.of(AuthScheme.API_KEY, "k-1", "X-Corp-Key", null, 0L));
+        assertEquals("k-1", apiKey.get("X-Corp-Key"));
+
+        Map<String, String> none = new LinkedHashMap<String, String>();
+        RequestAuth.apply(none, AuthState.none());
+        assertTrue(none.isEmpty());
     }
 
     @Test
@@ -503,19 +515,49 @@ class MucpCoreTest {
     }
 
     @Test
-    void authStrategyIsResolvedByUrlAuthId() {
+    void authStrategyResolvesExplicitThenDomainThenNone() {
         MucpConfig config = config();
         config.getCatalog().addAuthStrategy(authStrategy("test-oauth2",
                 "com.omni.framework.mucp.fixtures.TestAuthStrategy"));
+        config.getCatalog().setDefaultAuth("github", "basic");
         config.refreshAuthStrategies();
         DefaultAuthStrategyRegistry registry = new DefaultAuthStrategyRegistry(config);
 
         assertEquals("test-oauth2",
-                registry.strategy(MucpUrl.parse("mucp:github://github.com?auth=test-oauth2")).id());
-        assertEquals("form-cookie",
-                registry.strategy(MucpUrl.parse("mucp:github://github.com")).id());
+                registry.resolve(MucpUrl.parse("mucp:github://github.com?auth=test-oauth2")).id());
+        // 没写 auth 时落到域默认，而不是硬编码的 form-cookie
+        assertEquals("basic",
+                registry.resolve(MucpUrl.parse("mucp:github://github.com?connector=github")).id());
+        // 域也没有默认时落到无认证，不会把数据库端点送去表单登录
+        assertEquals(NoAuth.ID,
+                registry.resolve(MucpUrl.parse("mucp:mysql://db.internal:3306?connector=nosuch")).id());
         assertThrows(MucpException.class,
-                () -> registry.strategy(MucpUrl.parse("mucp:github://github.com?auth=missing")));
+                () -> registry.resolve(MucpUrl.parse("mucp:github://github.com?auth=missing")));
+    }
+
+    @Test
+    void formLoginStrategyIsParameterizedByOptions() {
+        FormLoginStrategy strategy = new FormLoginStrategy("corp-sso",
+                FormLoginOptions.defaults().loginPath("/sso/login").usernameField("loginName"));
+        assertEquals("corp-sso", strategy.id());
+        // 参数化策略与内置策略是同一份实现，只是选项不同
+        assertEquals("form-cookie",
+                new FormLoginStrategy("form-cookie").id());
+    }
+
+    @Test
+    void configuredTemplateOverridesBuiltinWithoutNewClass() {
+        MucpConfig config = config();
+        // 同 id 覆盖内置：不写 Java 类，只声明模板
+        MucpCatalog.AuthStrategy override = new MucpCatalog.AuthStrategy();
+        override.setId("form-cookie");
+        override.setTemplate("password");
+        config.getCatalog().addAuthStrategy(override);
+        config.refreshAuthStrategies();
+
+        AuthStrategy strategy = new DefaultAuthStrategyRegistry(config).get("form-cookie");
+        assertTrue(strategy instanceof com.omni.framework.mucp.auth.support.PasswordStrategy,
+                "配置层应覆盖内置同名策略");
     }
 
     @Test

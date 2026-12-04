@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.connector.web;
 
-import com.omni.framework.mucp.auth.login.LoginInfo;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.auth.AuthState;
+import com.omni.framework.mucp.auth.RequestAuth;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -142,7 +142,7 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
-    /** 把认证信息写进请求头：Cookie 只从会话容器来，token 只从策略来。 */
+    /** 把认证信息写进请求头：Cookie 只从会话容器来，其余按方案统一填充。 */
     protected void fill(HttpURLConnection request, MucpConnection connection, String target) {
         Map<String, String> headers = new LinkedHashMap<String, String>();
 
@@ -153,10 +153,8 @@ public class WebConnector extends AbstractConnector {
                 headers.put("Cookie", cookie);
             }
         }
-        AuthStrategy strategy = connection.authStrategy();
-        if (strategy != null) {
-            strategy.fill(headers, connection.authInfo());
-        }
+        // 值放哪里由方案决定，连接器不再关心是 token 还是 API Key
+        RequestAuth.apply(headers, connection.authState());
         for (Map.Entry<String, String> entry : headers.entrySet()) {
             request.setRequestProperty(entry.getKey(), entry.getValue());
         }
@@ -177,11 +175,11 @@ public class WebConnector extends AbstractConnector {
             return false;
         }
         try {
-            LoginInfo renewed = session.renew();
-            boolean success = renewed != null && renewed.hasValue();
+            AuthState renewed = session.renew();
+            boolean success = renewed != null && renewed.present();
             LOG.info("auth renewed connector={} endpoint={} success={} expiresAt={}",
                     connection.connectorType(), connection.url().endpoint(), success,
-                    renewed == null ? null : renewed.getExpiresAt());
+                    renewed == null ? null : renewed.expiresAtIso());
             return success;
         } catch (MucpException e) {
             LOG.warn("auth renew failed connector={} endpoint={} code={}",

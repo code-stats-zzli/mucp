@@ -1,9 +1,10 @@
 package com.omni.framework.mucp;
 
+import com.omni.framework.mucp.auth.AuthStrategyRegistry;
 import com.omni.framework.mucp.auth.ConfigCredentialVault;
 import com.omni.framework.mucp.auth.CredentialVault;
+import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.auth.MockCredentialVault;
-import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
 import com.omni.framework.mucp.driver.DriverRegistry;
@@ -44,7 +45,7 @@ public class MucpConfig {
     // ===== 注册器容器（延迟初始化，可被注入覆盖）=====
     private ConnectorRegistry connectorRegistry;
     private DriverRegistry driverRegistry;
-    private DefaultAuthStrategyRegistry authStrategyRegistry;
+    private AuthStrategyRegistry authStrategyRegistry;
     private ProbeEngine probeEngine;
     private CredentialVault credentialVault;
     private HandoffBridge handoffBridge;
@@ -70,11 +71,18 @@ public class MucpConfig {
         for (MucpCatalog.AuthStrategy strategy : catalog.authStrategies()) {
             AuthStrategyConfig item = new AuthStrategyConfig();
             item.setId(strategy.getId());
+            item.setTemplate(strategy.getTemplate());
             item.setClassName(strategy.getClassName());
             item.setDescription(strategy.getDescription());
+            item.setOptions(strategy.getOptions());
+            item.setFields(strategy.getFields());
+            item.setHeaders(strategy.getHeaders());
             strategies.put(strategy.getId(), item);
         }
         this.authStrategies = strategies;
+        if (authStrategyRegistry != null) {
+            authStrategyRegistry.refresh();
+        }
     }
 
     // ===== 配置访问 =====
@@ -127,7 +135,7 @@ public class MucpConfig {
         }
         return driverRegistry;
     }
-    public DefaultAuthStrategyRegistry authStrategyRegistry() {
+    public AuthStrategyRegistry authStrategyRegistry() {
         if (authStrategyRegistry == null) {
             authStrategyRegistry = new DefaultAuthStrategyRegistry(this);
         }
@@ -162,7 +170,7 @@ public class MucpConfig {
 
     /** Spring Boot：注入已装配的注册器，覆盖延迟初始化的默认实现。 */
     public void bindRegistries(ConnectorRegistry connectorRegistry, DriverRegistry driverRegistry,
-                               DefaultAuthStrategyRegistry authStrategyRegistry) {
+                               AuthStrategyRegistry authStrategyRegistry) {
         setConnectorRegistry(connectorRegistry);
         setDriverRegistry(driverRegistry);
         setAuthStrategyRegistry(authStrategyRegistry);
@@ -184,7 +192,7 @@ public class MucpConfig {
     }
 
     /** 绑定授权策略注册表。 */
-    public void setAuthStrategyRegistry(DefaultAuthStrategyRegistry authStrategyRegistry) {
+    public void setAuthStrategyRegistry(AuthStrategyRegistry authStrategyRegistry) {
         if (authStrategyRegistry != null) {
             this.authStrategyRegistry = authStrategyRegistry;
         }
@@ -257,16 +265,39 @@ public class MucpConfig {
         public void setSecret(String secret) { this.secret = secret; }
     }
 
-    /** 授权策略描述：className 缺省时使用内置兜底策略。 */
+    /**
+     * 授权策略描述：{@code template} 命中内置模板（参数化），{@code className} 反射自定义类。
+     *
+     * <p>两者都缺省时该条目无效——没有"猜一个"的默认，避免配置写错却静默跑偏。</p>
+     */
     public static class AuthStrategyConfig {
         private String id;
+        private String template;
         private String className;
         private String description;
+        private Map<String, String> options = new LinkedHashMap<String, String>();
+        private Map<String, String> fields = new LinkedHashMap<String, String>();
+        private Map<String, String> headers = new LinkedHashMap<String, String>();
+
         public String getId() { return id; }
         public void setId(String id) { this.id = id; }
+        public String getTemplate() { return template; }
+        public void setTemplate(String template) { this.template = template; }
         public String getClassName() { return className; }
         public void setClassName(String className) { this.className = className; }
         public String getDescription() { return description; }
         public void setDescription(String description) { this.description = description; }
+        public Map<String, String> getOptions() { return options; }
+        public void setOptions(Map<String, String> options) {
+            this.options = options == null ? new LinkedHashMap<String, String>() : options;
+        }
+        public Map<String, String> getFields() { return fields; }
+        public void setFields(Map<String, String> fields) {
+            this.fields = fields == null ? new LinkedHashMap<String, String>() : fields;
+        }
+        public Map<String, String> getHeaders() { return headers; }
+        public void setHeaders(Map<String, String> headers) {
+            this.headers = headers == null ? new LinkedHashMap<String, String>() : headers;
+        }
     }
 }

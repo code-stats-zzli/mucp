@@ -80,8 +80,12 @@ public final class CatalogLoader {
                 Map<String, Object> values = asMap(item);
                 MucpCatalog.AuthStrategy strategy = new MucpCatalog.AuthStrategy();
                 strategy.setId(str(values.get("id")));
+                strategy.setTemplate(str(values.get("template")));
                 strategy.setClassName(str(values.get("class")));
                 strategy.setDescription(str(values.get("description")));
+                strategy.setOptions(strMap(values.get("options")));
+                strategy.setFields(strMap(values.get("fields")));
+                strategy.setHeaders(strMap(values.get("headers")));
                 strategy.setSource(MucpCatalog.SOURCE_CONFIG);
                 if (strategy.getId() != null) {
                     catalog.addAuthStrategy(strategy);

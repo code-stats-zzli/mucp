@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.session;
 
 import com.omni.framework.mucp.MucpConfig;
+import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.DefaultConnection;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -48,8 +49,9 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
                 .plusSeconds(config.runtime().getSessionTtlMinutes() * 60L).toString());
         session.setCapabilitiesEndpoint("mucp://session/" + id + "/capabilities");
         session.setConnectionRef(connection.id());
-        session.setAuthScheme(connection.authScheme());
-        session.setAuthTokenRef(connection.authTokenRef());
+        AuthState auth = connection.authState() == null ? AuthState.none() : connection.authState();
+        session.setAuthScheme(auth.scheme().code());
+        session.setAuthTokenRef(auth.tokenRef());
         session.setState(MucpSession.State.ACTIVE);
 
         sessions.put(id, session);

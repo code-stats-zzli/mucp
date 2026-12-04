@@ -1,7 +1,6 @@
 package com.omni.framework.mucp.connector;
 
-import com.omni.framework.mucp.auth.login.LoginInfo;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.probe.ProbeVerdict;
@@ -48,23 +47,13 @@ public interface MucpConnection {
      */
     ProbeVerdict system();
 
-    /** 授权方案（form-cookie / token-header / password ...）。 */
-    String authScheme();
-
-    /** 授权对象（token / cookie 原文），仅内存使用；建连即认证时为 null。 */
-    LoginInfo authInfo();
-
-    /** 建连时用的授权策略；连接器调用能力时按它把授权对象填进真实请求。 */
-    AuthStrategy authStrategy();
-
-    /** 授权凭据引用（tokenref:// / sessionref://）；不是凭据原文。 */
-    String authTokenRef();
-
-    /** 授权过期时间（ISO-8601），可为 null 表示不失效。 */
-    String authExpiresAt();
-
-    /** 是否已授权；构造完成时必然为 true。 */
-    boolean isAuthorized();
+    /**
+     * 授权态：方案 + 值 + 有效期，建连完成时即确定；没有认证时返回 {@link AuthState#none()}。
+     *
+     * <p>连接只交出这一个对象，不再摊平出 {@code authScheme / authTokenRef / authExpiresAt}——
+     * 那些字段从 {@link AuthState} 上取。续期由句柄完成，连接读到的是最新态。</p>
+     */
+    AuthState authState();
 
     /** 绑定的会话；由 {@code MucpSessionManager} 在注册时挂载。 */
     MucpSession session();

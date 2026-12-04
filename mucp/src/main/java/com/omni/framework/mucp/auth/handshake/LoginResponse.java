@@ -1,11 +1,11 @@
-package com.omni.framework.mucp.auth.login;
+package com.omni.framework.mucp.auth.handshake;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 登录响应：状态码 + 响应体 + 头 + Set-Cookie 列表，供后置处理提取登录信息。 */
+/** 登录握手响应：状态码 + 响应体 + 头 + Set-Cookie 列表，供后置处理提取授权态。 */
 public final class LoginResponse {
 
     private final int status;

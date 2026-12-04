@@ -1,11 +1,15 @@
 package com.omni.framework.mucp.auth;
 
+import java.util.Locale;
+
 /**
  * 授权方案：认证信息在请求里的携带方式。
  *
- * <p>用枚举而不是字符串，是因为"怎么携带"决定了填充逻辑，必须穷举、可编译期检查。
- * 之前用 {@code scheme.contains("cookie")} 判断，改名、拼错、大小写都会静默走错分支。
- * 字符串形式只保留在展示与配置层（{@link #code()}、{@link #of(String)}）。</p>
+ * <p>它是"值放哪里"，不是"值从哪来"——后者由 {@link AuthStrategy} 回答。
+ * 两者拆开以后，自定义策略只需要产出一个值，携带方式由 {@link RequestAuth} 统一处理。</p>
+ *
+ * <p>解析是<b>精确匹配</b>：未知值直接报错，不做前缀/包含猜测。
+ * 猜错的代价是一次静默的未授权请求，比启动期报错难查得多。</p>
  */
 public enum AuthScheme {
 
@@ -15,8 +19,11 @@ public enum AuthScheme {
     /** Bearer token：{@code Authorization: Bearer <token>}。 */
     BEARER("token-header"),
 
-    /** Basic：{@code Authorization: Basic <base64>}。 */
+    /** Basic：{@code Authorization: Basic <base64>}，值只存 base64，前缀由填充器补。 */
     BASIC("basic"),
+
+    /** API Key：放到自定义头里，默认 {@code X-Api-Key}。 */
+    API_KEY("api-key"),
 
     /** 无登录信息：建连即认证（数据库 / SSH / 邮件默认走这条）。 */
     NONE("none");
@@ -32,21 +39,22 @@ public enum AuthScheme {
         return code;
     }
 
-    /** 从策略 id 或配置值解析；未知值按 Bearer 处理（自定义 token 头最常见）。 */
+    /**
+     * 按 code 或枚举名精确解析。
+     *
+     * @return 解析结果；{@code null} / 空串返回 {@link #NONE}
+     * @throws IllegalArgumentException 未知取值（配置拼错应当在启动期就暴露）
+     */
     public static AuthScheme of(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return NONE;
         }
-        String value = raw.trim().toLowerCase();
-        if (value.contains("cookie")) {
-            return COOKIE;
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        for (AuthScheme scheme : values()) {
+            if (scheme.code.equals(value) || scheme.name().toLowerCase(Locale.ROOT).equals(value)) {
+                return scheme;
+            }
         }
-        if (value.contains("basic")) {
-            return BASIC;
-        }
-        if (value.contains("none") || value.contains("password") || value.contains("key")) {
-            return NONE;
-        }
-        return BEARER;
+        throw new IllegalArgumentException("未知授权方案: " + raw);
     }
 }

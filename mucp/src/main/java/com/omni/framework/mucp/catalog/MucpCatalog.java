@@ -30,6 +30,8 @@ public class MucpCatalog {
     private final Map<String, Connector> connectors = new LinkedHashMap<String, Connector>();
     private final Map<String, Driver> drivers = new LinkedHashMap<String, Driver>();
     private final Map<String, AuthStrategy> authStrategies = new LinkedHashMap<String, AuthStrategy>();
+    /** 连接器域默认授权策略 id：解析链第二段，代码侧 {@code ConnectorModule#auth()} 声明。 */
+    private final Map<String, String> defaultAuth = new LinkedHashMap<String, String>();
     private final Fingerprints fingerprints = new Fingerprints();
 
     public Collection<Connector> connectors() {
@@ -114,6 +116,17 @@ public class MucpCatalog {
         return id == null ? null : authStrategies.get(id);
     }
 
+    /** 连接器的域默认授权策略 id；未声明时返回 {@code null}，由解析链落到无认证。 */
+    public String defaultAuth(String connectorId) {
+        return connectorId == null ? null : defaultAuth.get(connectorId);
+    }
+
+    public void setDefaultAuth(String connectorId, String authId) {
+        if (connectorId != null && authId != null && !authId.trim().isEmpty()) {
+            defaultAuth.put(connectorId, authId.trim());
+        }
+    }
+
     public Fingerprints fingerprints() {
         return fingerprints;
     }
@@ -178,6 +191,7 @@ public class MucpCatalog {
                 base.overrideWith(incoming);
             }
         }
+        defaultAuth.putAll(overlay.defaultAuth);
         fingerprints.merge(overlay.fingerprints);
     }
 
@@ -581,19 +595,35 @@ public class MucpCatalog {
         public void setOrigin(String origin) { this.origin = origin; }
     }
 
-    /** 授权策略。 */
+    /** 授权策略声明：{@code template} 参数化内置、{@code class} 反射自定义，二选一。 */
     public static class AuthStrategy {
         private String id;
+        private String template;
         private String className;
         private String description;
+        private Map<String, String> options = new LinkedHashMap<String, String>();
+        private Map<String, String> fields = new LinkedHashMap<String, String>();
+        private Map<String, String> headers = new LinkedHashMap<String, String>();
         private String source = SOURCE_CONFIG;
 
         void overrideWith(AuthStrategy other) {
+            if (other.template != null) {
+                template = other.template;
+            }
             if (other.className != null) {
                 className = other.className;
             }
             if (other.description != null) {
                 description = other.description;
+            }
+            if (!other.options.isEmpty()) {
+                options = new LinkedHashMap<String, String>(other.options);
+            }
+            if (!other.fields.isEmpty()) {
+                fields = new LinkedHashMap<String, String>(other.fields);
+            }
+            if (!other.headers.isEmpty()) {
+                headers = new LinkedHashMap<String, String>(other.headers);
             }
             if (other.source != null) {
                 source = other.source;
@@ -603,18 +633,36 @@ public class MucpCatalog {
         AuthStrategy copy() {
             AuthStrategy copy = new AuthStrategy();
             copy.id = id;
+            copy.template = template;
             copy.className = className;
             copy.description = description;
+            copy.options = new LinkedHashMap<String, String>(options);
+            copy.fields = new LinkedHashMap<String, String>(fields);
+            copy.headers = new LinkedHashMap<String, String>(headers);
             copy.source = source;
             return copy;
         }
 
         public String getId() { return id; }
         public void setId(String id) { this.id = id; }
+        public String getTemplate() { return template; }
+        public void setTemplate(String template) { this.template = template; }
         public String getClassName() { return className; }
         public void setClassName(String className) { this.className = className; }
         public String getDescription() { return description; }
         public void setDescription(String description) { this.description = description; }
+        public Map<String, String> getOptions() { return options; }
+        public void setOptions(Map<String, String> options) {
+            this.options = options == null ? new LinkedHashMap<String, String>() : options;
+        }
+        public Map<String, String> getFields() { return fields; }
+        public void setFields(Map<String, String> fields) {
+            this.fields = fields == null ? new LinkedHashMap<String, String>() : fields;
+        }
+        public Map<String, String> getHeaders() { return headers; }
+        public void setHeaders(Map<String, String> headers) {
+            this.headers = headers == null ? new LinkedHashMap<String, String>() : headers;
+        }
         public String getSource() { return source; }
         public void setSource(String source) { this.source = source; }
     }

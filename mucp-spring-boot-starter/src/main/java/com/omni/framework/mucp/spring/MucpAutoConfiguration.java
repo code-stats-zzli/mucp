@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.spring;
 
 import com.omni.framework.mucp.MucpConfig;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
+import com.omni.framework.mucp.auth.AuthStrategy;
+import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.builder.AbstractConnectionBuilder;
 import com.omni.framework.mucp.builder.DefaultConnectionBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;

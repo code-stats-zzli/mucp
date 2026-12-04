@@ -384,15 +384,29 @@ connectors:
 # ----------------------------------------------------------------------------
 authStrategies:
   - id: form-cookie
+    template: form-login
     description: 表单登录 + Cookie（Web 默认）
   - id: token-header
+    template: token-exchange
     description: Authorization / X-Token 请求头令牌
   - id: basic
+    template: basic
     description: HTTP Basic（明文口令，风险标记）
+  - id: api-key
+    template: api-key
+    description: API Key 自定义头（默认 X-Api-Key）
   - id: password
+    template: password
     description: 用户名口令（数据库 / SSH 默认）
   - id: imap-password
+    template: password
     description: 邮箱口令 / 授权码（邮件默认）
+  # 参数化变体：不写 Java，只声明模板 + 选项
+  # - id: corp-sso
+  #   template: form-login
+  #   options: {loginPath: /sso/login, usernameField: loginName, scheme: cookie}
+  #   fields: {rememberMe: "1"}
+  # 协议确有差异时才写类
   # - id: oauth2
   #   class: com.example.OAuth2AuthStrategy
   #   description: 自定义 OAuth2

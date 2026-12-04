@@ -1,8 +1,9 @@
 package com.omni.framework.mucp.driver.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
+import com.omni.framework.mucp.auth.AuthState;
+import com.omni.framework.mucp.auth.AuthStrategyRegistry;
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
@@ -13,6 +14,8 @@ import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.function.Supplier;
 
 /**
  * 抽象驱动基类：四类驱动共享同一个入口，只留两个钩子（建连、关闭）。
@@ -42,7 +45,7 @@ public abstract class AbstractDriver implements MucpDriver {
 
     /** 运行时选项、授权策略注册表与本连接器的能力层，由驱动注册表在装配时注入。 */
     private RuntimeOptions runtime = new RuntimeOptions();
-    private DefaultAuthStrategyRegistry strategies;
+    private AuthStrategyRegistry strategies;
     private Connector capability;
 
     protected AbstractDriver() {
@@ -56,7 +59,7 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     @Override
-    public void bind(RuntimeOptions runtime, DefaultAuthStrategyRegistry strategies,
+    public void bind(RuntimeOptions runtime, AuthStrategyRegistry strategies,
                      Connector capability) {
         if (runtime != null) {
             this.runtime = runtime;
@@ -70,8 +73,8 @@ public abstract class AbstractDriver implements MucpDriver {
         return runtime;
     }
 
-    /** 授权策略注册表：按 URL 的 auth 唯一 id 取策略。 */
-    protected DefaultAuthStrategyRegistry authStrategies() {
+    /** 授权策略注册表：按 URL 的 auth 唯一 id 取策略，缺省走解析链。 */
+    protected AuthStrategyRegistry authStrategies() {
         return strategies;
     }
 
@@ -114,6 +117,16 @@ public abstract class AbstractDriver implements MucpDriver {
     /** 构造完整连接：登录信息由句柄承载，运行时选项随驱动注入连接。 */
     protected final MucpConnection connection(MucpUrl url, Object nativeHandle) {
         return new DefaultConnection(url, nativeHandle, this, capability, runtime);
+    }
+
+    /**
+     * 构造带授权来源的连接：传 {@code 句柄::authState}，续期后连接读到最新态。
+     *
+     * <p>用函数注入而不是让连接去探测句柄类型——连接不需要知道句柄有没有登录能力。</p>
+     */
+    protected final MucpConnection connection(MucpUrl url, Object nativeHandle,
+                                              Supplier<AuthState> authSource) {
+        return new DefaultConnection(url, nativeHandle, this, capability, runtime, authSource);
     }
 
     /**

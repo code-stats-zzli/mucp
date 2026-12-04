@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.module;
 
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.auth.strategy.DefaultAuthStrategies;
+import com.omni.framework.mucp.auth.AuthStrategy;
+import com.omni.framework.mucp.auth.support.DefaultAuthStrategies;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.driver.builtin.BuiltinSshDriver;
 

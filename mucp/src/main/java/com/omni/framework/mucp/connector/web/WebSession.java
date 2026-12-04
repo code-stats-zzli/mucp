@@ -1,10 +1,9 @@
 package com.omni.framework.mucp.connector.web;
 
 import com.omni.framework.mucp.auth.AuthScheme;
+import com.omni.framework.mucp.auth.AuthState;
+import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.login.LoginAware;
-import com.omni.framework.mucp.auth.login.LoginInfo;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 
@@ -22,13 +21,13 @@ import java.util.List;
  * {@code CookieHandler.setDefault}——那是 JVM 全局状态，并发连接会互相串号。</p>
  *
  * <p>授权态放在句柄里而不是连接对象里，是为了让续期自然发生：401 或过期时重新登录，
- * 只更新句柄，连接对象仍是同一个完整连接。连接对外只读，授权不会出现"半成品"状态。</p>
+ * 只更新句柄，连接对象仍是同一个完整连接。连接通过 {@link #authState()} 读到最新态。</p>
  */
-public class WebSession implements LoginAware {
+public class WebSession {
 
     private final MucpUrl url;
     private final CookieManager cookies = new CookieManager();
-    private volatile LoginInfo login;
+    private volatile AuthState authState = AuthState.none();
     private volatile AuthStrategy strategy;
     private volatile Credential credential;
 
@@ -40,31 +39,36 @@ public class WebSession implements LoginAware {
         return cookies.getCookieStore();
     }
 
-    /** 建连时写入：授权对象 + 策略 + 凭证（续期要用），并把 Cookie 收进会话容器。 */
-    public void login(LoginInfo info, AuthStrategy strategy, Credential credential) {
-        this.login = info;
+    /** 建连时写入：授权态 + 策略 + 凭证（续期要用），并把 Cookie 收进会话容器。 */
+    public void login(AuthState state, AuthStrategy strategy, Credential credential) {
+        this.authState = state == null ? AuthState.none() : state;
         this.strategy = strategy;
         this.credential = credential;
-        absorb(info);
+        absorb(authState);
     }
 
     /** 续期后更新授权态；不重新建连、不换句柄。 */
-    public void refresh(LoginInfo info) {
-        this.login = info;
-        absorb(info);
+    public void refresh(AuthState state) {
+        this.authState = state == null ? AuthState.none() : state;
+        absorb(authState);
+    }
+
+    /** 当前授权态；未登录时为 {@link AuthState#none()}。 */
+    public AuthState authState() {
+        return authState;
     }
 
     /**
      * 重新登录：授权过期或请求被拒时调用。
      *
-     * @return 新的授权对象；没有策略时保留原值
+     * @return 新的授权态；没有策略时保留原值
      */
-    public LoginInfo renew() throws MucpException {
+    public AuthState renew() throws MucpException {
         AuthStrategy current = strategy;
         if (current == null) {
-            return login;
+            return authState;
         }
-        LoginInfo renewed = current.renew(url, credential, login);
+        AuthState renewed = current.renew(url, credential, authState);
         if (renewed != null) {
             refresh(renewed);
         }
@@ -73,8 +77,8 @@ public class WebSession implements LoginAware {
 
     /** 是否该主动续期：有值、有策略、且已过期。 */
     public boolean needsRenewal() {
-        LoginInfo current = login;
-        return strategy != null && current != null && current.hasValue() && current.isExpired();
+        AuthState current = authState;
+        return strategy != null && current.present() && current.expired();
     }
 
     public AuthStrategy strategy() {
@@ -109,27 +113,17 @@ public class WebSession implements LoginAware {
         } catch (RuntimeException ignored) {
             // 目标地址非法或容器不可用：退回登录值
         }
-        LoginInfo current = login;
-        return current != null && current.isCookie() && current.hasValue() ? current.getValue() : null;
+        AuthState current = authState;
+        return current.scheme() == AuthScheme.COOKIE && current.present() ? current.value() : null;
     }
 
-    @Override
-    public LoginInfo loginInfo() {
-        return login;
-    }
-
-    @Override
-    public AuthStrategy authStrategy() {
-        return strategy;
-    }
-
-    /** 把登录结果里的 Cookie 对写进本会话容器（域与路径由容器按 origin 归属）。 */
-    private void absorb(LoginInfo info) {
-        if (info == null || info.scheme() != AuthScheme.COOKIE || !info.hasValue()) {
+    /** 把授权态里的 Cookie 对写进本会话容器（域与路径由容器按 origin 归属）。 */
+    private void absorb(AuthState state) {
+        if (state == null || state.scheme() != AuthScheme.COOKIE || !state.present()) {
             return;
         }
         URI origin = origin();
-        for (String pair : info.getValue().split(";")) {
+        for (String pair : state.value().split(";")) {
             int eq = pair.indexOf('=');
             if (eq <= 0) {
                 continue;

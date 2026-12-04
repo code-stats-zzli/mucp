@@ -93,7 +93,10 @@ mucp:
             - {range: "*", class: com.mysql.jdbc.Driver}
 
   authStrategies:
-    - id: oauth2-demo
+    - id: corp-sso                    # 参数化内置：不写 Java 也能出新策略
+      template: form-login
+      options: {loginPath: /sso/login, usernameField: loginName, scheme: cookie}
+    - id: oauth2-demo                 # 协议确有差异时才写类
       class: com.omni.framework.mucp.sample.auth.OAuth2DemoStrategy
 
   fingerprints:
@@ -238,7 +241,7 @@ REST 接口：
 | 换 MUCP 驱动类 | YAML `mucpDrivers[].class`；驱动身份（`@MucpDriverBinding` 的 id / connector）不可改 |
 | 远端下发驱动 | `source: download` + `location` / `sha256` / `signature`，双校验通过才 `URLClassLoader` 加载 |
 | 加一类连接器 | 实现 `Connector` 并登记 SPI；连接器域由 `ConnectorModule` 声明；能力方法覆写 `AbstractConnector.execute(connection, capability, params)` |
-| 加授权方式 | 实现 `AuthStrategy`（`id` / `login` / `fill` 三个方法）；常规网站继承 `AbstractAuthStrategy` 只覆写差异的那一步。在 `authStrategies` 里给 `id` + `class`，或声明 Bean |
+| 加授权方式 | 常规站点先试配置：`authStrategies[].template`（form-login / token-exchange / basic / api-key / password）+ `options`，不写 Java。确有协议差异时才 `implements AuthStrategy`（只需 `id` + `login` 一个方法），或继承 `FormLoginStrategy` 覆写 `preLogin` / `postLogin` 中的一个；SPI 文件或 Bean 或配置 `class` 三种注册方式都可 |
 | 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），返回 `ProbeVerdict`（没看到就留 null），`config.registerProbe(...)` 注册；改判规则不写在探测器里 |
 | 换建连编排 | 换一步：`extends DefaultConnectionBuilder` 覆写对应阶段；换整条：`extends AbstractConnectionBuilder` 实现六阶段，声明 Bean 即替换默认编排 |
 | 改端点输入 | 三种输入（URL 串 / YAML 端点 / url+props）只在 `EndpointSpec` 归一；解析结果是 `EndpointFacts`，唯一出口 `toUrl()` |

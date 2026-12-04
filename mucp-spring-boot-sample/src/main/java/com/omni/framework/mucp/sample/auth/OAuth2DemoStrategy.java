@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.sample.auth;
 
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.login.LoginForm;
-import com.omni.framework.mucp.auth.strategy.AbstractAuthStrategy;
+import com.omni.framework.mucp.auth.handshake.LoginForm;
+import com.omni.framework.mucp.auth.support.AbstractAuthStrategy;
 import com.omni.framework.mucp.url.MucpUrl;
 
 /**

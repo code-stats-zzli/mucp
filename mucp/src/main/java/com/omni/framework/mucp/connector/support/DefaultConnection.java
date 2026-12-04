@@ -1,9 +1,8 @@
 package com.omni.framework.mucp.connector.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
-import com.omni.framework.mucp.auth.login.LoginAware;
-import com.omni.framework.mucp.auth.login.LoginInfo;
-import com.omni.framework.mucp.auth.strategy.AuthStrategy;
+import com.omni.framework.mucp.auth.AuthScheme;
+import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.connector.CapabilityStatement;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
@@ -20,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * 默认活连接：只持有原生句柄与授权态，不执行能力。
@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>能力调用不在本类：{@link #statement()} 交出绑定本连接的能力语句，请求由它发。
  * 本类因此只有三类方法——读元信息、读授权态、关闭。</p>
  *
- * <p>授权态不在这里复制一份：它活在原生句柄里（如 {@code WebSession}），本类只读。
- * 这样续期（401 重登、令牌刷新）只更新句柄，连接对象无需"重新授权"，
+ * <p>授权态不在这里复制一份：它活在原生句柄里（如 {@code WebSession}），本类通过构造时注入的
+ * {@link Supplier} 读取。这样续期（401 重登、令牌刷新）只更新句柄，连接对象无需"重新授权"，
  * 也不会出现两个地方各存一份 token 而不一致。</p>
  *
  * <p>探测结论同样不另存：它已经写进 URL（{@link ProbeReport}），
@@ -44,17 +44,30 @@ public class DefaultConnection implements MucpConnection {
     private final MucpDriver driver;
     private final Connector connector;
     private final RuntimeOptions runtime;
+    private final Supplier<AuthState> authSource;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile MucpSession session;
 
     public DefaultConnection(MucpUrl url, Object nativeHandle, MucpDriver driver,
                              Connector connector, RuntimeOptions runtime) {
+        this(url, nativeHandle, driver, connector, runtime, null);
+    }
+
+    /**
+     * @param authSource 授权态来源；驱动传 {@code 句柄::authState}，建连即认证传 {@code null}。
+     *                   用函数注入而不是让连接 {@code instanceof} 探测句柄——
+     *                   连接不该知道句柄有没有登录能力。
+     */
+    public DefaultConnection(MucpUrl url, Object nativeHandle, MucpDriver driver,
+                             Connector connector, RuntimeOptions runtime,
+                             Supplier<AuthState> authSource) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.driver = driver;
         this.connector = connector;
         this.runtime = runtime == null ? new RuntimeOptions() : runtime;
+        this.authSource = authSource;
     }
 
     @Override
@@ -76,35 +89,14 @@ public class DefaultConnection implements MucpConnection {
     public ProbeVerdict system() { return ProbeReport.read(url); }
 
     @Override
-    public String authScheme() {
-        LoginInfo login = login();
-        return login == null ? "none" : login.getScheme();
+    public AuthState authState() {
+        AuthState state = authSource == null ? null : authSource.get();
+        if (state != null) {
+            return state;
+        }
+        // 建连即认证：没有值，但仍给出定位符，会话记录与排障需要它
+        return AuthState.of(AuthScheme.NONE, null, defaultTokenRef(url), 0L);
     }
-
-    @Override
-    public LoginInfo authInfo() { return login(); }
-
-    @Override
-    public AuthStrategy authStrategy() {
-        return nativeHandle instanceof LoginAware
-                ? ((LoginAware) nativeHandle).authStrategy() : null;
-    }
-
-    @Override
-    public String authTokenRef() {
-        LoginInfo login = login();
-        return login != null && login.getTokenRef() != null
-                ? login.getTokenRef() : defaultTokenRef(url);
-    }
-
-    @Override
-    public String authExpiresAt() {
-        LoginInfo login = login();
-        return login == null ? null : login.getExpiresAt();
-    }
-
-    @Override
-    public boolean isAuthorized() { return nativeHandle != null; }
 
     @Override
     public MucpSession session() { return session; }
@@ -122,12 +114,6 @@ public class DefaultConnection implements MucpConnection {
                     "连接未绑定能力对象: " + url.getConnectorId());
         }
         return new DefaultCapabilityStatement(this, connector);
-    }
-
-    /** 授权态：实时从句柄读，续期后立刻可见；无登录的驱动返回 {@code null}。 */
-    private LoginInfo login() {
-        return nativeHandle instanceof LoginAware
-                ? ((LoginAware) nativeHandle).loginInfo() : null;
     }
 
     /** 授权凭据引用：只是"哪条会话"的定位符，不含任何令牌原文。 */

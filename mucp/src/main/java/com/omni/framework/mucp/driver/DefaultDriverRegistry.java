@@ -95,7 +95,9 @@ public class DefaultDriverRegistry implements DriverRegistry {
             spec.setOrigin("code");
             register(new DriverDescriptor(spec, driver));
             if (module.auth() != null) {
-                config.authStrategyRegistry().register(module.auth());
+                // 域默认进基础层：配置可用同 id 覆盖它，解析链缺省时才落到这里
+                config.authStrategyRegistry().registerDefault(module.auth());
+                config.getCatalog().setDefaultAuth(module.connector(), module.auth().id());
             }
         }
     }

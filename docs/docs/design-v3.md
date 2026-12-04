@@ -170,7 +170,7 @@ public final class ProbeVerdict {
 | mock / timeout / ttl / secret | RuntimeOptions | 无副本，经 `bind` 注入 |
 | 驱动元数据（class/source/sha） | DriverDescriptor | 无 |
 | 驱动实例 | MucpDriverManager 静态表 | 无 |
-| 授权态（token/cookie/过期） | `LoginInfo`（在原生句柄里） | 连接只读转发 |
+| 授权态（token/cookie/过期） | `AuthState`（在原生句柄里） | 连接只读转发 `authState()` |
 
 ---
 
@@ -309,7 +309,7 @@ Credential credential = vault.resolve(facts.credentialRef);    // 坐标 → 值
 MucpConnection conn = driver.getConnection(url, credential);    // 实例已持有，不再二次查表
 ```
 
-驱动内部：`openConnection(load(), url, credential)` → 需要登录的执行 `strategy.login(url, credential)` → 句柄持有 `LoginInfo` → 连接构造完成即授权态。
+驱动内部：`openConnection(load(), url, credential)` → 需要登录的执行 `strategy.login(url, credential)` → 句柄持有 `AuthState` → 连接通过 `句柄::authState` 读到最新态。
 建连完成即完整，上层拿不到"已连接未授权"的状态。
 
 ### 阶段 7：SESSION
@@ -543,3 +543,111 @@ CONNECT 阶段产出的是"能用的连接"，不是"能用的语句"：
 编排产出的对象是 `MucpConnection`，叫 `ConnectorBuilder` 名不副实；`Statement` 由连接产出
 （JDBC 的 `createStatement()`），不该由 builder 代劳。因此抽象层是
 `AbstractConnectionBuilder`、默认实现是 `DefaultConnectionBuilder`，产物与名字一致。
+
+---
+
+## 12. 授权层：一个可编程面，其余声明式
+
+### 12.1 三个正交维度
+
+授权不是一件事，是三件互不相干的事。v3.2 之前把它们塞进同一个 `AuthStrategy` 接口
+（`login` + `fill` + `renew`），结果是 `BASIC` 策略在 `preLogin` 造了一次 `Authorization` 头，
+又在 `fill` 里判断一次 `isBasic`——同一个定义写了两遍。
+
+| 维度 | 回答的问题 | 开放程度 | 承载类型 |
+|---|---|---|---|
+| **取值** | token / cookie 从哪里来 | 唯一可编程面 | `AuthStrategy#login` |
+| **携带** | 放进 Cookie 头、Authorization 头还是自定义头 | 枚举 + 统一填充器 | `AuthScheme` + `RequestAuth` |
+| **续期** | 过期后怎么再来一次 | 默认再取一次 | `AuthStrategy#renew` |
+
+```java
+public interface AuthStrategy {
+    String id();
+    AuthState login(MucpUrl url, Credential credential) throws MucpException;   // 唯一实现方法
+    default AuthState renew(MucpUrl url, Credential credential, AuthState expired) { return login(url, credential); }
+    default boolean highRisk() { return false; }
+}
+```
+
+填充从 SPI 移出，改为一次查表：
+
+```java
+RequestAuth.apply(headers, connection.authState());   // COOKIE / BEARER / BASIC / API_KEY / NONE
+```
+
+### 12.2 四层使用方式
+
+| 层 | 你要做什么 | 生效机制 |
+|---|---|---|
+| **L0** | 什么都不写 | 解析链落到连接器域默认（Web→form-cookie、DB/SSH→password、Mail→imap-password） |
+| **L1** | URL 加 `?auth=token-header` | 取内置策略 |
+| **L2** | yaml 写 `template: form-login` + 参数 | 参数化内置，不写 Java |
+| **L3** | `implements AuthStrategy` 一个方法 | 或继承 `FormLoginStrategy` 只覆写一个钩子 |
+
+L0 与 L1 的差别只在有没有写 `auth`；L1 与 L2 的差别只在参数从哪来（默认 vs 配置）；
+L2 与 L3 的差别只在有没有需要编程的差异。**四层共用同一份实现**。
+
+### 12.3 策略 = 模板 + 参数
+
+内置策略不是五个独立的类，是"模板 + 默认参数"：
+
+```java
+DefaultAuthStrategies.FORM_COOKIE == new FormLoginStrategy("form-cookie", FormLoginOptions.defaults());
+```
+
+配置只是换参数，模板不变：
+
+```yaml
+authStrategies:
+  - id: corp-sso
+    template: form-login          # form-login / token-exchange / basic / api-key / password
+    options:
+      loginPath: /sso/login
+      usernameField: loginName
+      passwordField: pwd
+      scheme: cookie
+      headerName: X-Corp-Token    # 非标准头名，不改方案
+    fields:                       # 额外表单字段
+      rememberMe: "1"
+    headers:
+      Referer: https://corp.example.com/
+  - id: acme-device
+    class: com.acme.DeviceFlowStrategy   # 没有模板覆盖的场景才写类
+```
+
+### 12.4 四层来源与解析链
+
+注册优先级（后覆盖前，与 JDBC `DriverManager` 一致）：
+
+```
+内置模板默认  <  SPI 文件  <  配置  <  代码 register()
+```
+
+解析链三段，**末段必须是无认证**：
+
+```java
+AuthStrategy resolve(MucpUrl url) {
+    if (url.getAuth() 非空)      return get(url.getAuth());        // 取不到就报错，不降级
+    String domain = catalog.defaultAuth(url.getConnectorId());
+    return domain == null ? NoAuth.INSTANCE : get(domain);         // 不是 form-cookie
+}
+```
+
+> 修正的一处真实缺陷：改造前 `get(null)` 硬编码返回 `form-cookie`，
+> 而 `ConnectorModule#auth()` 声明的域默认只是注册进表里、没有人按域查询——
+> "按域兜底"是靠 Web 域的 id 恰好也叫 `form-cookie` 才成立的。
+
+### 12.5 连接只交出授权态
+
+```java
+AuthState auth = connection.authState();     // 唯一方法
+auth.scheme();  auth.value();  auth.tokenRef();  auth.expiresAtMillis();
+```
+
+改造前 `MucpConnection` 有 6 个授权方法（`authScheme / authInfo / authStrategy / authTokenRef /
+authExpiresAt / isAuthorized`），其中 4 个是 `authInfo()` 的字段转发，`isAuthorized()` 是
+`nativeHandle != null`（恒为 true）。现在收敛为 1 个；无认证统一用 `AuthState.none()`，
+不再有 `null` / `none()` / `isNone()` 三套表达。
+
+授权态仍活在句柄里（续期只更新句柄），连接通过构造时注入的 `Supplier<AuthState>`
+读取——不再 `instanceof` 探测"句柄有没有实现某个接口"，`LoginAware` 标记接口随之删除。

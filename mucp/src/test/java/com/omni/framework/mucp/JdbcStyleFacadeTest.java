@@ -155,9 +155,9 @@ class JdbcStyleFacadeTest {
         MucpConnection connection = session.getConnection();
         assertNotNull(session.getAuthScheme());
         assertNotNull(session.getAuthTokenRef());
-        // 授权态就是连接自身的字段，没有独立的授权结果对象
-        assertTrue(connection.isAuthorized());
-        assertEquals(session.getAuthTokenRef(), connection.authTokenRef());
+        // 授权态是连接上的一个对象，方案/引用/有效期都从它取
+        assertEquals(session.getAuthTokenRef(), connection.authState().tokenRef());
+        assertEquals(session.getAuthScheme(), connection.authState().scheme().code());
         connection.close();
         builder.sessionManager().closeAll();
         config.close();

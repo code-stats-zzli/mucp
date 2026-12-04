@@ -1,10 +1,11 @@
-package com.omni.framework.mucp.auth.strategy;
+package com.omni.framework.mucp.auth.support;
 
 import com.omni.framework.mucp.auth.AuthScheme;
+import com.omni.framework.mucp.auth.AuthState;
+import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.login.LoginForm;
-import com.omni.framework.mucp.auth.login.LoginInfo;
-import com.omni.framework.mucp.auth.login.LoginResponse;
+import com.omni.framework.mucp.auth.handshake.LoginForm;
+import com.omni.framework.mucp.auth.handshake.LoginResponse;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
@@ -26,18 +27,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 默认授权策略：内置"常规网站"的前置、执行、后置与填充，四步都留了覆写点。
+ * 登录模板：内置"常规网站"的前置、执行、后置，三步都留了覆写点。
  *
  * <pre>
- *   login(url, credential)                 ← 拿授权对象
- *     ├─ preLogin(url, credential)         前置处理：组装真实登录请求（默认：表单 POST）
+ *   login(url, credential)                 ← 拿授权态（final，流程固定）
+ *     ├─ preLogin(url, credential)         前置：组装真实登录请求（默认：表单 POST）
  *     ├─ submit(form)                      执行请求（默认：HttpURLConnection）
- *     └─ postLogin(form, response)         后置处理：解析 token / cookie（默认：Set-Cookie 优先）
- *   fill(headers, info)                    ← 调用时填充（默认：Cookie 头 / Bearer 头）
+ *     └─ postLogin(form, response)         后置：解析授权态（默认：Set-Cookie 优先）
  * </pre>
  *
- * <p>用户只覆写要变的那一步：改登录字段覆写 {@link #preLogin}，改提取规则覆写 {@link #postLogin}，
- * 改填充方式覆写 {@link #fill}；也可以直接实现 {@link AuthStrategy} 全自己写。</p>
+ * <p>填充不在这里：授权态交给 {@code RequestAuth} 按方案统一写进请求头。
+ * 因此"改登录字段"只覆写 {@link #preLogin}，"改提取规则"只覆写 {@link #postLogin}，
+ * 两者都不需要碰请求头拼装。</p>
  */
 public abstract class AbstractAuthStrategy implements AuthStrategy {
 
@@ -46,41 +47,46 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
     private static final Pattern EXPIRES_IN_PATTERN = Pattern.compile(
             "\"?expires_in\"?\\s*[:=]\\s*\"?(\\d+)");
 
-    /** 是否为高风险策略（如明文密码），供审计标记。 */
-    public boolean highRisk() {
-        return false;
-    }
-
     /** 模板方法：前置组装 → 执行 → 后置解析，差异点全在三个钩子里。 */
     @Override
-    public final LoginInfo login(MucpUrl url, Credential credential) throws MucpException {
+    public final AuthState login(MucpUrl url, Credential credential) throws MucpException {
         LoginForm form = preLogin(url, credential);
         if (form == null) {
-            return LoginInfo.none();
+            return AuthState.none();
         }
         LoginResponse response = submit(form);
         if (!response.isSuccess()) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "登录失败 HTTP " + response.getStatus() + ": " + form.getUrl());
         }
-        LoginInfo info = postLogin(form, response);
-        return info == null ? LoginInfo.none() : info;
+        AuthState state = postLogin(form, response);
+        return state == null ? AuthState.none() : state;
+    }
+
+    /** 连接超时：默认 5 秒，参数化策略按配置覆写。 */
+    protected int connectTimeoutMs() {
+        return 5000;
+    }
+
+    /** 读超时：默认 5 秒。 */
+    protected int readTimeoutMs() {
+        return 5000;
     }
 
     /**
-     * 前置处理：按 url + 凭证组装真实登录请求。默认按常规网站处理——
-     * {@code loginUrl}（缺省为首页）上的表单 POST，字段名可由 URL 参数覆盖。
+     * 前置：按 url + 凭证组装真实登录请求。默认按常规网站处理——
+     * {@code loginUrl}（缺省为首页）上的表单 POST，字段名为 username / password。
+     *
+     * <p>给了默认实现，子类就只需要覆写真正不同的那一步。</p>
      *
      * @return 登录请求；{@code null} 表示这个方案不需要登录
      */
     protected LoginForm preLogin(MucpUrl url, Credential credential) {
-        if (credential == null || credential.getUsername() == null) {
+        if (!usable(credential)) {
             return null;
         }
-        String usernameField = url.param("web.usernameField", "username");
-        String passwordField = url.param("web.passwordField", "password");
-        String body = encode(usernameField) + "=" + encode(credential.getUsername())
-                + "&" + encode(passwordField) + "=" + encode(credential.getSecret());
+        String body = encode("username") + "=" + encode(credential.getUsername())
+                + "&" + encode("password") + "=" + encode(credential.getSecret());
         Map<String, String> headers = new LinkedHashMap<String, String>();
         headers.put("Accept", "text/html,application/json");
         return LoginForm.form(loginUrl(url), body, headers);
@@ -92,8 +98,8 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
         try {
             http = (HttpURLConnection) new URL(form.getUrl()).openConnection();
             http.setRequestMethod(form.getMethod());
-            http.setConnectTimeout(5000);
-            http.setReadTimeout(5000);
+            http.setConnectTimeout(connectTimeoutMs());
+            http.setReadTimeout(readTimeoutMs());
             if (form.getContentType() != null) {
                 http.setRequestProperty("Content-Type", form.getContentType());
             }
@@ -136,27 +142,30 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
     }
 
     /**
-     * 后置处理：从响应里解析授权对象。默认规则——
+     * 后置：从响应里解析授权态。默认规则——
      * 有 Set-Cookie 就按 Cookie 会话处理，否则从响应体取 token；同时解析有效期。
+     *
+     * <p>给了默认实现，是因为大多数自定义策略只想改前置（换登录地址/字段），
+     * 后置照旧；只覆写需要变的那一步才符合"最小实现负担"。</p>
      */
-    protected LoginInfo postLogin(LoginForm form, LoginResponse response) {
+    protected AuthState postLogin(LoginForm form, LoginResponse response) {
         long expiresAt = expiryOf(response);
         String cookie = joinCookies(response.getCookies());
         if (cookie != null) {
-            return LoginInfo.of(AuthScheme.COOKIE, cookie,
+            return AuthState.of(AuthScheme.COOKIE, cookie,
                     "sessionref://cookie/" + host(form.getUrl()), expiresAt);
         }
         String token = extractToken(response.getBody());
         if (token != null) {
-            return LoginInfo.of(AuthScheme.BEARER, token,
+            return AuthState.of(AuthScheme.BEARER, token,
                     "tokenref://header/" + host(form.getUrl()), expiresAt);
         }
-        return LoginInfo.none();
+        return AuthState.none();
     }
 
     /**
      * 解析有效期：优先响应体的 {@code expires_in}（秒），否则取 Set-Cookie 的
-     * {@code Max-Age} / {@code Expires} 里最早的时间。都拿不到就当不失效。
+     * {@code Max-Age} 里最早的时间。都拿不到就当不失效。
      */
     protected long expiryOf(LoginResponse response) {
         long now = System.currentTimeMillis();
@@ -206,32 +215,17 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
         return 0L;
     }
 
-    /**
-     * 填充：默认规则——Cookie 会话写 {@code Cookie} 头（会话容器已经写了就不重复写），
-     * Basic 写现成的 {@code Authorization} 值，其余按 Bearer 写 {@code Authorization} 头。
-     */
-    @Override
-    public void fill(Map<String, String> headers, LoginInfo info) {
-        if (headers == null || info == null || !info.hasValue()) {
-            return;
-        }
-        if (info.isCookie()) {
-            if (!headers.containsKey("Cookie")) {
-                headers.put("Cookie", info.getValue());
-            }
-        } else if (info.isBasic()) {
-            headers.put("Authorization", info.getValue());
-        } else {
-            headers.put("Authorization", "Bearer " + info.getValue());
-        }
-    }
-
     /** 登录地址：URL 参数 loginUrl 优先，否则退回站点首页。 */
     protected static String loginUrl(MucpUrl url) {
         String configured = url.param("loginUrl");
         if (configured != null && !configured.trim().isEmpty()) {
             return configured.trim();
         }
+        return baseUrl(url);
+    }
+
+    /** 站点根地址（从首页推导，缺首页时按端口拼）。 */
+    protected static String baseUrl(MucpUrl url) {
         if (url.getHomeUrl() != null && !url.getHomeUrl().trim().isEmpty()) {
             return url.getHomeUrl();
         }
@@ -283,7 +277,7 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
         return null;
     }
 
-    private static String host(String url) {
+    protected static String host(String url) {
         try {
             return new URL(url).getHost();
         } catch (Exception e) {
@@ -306,11 +300,22 @@ public abstract class AbstractAuthStrategy implements AuthStrategy {
         return body.toString();
     }
 
-    private static String encode(String value) {
+    protected static String encode(String value) {
         try {
             return URLEncoder.encode(value == null ? "" : value, "UTF-8");
         } catch (java.io.UnsupportedEncodingException e) {
             return "";
         }
+    }
+
+    /** 供子类判断：没有凭证时不发登录请求。 */
+    protected static boolean usable(Credential credential) {
+        return credential != null && credential.getUsername() != null;
+    }
+
+    /** 令牌引用前缀：Cookie 与会话同源，token 与头同源。 */
+    protected static String tokenRef(AuthScheme scheme, String loginUrl) {
+        String kind = scheme == AuthScheme.COOKIE ? "sessionref://cookie/" : "tokenref://header/";
+        return kind + host(loginUrl);
     }
 }
