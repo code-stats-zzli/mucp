@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.connector.web;
 
+import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.auth.AuthState;
-import com.omni.framework.mucp.auth.RequestAuth;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.AbstractConnector;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -28,12 +28,10 @@ import java.util.Map;
 /**
  * Web 连接器：统一能力层。负责首页探测与 fetchPage 能力执行。
  *
- * <p>认证信息填充分两条明确通道，互不重叠：
- * <ul>
- *   <li>会话 Cookie：来自本连接 {@link WebSession} 的容器，由连接器生成 {@code Cookie} 头；</li>
- *   <li>token / Basic：由策略 {@link AuthStrategy#fill} 写 {@code Authorization} 头。</li>
- * </ul>
- * 连接器不再自己判断"cookie 还是 bearer"——那是策略的事，连接器只负责把两条通道合进请求。</p>
+ * <p>认证填充只有一条通道：把"能被认证改动的部分"（方法 / 目标 / 头 / query）交给
+ * {@link AuthRequest}，由连接的授权上下文统一写入。会话 Cookie 先由容器按目标地址生成，
+ * 其余（Bearer / Basic / API Key / 自定义签名）由 {@code carryAuth} 落位——
+ * 连接器不判断方案，新增携带方式也不用改这里。</p>
  *
  * <p>授权闭环：请求前发现已过期就主动续期；服务端返回 401/403 时续期并重试一次。
  * 续期只更新会话句柄，连接对象不变。</p>
@@ -122,16 +120,18 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
-    /** 一次真实请求：先按会话容器生成 Cookie 头，再由策略填 token / Basic 头。 */
-    private Page send(MucpConnection connection, String target) throws IOException {
+    /** 一次真实请求：Cookie 从会话容器来，其余由连接的授权上下文写入。 */
+    private Page send(MucpConnection connection, String target) throws IOException, MucpException {
+        AuthRequest auth = authorize(connection, target);
         HttpURLConnection request = null;
         try {
-            request = (HttpURLConnection) new URL(target).openConnection();
-            MucpUrl url = connection.url();
+            request = (HttpURLConnection) new URL(auth.resolvedTarget()).openConnection();
             request.setConnectTimeout(timeoutMs());
             request.setReadTimeout(timeoutMs());
-            request.setRequestMethod("GET");
-            fill(request, connection, target);
+            request.setRequestMethod(auth.method());
+            for (Map.Entry<String, String> header : auth.headers().entrySet()) {
+                request.setRequestProperty(header.getKey(), header.getValue());
+            }
             int status = request.getResponseCode();
             String body = read(status < 400 ? request.getInputStream() : request.getErrorStream());
             return new Page(status, request.getContentType(), body);
@@ -142,22 +142,21 @@ public class WebConnector extends AbstractConnector {
         }
     }
 
-    /** 把认证信息写进请求头：Cookie 只从会话容器来，其余按方案统一填充。 */
-    protected void fill(HttpURLConnection request, MucpConnection connection, String target) {
-        Map<String, String> headers = new LinkedHashMap<String, String>();
-
+    /**
+     * 组装待授权请求：Cookie 只从会话容器来（容器按目标地址匹配），
+     * 其余交给连接的授权上下文——连接器不判断 token / API Key / 签名。
+     */
+    private AuthRequest authorize(MucpConnection connection, String target) throws MucpException {
+        AuthRequest request = AuthRequest.of("GET", target);
         WebSession session = sessionOf(connection);
         if (session != null) {
             String cookie = session.cookieHeader(target);
             if (cookie != null) {
-                headers.put("Cookie", cookie);
+                request.header("Cookie", cookie);
             }
         }
-        // 值放哪里由方案决定，连接器不再关心是 token 还是 API Key
-        RequestAuth.apply(headers, connection.authState());
-        for (Map.Entry<String, String> entry : headers.entrySet()) {
-            request.setRequestProperty(entry.getKey(), entry.getValue());
-        }
+        carryAuth(connection, request);
+        return request;
     }
 
     /** 过期就主动续期，避免先打一次注定 401 的请求。 */

@@ -16,7 +16,8 @@ import com.omni.framework.mucp.url.MucpUrl;
  * {@code com.omni.framework.mucp.auth.support.FormLoginStrategy} 只覆写需要变的那一步；
  * 连登录请求都不需要（如 API Key）就实现本接口一个方法即可。</p>
  *
- * <p>策略不接收也不产生连接，也不写请求头——头由 {@link RequestAuth} 按方案统一填。</p>
+ * <p>策略不接收也不产生连接，也不写请求头——头由 {@link AuthCarrier} 决定；
+ * 需要签名、多个头、query 参数时覆写 {@link #carrier()}，常规站点不用管。</p>
  *
  * <p>通过 {@code META-INF/services/com.omni.framework.mucp.auth.AuthStrategy} 或配置发现。</p>
  */
@@ -45,5 +46,16 @@ public interface AuthStrategy {
     /** 是否为高风险策略（明文密码、Basic 等），供审计标记。 */
     default boolean highRisk() {
         return false;
+    }
+
+    /**
+     * 携带方式：值放哪里。
+     *
+     * <p>默认按方案查表（Cookie / Bearer / Basic / API Key），够用就不写。
+     * 签名、多个头、query 参数这类约定覆写本方法返回自己的 {@link AuthCarrier}——
+     * 连接器不会因此改动一行。</p>
+     */
+    default AuthCarrier carrier() {
+        return AuthCarrier.byScheme();
     }
 }

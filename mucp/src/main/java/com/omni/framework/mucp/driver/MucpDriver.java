@@ -14,8 +14,10 @@ import com.omni.framework.mucp.url.MucpUrl;
  * {@link #getConnection} 一步完成「加载依赖 → 建原生句柄（认证）→ 返回活连接」，
  * 连接构造完成即授权成功。</p>
  *
- * <p><b>没有单独的授权动作</b>：驱动不暴露任何认证方法，也不存在"先授权、再建连"或
- * "建完连再授权"的中间态——授权方案是建连的输入，写在 {@link MucpUrl} 上。</p>
+ * <p><b>对外没有单独的授权动作</b>：驱动不暴露认证方法，也不存在"先授权、再建连"或
+ * "建完连再授权"的中间态——授权方案是建连的输入，写在 {@link MucpUrl} 上。
+ * 但在建连内部，授权是骨架 {@code AbstractDriver} 固定执行的一步（{@code AuthMode}），
+ * 驱动只声明"怎么跑"，不自己拼连接。</p>
  *
  * <p>身份由 {@link com.omni.framework.mucp.catalog.MucpDriverBinding} 写在类上
  * （id 全局唯一 + connector 定义时绑死），没有版本概念。</p>

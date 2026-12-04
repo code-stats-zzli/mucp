@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.driver.builtin;
 
+import com.omni.framework.mucp.auth.AuthMode;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -30,13 +30,19 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
         return "database-connector";
     }
 
+    /** JDBC 建连即完成认证：授权步骤按 EMBEDDED 只登记，不再执行登录。 */
     @Override
-    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected AuthMode authMode() {
+        return AuthMode.EMBEDDED;
+    }
+
+    @Override
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (runtime().isMock()) {
-            return connection(url, "mock-jdbc-handle");
+            return "mock-jdbc-handle";
         }
-        return connection(url, connectJdbc(driverClass, url, credential));
+        return connectJdbc(driverClass, url, credential);
     }
 
     private Object connectJdbc(Class<?> driverClass, MucpUrl url, Credential credential)

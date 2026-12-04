@@ -80,4 +80,9 @@ public class MucpSessionBuilder {
     public MucpSessionManager sessionManager() {
         return sessionManager;
     }
+
+    /** 取已托管会话：拿到即可执行能力，不必再向管理器要连接。 */
+    public MucpSession session(String sessionId) throws MucpException {
+        return sessionManager.get(sessionId);
+    }
 }

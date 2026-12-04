@@ -97,7 +97,7 @@ class JdbcStyleFacadeTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpSession session = builder.build(
                 "mucp:mysql://10.0.0.5:3306/demo?useSSL=false", credential("vault://test/mysql"));
-        MucpConnection connection = session.getConnection();
+        MucpConnection connection = session.connection();
         Map<String, String> params = new HashMap<String, String>();
         params.put("sql", "SELECT 1");
         CapabilityInvocation invocation = connection.statement().invoke("query", params);
@@ -111,7 +111,7 @@ class JdbcStyleFacadeTest {
     }
 
     @Test
-    void sessionManagerUnifiesSessionsAndConnections() {
+    void sessionManagerOwnsLifecycleSessionOwnsInvocation() {
         MucpConfig config = config();
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpConnection connection = builder.connect("10.0.0.6:22", credential("vault://test/ssh"));
@@ -121,10 +121,10 @@ class JdbcStyleFacadeTest {
         String sessionId = session.getSessionId();
         MucpSession got = sessions.get(sessionId);
         assertEquals("linux", got.getSystemType());
-        assertNotNull(sessions.connection(sessionId));
-        assertSame(connection, sessions.connection(sessionId), "会话与活连接必须 1:1");
+        assertSame(connection, got.connection(), "会话与活连接必须 1:1");
 
-        CapabilityInvocation invocation = sessions.invoke(sessionId, "exec",
+        // 能力调用在会话上，管理器不再提供并行通道
+        CapabilityInvocation invocation = got.invoke("exec",
                 Collections.singletonMap("command", "echo ok"));
         assertTrue(invocation.isSuccess());
 
@@ -152,7 +152,7 @@ class JdbcStyleFacadeTest {
         MucpSessionBuilder builder = new MucpSessionBuilder(config);
         MucpSession session = builder.build("mucp:github//github.com:443",
                 credential("vault://test/github"));
-        MucpConnection connection = session.getConnection();
+        MucpConnection connection = session.connection();
         assertNotNull(session.getAuthScheme());
         assertNotNull(session.getAuthTokenRef());
         // 授权态是连接上的一个对象，方案/引用/有效期都从它取

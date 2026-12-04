@@ -557,7 +557,7 @@ CONNECT 阶段产出的是"能用的连接"，不是"能用的语句"：
 | 维度 | 回答的问题 | 开放程度 | 承载类型 |
 |---|---|---|---|
 | **取值** | token / cookie 从哪里来 | 唯一可编程面 | `AuthStrategy#login` |
-| **携带** | 放进 Cookie 头、Authorization 头还是自定义头 | 枚举 + 统一填充器 | `AuthScheme` + `RequestAuth` |
+| **携带** | 放进 Cookie 头、Authorization 头、query，还是签个名 | 默认查表 + 可替换 | `AuthScheme` + `AuthCarrier` |
 | **续期** | 过期后怎么再来一次 | 默认再取一次 | `AuthStrategy#renew` |
 
 ```java
@@ -565,14 +565,16 @@ public interface AuthStrategy {
     String id();
     AuthState login(MucpUrl url, Credential credential) throws MucpException;   // 唯一实现方法
     default AuthState renew(MucpUrl url, Credential credential, AuthState expired) { return login(url, credential); }
+    default AuthCarrier carrier() { return AuthCarrier.byScheme(); }            // 签名/多头/query 才覆写
     default boolean highRisk() { return false; }
 }
 ```
 
-填充从 SPI 移出，改为一次查表：
+携带方式从"五个分支的死代码"改成默认实现 + 扩展点：
 
 ```java
-RequestAuth.apply(headers, connection.authState());   // COOKIE / BEARER / BASIC / API_KEY / NONE
+connection.auth().carry(AuthRequest.of("GET", target));
+// 默认 SchemeCarrier 按方案查表；CUSTOM 由策略自带的 carrier 处理
 ```
 
 ### 12.2 四层使用方式
@@ -637,17 +639,108 @@ AuthStrategy resolve(MucpUrl url) {
 > 而 `ConnectorModule#auth()` 声明的域默认只是注册进表里、没有人按域查询——
 > "按域兜底"是靠 Web 域的 id 恰好也叫 `form-cookie` 才成立的。
 
-### 12.5 连接只交出授权态
+### 12.5 连接只交出授权上下文
 
 ```java
-AuthState auth = connection.authState();     // 唯一方法
-auth.scheme();  auth.value();  auth.tokenRef();  auth.expiresAtMillis();
+AuthContext auth = connection.auth();          // 唯一方法，永不为 null
+auth.state();    // 方案 + 值 + 表头 + 有效期
+auth.carrier();  // 值放哪里（默认按方案查表，可被策略替换）
+auth.mode();     // LOGIN / EMBEDDED / NONE
 ```
 
 改造前 `MucpConnection` 有 6 个授权方法（`authScheme / authInfo / authStrategy / authTokenRef /
 authExpiresAt / isAuthorized`），其中 4 个是 `authInfo()` 的字段转发，`isAuthorized()` 是
-`nativeHandle != null`（恒为 true）。现在收敛为 1 个；无认证统一用 `AuthState.none()`，
+`nativeHandle != null`（恒为 true）。现在收敛为 1 个；无认证统一用 `AuthContext.none()`，
 不再有 `null` / `none()` / `isNone()` 三套表达。
 
-授权态仍活在句柄里（续期只更新句柄），连接通过构造时注入的 `Supplier<AuthState>`
+授权态仍活在句柄里（续期只更新句柄），连接通过构造时注入的 `Supplier<AuthContext>`
 读取——不再 `instanceof` 探测"句柄有没有实现某个接口"，`LoginAware` 标记接口随之删除。
+
+---
+
+## 13. 授权在驱动骨架里，不在某个域里
+
+### 13.1 修掉的一处结构性缺口
+
+v3.2 里授权是 Web 驱动的私有流程：`BuiltinWebDriver` 自己取策略、执行 `login`、把授权态塞进
+`WebSession`，另外三个驱动直接 `connection(url, handle)` 返回，于是：
+
+- 数据库用密码认证过了，会话记录里却写着 `auth=none`；
+- `ConnectorModule#auth()` 为 DB / SSH / Mail 声明的 `password` / `imap-password` 从未生效；
+- 新增一个域时，"认证该放哪"没有位置可放——要么照抄一遍 Web，要么干脆没有。
+
+根因不在实现，在分层：授权被当成"某类系统的差异逻辑"，而它是每条连接都有的阶段。
+
+### 13.2 建连模板：四步，授权固定在内
+
+```java
+public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
+    Class<?> driverClass = load();                              // LOAD
+    Object handle = openNative(driverClass, url, credential);    // CONNECT：子类唯一钩子
+    Supplier<AuthContext> auth = authenticate(url, credential, handle);   // AUTH：骨架执行
+    return newConnection(url, handle, auth);                     // 连接必然带授权上下文
+}
+```
+
+`newConnection` 是 final，驱动拿不到构造连接的权限——"绕过授权拼一个连接"在类型层面不成立。
+认证失败时骨架负责回收已建句柄。
+
+### 13.3 三种模式，跳过是一次声明
+
+| 模式 | 含义 | 谁用 |
+|---|---|---|
+| `LOGIN`（默认） | 解析策略链 → `login` → 可填充的授权态 | Web、任何新驱动 |
+| `EMBEDDED` | 认证已在原生建连里完成，只登记结果 | 数据库 / SSH / 邮件 |
+| `NONE` | 明确不认证 | 内网服务、mock |
+
+```java
+public class MqDriver extends AbstractDriver {
+    protected Object openNative(...) { return factory.create(url.getHost(), url.getPort()); }
+    protected void closeNative(Object handle) { ((MqHandle) handle).close(); }
+    // 授权：不写。默认 LOGIN 已给出完整流程
+}
+```
+
+新增域零行授权代码即有：URL `?auth=` 解析、域默认兜底、策略执行、携带方式、审计字段。
+要关掉写一行 `authMode()`；要换成协议内认证写 `EMBEDDED`。
+
+### 13.4 连接器侧同样只有一行
+
+```java
+protected final void carryAuth(MucpConnection connection, AuthRequest request) throws MucpException {
+    connection.auth().carry(request);      // NONE / EMBEDDED 时是空操作
+}
+```
+
+`WebConnector` 因此不再自己拼头：它只提供 method、target 与会话容器里的 Cookie，
+其余交给授权的携带方式。签名、多个头、query 参数都不需要改连接器。
+
+### 13.5 顺带修正
+
+`AuthScheme` 补 `PASSWORD`（凭据在原生协议内传递，没有可填充的头）与 `CUSTOM`
+（携带方式由策略决定）。默认携带方式遇到 `CUSTOM` 直接报错，而不是静默发出一个未授权请求。
+
+---
+
+## 14. 会话是门面，管理器是注册表
+
+### 14.1 之前的三合一
+
+`MucpSessionManager` 同时干了三件事：注册与生命周期、取连接、执行能力。于是同一动作有两条路
+（`manager.invoke(id, ...)` 与 `connection(id).statement().invoke(...)`），样例里就已经分叉。
+`MucpSession` 则是一个纯 DTO——拿到会话办不了事，只能回管理器。
+
+### 14.2 切分后的边界
+
+| | 职责 | 方法 |
+|---|---|---|
+| `MucpSession` | 操作门面 | `invoke(capability, params)` / `capabilities()` / `connection()` |
+| `MucpSessionManager` | 注册表与生命周期 | `open` / `get` / `close` / `closeAll` / `activeCount` / `sessionIds` |
+
+调用路径因此只有一条：`manager.get(id).invoke(...)`，门面糖是 `builder.session(id)`。
+
+### 14.3 关闭为什么留在管理器
+
+TTL 回收与 `closeAll` 都需要注册表，而会话不持有注册表。若让 `session.close()` 真正注销，
+它必须反向调用管理器——`message` 包依赖 `session` 包，分层倒置。所以关闭是
+`manager.close(session.getSessionId())`，会话只回答"我能执行什么"。

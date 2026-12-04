@@ -2,7 +2,6 @@ package com.omni.framework.mucp.fixtures;
 
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
@@ -10,7 +9,7 @@ import com.omni.framework.mucp.url.MucpUrl;
 /**
  * 计数驱动：用来验证"类加载只发生在建连时"。
  *
- * <p>{@link #loadCallsAtConnect} 记录进入 {@code openConnection} 那一刻已发生的加载次数：
+ * <p>{@link #loadCallsAtConnect} 记录进入 {@code openNative} 那一刻已发生的加载次数：
  * 编排层若提前调过 {@code load()}，这里会是 2 而不是 1。</p>
  */
 @MucpDriverBinding(id = CountingDriver.ID, connector = "web-connector")
@@ -50,9 +49,20 @@ public class CountingDriver extends AbstractDriver {
     }
 
     @Override
-    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential) {
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential) {
         loadCallsAtConnect = loadCalls;
-        return connection(url, "counting-handle");
+        return "counting-handle";
+    }
+
+    /**
+     * 本夹具只验证"类加载时机"，显式关掉授权。
+     *
+     * <p>骨架默认是 {@link com.omni.framework.mucp.auth.AuthMode#LOGIN}——新驱动的授权流程
+     * 天生存在；不走是一次声明，正是这里演示的用法。</p>
+     */
+    @Override
+    protected com.omni.framework.mucp.auth.AuthMode authMode() {
+        return com.omni.framework.mucp.auth.AuthMode.NONE;
     }
 
     @Override

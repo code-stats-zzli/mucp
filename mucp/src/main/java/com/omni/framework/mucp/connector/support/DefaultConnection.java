@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.connector.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
+import com.omni.framework.mucp.auth.AuthContext;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.connector.CapabilityStatement;
@@ -44,7 +45,7 @@ public class DefaultConnection implements MucpConnection {
     private final MucpDriver driver;
     private final Connector connector;
     private final RuntimeOptions runtime;
-    private final Supplier<AuthState> authSource;
+    private final Supplier<AuthContext> authSource;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile MucpSession session;
@@ -55,13 +56,14 @@ public class DefaultConnection implements MucpConnection {
     }
 
     /**
-     * @param authSource 授权态来源；驱动传 {@code 句柄::authState}，建连即认证传 {@code null}。
+     * @param authSource 授权上下文来源；驱动传实时读取源（Web 读容器、其余读快照），
+     *                   直接构造时传 {@code null} 表示"建连即认证"。
      *                   用函数注入而不是让连接 {@code instanceof} 探测句柄——
      *                   连接不该知道句柄有没有登录能力。
      */
     public DefaultConnection(MucpUrl url, Object nativeHandle, MucpDriver driver,
                              Connector connector, RuntimeOptions runtime,
-                             Supplier<AuthState> authSource) {
+                             Supplier<AuthContext> authSource) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.driver = driver;
@@ -89,13 +91,13 @@ public class DefaultConnection implements MucpConnection {
     public ProbeVerdict system() { return ProbeReport.read(url); }
 
     @Override
-    public AuthState authState() {
-        AuthState state = authSource == null ? null : authSource.get();
-        if (state != null) {
-            return state;
+    public AuthContext auth() {
+        AuthContext context = authSource == null ? null : authSource.get();
+        if (context != null) {
+            return context;
         }
-        // 建连即认证：没有值，但仍给出定位符，会话记录与排障需要它
-        return AuthState.of(AuthScheme.NONE, null, defaultTokenRef(url), 0L);
+        // 直接构造的连接（未走驱动骨架）：视为建连即认证，仍给出凭据定位符
+        return AuthContext.embedded(AuthState.of(AuthScheme.NONE, null, defaultTokenRef(url), 0L));
     }
 
     @Override

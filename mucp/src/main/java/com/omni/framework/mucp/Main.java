@@ -115,7 +115,7 @@ public final class Main {
             long started = System.currentTimeMillis();
             try {
                 MucpSession session = builder.build(resolved);
-                MucpConnection connection = session.getConnection();
+                MucpConnection connection = session.connection();
                 out("  PROBE     systemType=" + session.getSystemType()
                         + "  protocol=" + (connection.system() == null
                         ? resolved.getProtocol() : connection.system().getProtocol())

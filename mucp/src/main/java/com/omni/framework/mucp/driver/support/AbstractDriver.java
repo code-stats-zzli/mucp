@@ -1,9 +1,14 @@
 package com.omni.framework.mucp.driver.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
+import com.omni.framework.mucp.auth.AuthContext;
+import com.omni.framework.mucp.auth.AuthMode;
+import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
+import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.AuthStrategyRegistry;
 import com.omni.framework.mucp.auth.Credential;
+import com.omni.framework.mucp.auth.NoAuth;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
@@ -18,20 +23,25 @@ import org.slf4j.LoggerFactory;
 import java.util.function.Supplier;
 
 /**
- * 抽象驱动基类：四类驱动共享同一个入口，只留两个钩子（建连、关闭）。
+ * 抽象驱动基类：建连流程固定为四步，授权是其中固定的一步。
  *
  * <pre>
- *   getConnection(url, credential)            ← 唯一入口
- *     └─ openConnection(clazz, url, cred)     子类建连，返回完整连接
- *   close(handle) → closeNative(handle)
+ *   getConnection(url, credential)                    ← 唯一入口，final
+ *     ├─ load()                                       LOAD：底层驱动类只加载一次
+ *     ├─ openNative(driverClass, url, credential)     CONNECT：子类唯一钩子，返回原生句柄
+ *     ├─ authenticate(url, credential, handle)        AUTH：骨架无条件执行
+ *     └─ newConnection(url, handle, auth)             包装：连接一定带授权上下文
  * </pre>
  *
- * <p>授权不在这里统一处理：登录是 Web 这类驱动的差异化逻辑，由它在自己的
- * {@code openConnection} 里经 {@link #authStrategies()} 取策略并执行登录，再交给连接器
- * 在填充请求时使用。数据库 / SSH / 邮件建连即认证，没有这一步。</p>
+ * <p><b>授权不是 Web 的私有流程。</b>任何驱动继承本类即获得完整授权能力：
+ * 解析链（URL 显式 auth → 域默认 → 无认证）、策略执行、携带方式、会话审计字段，
+ * 一行代码都不用写。新增一个域不会出现"连固定流程都不具备"的情况。</p>
  *
- * <p>驱动只认 {@link MucpUrl} + {@link Credential}：端点、参数、登录方式都在 URL 上；
- * 运行时开关（mock / 超时）由 {@link #runtime()} 提供，不写进 URL。</p>
+ * <p><b>不走授权是一次声明。</b>{@link #authMode()} 返回 EMBEDDED（原生建连已认证）
+ * 或 NONE（不认证），而不是"忘了实现"——两者都会在会话记录与审计里留下痕迹。</p>
+ *
+ * <p>子类交不出连接：{@link #newConnection} 是 final，驱动只能提供原生句柄。
+ * 这样"绕过授权直接拼一个连接"在类型层面就不可能。</p>
  */
 public abstract class AbstractDriver implements MucpDriver {
 
@@ -101,32 +111,98 @@ public abstract class AbstractDriver implements MucpDriver {
 
     @Override
     public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
-        return openConnection(load(), url, credential);
+        Class<?> driverClass = load();
+        Object handle = openNative(driverClass, url, credential);
+        Supplier<AuthContext> auth;
+        try {
+            auth = authenticate(url, credential, handle);
+        } catch (MucpException e) {
+            close(handle);
+            throw e;
+        } catch (RuntimeException e) {
+            close(handle);
+            throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
+                    "授权失败: " + url.getHost() + ":" + url.getPort() + "（驱动 " + id() + "）", e);
+        }
+        LOG.debug("driver {} authenticated mode={} endpoint={}", id(), authMode(), url.endpoint());
+        return newConnection(url, handle, auth);
     }
 
     /**
-     * 子类唯一钩子：用 url + 凭证建连，返回完整连接。
+     * 子类唯一钩子：创建原生句柄，不做授权。
      *
-     * <p>需要登录的驱动（如 Web）在自己的实现里调 {@link #authStrategies()} 取策略、
-     * 执行 {@code login} 拿登录信息，再交给连接器填充；建连即认证的驱动
-     * （数据库 / SSH / 邮件）什么都不用做。</p>
+     * <p>Web 在这里只建一个空会话容器（Cookie 要有地方放），登录由下一步统一执行；
+     * 数据库 / SSH / 邮件在这里完成协议级认证，下一步按 EMBEDDED 只登记结果。</p>
      */
-    protected abstract MucpConnection openConnection(Class<?> driverClass, MucpUrl url,
-                                                    Credential credential) throws MucpException;
+    protected abstract Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
+            throws MucpException;
 
-    /** 构造完整连接：登录信息由句柄承载，运行时选项随驱动注入连接。 */
-    protected final MucpConnection connection(MucpUrl url, Object nativeHandle) {
-        return new DefaultConnection(url, nativeHandle, this, capability, runtime);
+    /**
+     * 授权步骤，骨架固定执行；默认实现即完整流程。
+     *
+     * <p>返回 {@link Supplier} 而不是值：Web 这类域的授权态会随续期变化，
+     * 连接必须每次读到最新态。</p>
+     */
+    protected Supplier<AuthContext> authenticate(MucpUrl url, Credential credential, Object handle)
+            throws MucpException {
+        AuthMode mode = authMode();
+        if (mode == AuthMode.NONE) {
+            return AuthContext::none;
+        }
+        if (mode == AuthMode.EMBEDDED) {
+            AuthContext embedded = AuthContext.embedded(embeddedState(url, credential));
+            return () -> embedded;
+        }
+        AuthStrategy strategy = strategyFor(url);
+        AuthContext authenticated = AuthContext.login(strategy.login(url, credential), strategy);
+        return adopt(handle, authenticated, credential);
+    }
+
+    /** 授权模式：默认走策略；子类改这里才能跳过。 */
+    protected AuthMode authMode() {
+        return AuthMode.LOGIN;
+    }
+
+    /** 原生建连已认证时的登记：只用于会话记录与审计，不产生请求头。 */
+    protected AuthState embeddedState(MucpUrl url, Credential credential) {
+        return AuthState.of(AuthScheme.PASSWORD, null, credentialRef(url), 0L);
     }
 
     /**
-     * 构造带授权来源的连接：传 {@code 句柄::authState}，续期后连接读到最新态。
+     * 把授权态装进句柄，并交回连接的实时读取源；默认返回快照。
      *
-     * <p>用函数注入而不是让连接去探测句柄类型——连接不需要知道句柄有没有登录能力。</p>
+     * <p>Web 驱动在这里把 Cookie 收进容器、留下策略供续期，读源改为
+     * {@code () -> AuthContext.login(会话当前态, 会话策略)}。</p>
      */
-    protected final MucpConnection connection(MucpUrl url, Object nativeHandle,
-                                              Supplier<AuthState> authSource) {
+    protected Supplier<AuthContext> adopt(Object handle, AuthContext auth, Credential credential) {
+        return () -> auth;
+    }
+
+    /** 解析链：URL 显式 auth → 域默认 → 无认证。 */
+    protected AuthStrategy strategyFor(MucpUrl url) {
+        if (strategies == null) {
+            return NoAuth.INSTANCE;
+        }
+        AuthStrategy resolved = strategies.resolve(url);
+        return resolved == null ? NoAuth.INSTANCE : resolved;
+    }
+
+    /** 构造完整连接：连接只能由骨架产生，子类交不出。 */
+    protected final MucpConnection newConnection(MucpUrl url, Object nativeHandle,
+                                                 Supplier<AuthContext> authSource) {
         return new DefaultConnection(url, nativeHandle, this, capability, runtime, authSource);
+    }
+
+    /** 凭据定位符：只描述"用的是哪套凭据"，不含任何原文。 */
+    protected String credentialRef(MucpUrl url) {
+        String system = url.getSystemType() != null ? url.getSystemType()
+                : (url.getConnectorId() == null ? "mucp" : url.getConnectorId());
+        String prefix = "passwordref://";
+        if ("mail-connector".equals(url.getConnectorId())) {
+            prefix = "mailref://";
+        }
+        return prefix + system + "/" + url.getHost()
+                + (url.getPort() == null ? "" : ":" + url.getPort());
     }
 
     /**

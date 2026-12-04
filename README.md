@@ -26,7 +26,7 @@ MCP Layer        能力语义
 MUCP Runtime     Probe → Resolve → Verify → Auth → Session → Handoff
    │
    ├── Connectors  能力层：web / database / ssh / mail（可扩展）
-   └── Drivers     连接层：类加载 + 取连接 + 授权（按连接器绑定）
+   └── Drivers     连接层：类加载 → 原生句柄 → 授权（骨架固定执行，可按模式跳过）
    │
    ▼
 Target Systems   原生协议
@@ -242,6 +242,8 @@ REST 接口：
 | 远端下发驱动 | `source: download` + `location` / `sha256` / `signature`，双校验通过才 `URLClassLoader` 加载 |
 | 加一类连接器 | 实现 `Connector` 并登记 SPI；连接器域由 `ConnectorModule` 声明；能力方法覆写 `AbstractConnector.execute(connection, capability, params)` |
 | 加授权方式 | 常规站点先试配置：`authStrategies[].template`（form-login / token-exchange / basic / api-key / password）+ `options`，不写 Java。确有协议差异时才 `implements AuthStrategy`（只需 `id` + `login` 一个方法），或继承 `FormLoginStrategy` 覆写 `preLogin` / `postLogin` 中的一个；SPI 文件或 Bean 或配置 `class` 三种注册方式都可 |
+| 加授权携带方式 | 实现 `AuthCarrier`（一个 `carry(AuthRequest, AuthState)`），由 `AuthStrategy#carrier()` 返回；连接器不用改。签名、多个头、query 参数走这条 |
+| 新增连接器域（驱动） | `extends AbstractDriver` 只实现 `openNative` + `closeNative`；授权流程默认继承（LOGIN），协议内已认证写 `authMode() = EMBEDDED`，不认证写 `NONE` |
 | 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），返回 `ProbeVerdict`（没看到就留 null），`config.registerProbe(...)` 注册；改判规则不写在探测器里 |
 | 换建连编排 | 换一步：`extends DefaultConnectionBuilder` 覆写对应阶段；换整条：`extends AbstractConnectionBuilder` 实现六阶段，声明 Bean 即替换默认编排 |
 | 改端点输入 | 三种输入（URL 串 / YAML 端点 / url+props）只在 `EndpointSpec` 归一；解析结果是 `EndpointFacts`，唯一出口 `toUrl()` |

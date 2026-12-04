@@ -1,5 +1,6 @@
 package com.omni.framework.mucp.connector;
 
+import com.omni.framework.mucp.auth.AuthContext;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
@@ -48,12 +49,18 @@ public interface MucpConnection {
     ProbeVerdict system();
 
     /**
-     * 授权态：方案 + 值 + 有效期，建连完成时即确定；没有认证时返回 {@link AuthState#none()}。
+     * 授权上下文：授权态 + 携带方式 + 授权模式，建连完成时即确定；没有认证时返回
+     * {@link AuthContext#none()}，永远不为 {@code null}。
      *
      * <p>连接只交出这一个对象，不再摊平出 {@code authScheme / authTokenRef / authExpiresAt}——
-     * 那些字段从 {@link AuthState} 上取。续期由句柄完成，连接读到的是最新态。</p>
+     * 那些字段从 {@link AuthContext#state()} 上取。续期由句柄完成，连接读到的是最新态。</p>
      */
-    AuthState authState();
+    AuthContext auth();
+
+    /** 授权态快捷方式，等价 {@code auth().state()}。 */
+    default AuthState authState() {
+        return auth().state();
+    }
 
     /** 绑定的会话；由 {@code MucpSessionManager} 在注册时挂载。 */
     MucpSession session();

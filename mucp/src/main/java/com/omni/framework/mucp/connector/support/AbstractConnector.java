@@ -1,6 +1,7 @@
 package com.omni.framework.mucp.connector.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
+import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.error.MucpErrorCode;
@@ -52,6 +53,19 @@ public abstract class AbstractConnector implements Connector {
     /** 连接与探测超时（毫秒）。 */
     protected int timeoutMs() {
         return runtime.getRequestTimeoutMs();
+    }
+
+    /**
+     * 把授权写进请求：任何连接器一行完成，不需要认识方案。
+     *
+     * <p>值放哪里由连接的授权上下文决定（默认按方案查表，自定义携带方式来自策略）；
+     * 数据库 / SSH / 邮件这类没有请求头的域是空操作，不用特判。</p>
+     */
+    protected final void carryAuth(MucpConnection connection, AuthRequest request) throws MucpException {
+        if (connection == null || request == null) {
+            return;
+        }
+        connection.auth().carry(request);
     }
 
     @Override

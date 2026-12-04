@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * Basic 认证：一次探测请求带上 {@code Authorization: Basic <base64>}。
  *
- * <p>授权态里只存 base64，不存 {@code "Basic "} 前缀——前缀由 {@code RequestAuth} 统一补。
+ * <p>授权态里只存 base64，不存 {@code "Basic "} 前缀——前缀由默认携带方式统一补。
  * 这样同一个值不会被拼两次。</p>
  */
 public class BasicStrategy extends AbstractAuthStrategy {

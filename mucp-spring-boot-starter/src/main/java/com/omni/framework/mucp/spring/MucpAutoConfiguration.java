@@ -43,7 +43,7 @@ import org.springframework.util.ClassUtils;
  * <p>上层应用只需要注入 {@link MucpSessionBuilder}：</p>
  * <pre>{@code
  *   MucpSession session = sessionBuilder.build("mucp:mysql://host:3306/db", props);
- *   MucpConnection connection = session.getConnection();
+ *   MucpConnection connection = session.connection();
  *   connection.statement().invoke("query", params);
  * }</pre>
  */

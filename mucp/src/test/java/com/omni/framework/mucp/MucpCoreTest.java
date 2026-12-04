@@ -1,12 +1,14 @@
 package com.omni.framework.mucp;
 
+import com.omni.framework.mucp.auth.AuthCarrier;
+import com.omni.framework.mucp.auth.AuthMode;
+import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.AuthStrategyRegistry;
 import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.auth.NoAuth;
-import com.omni.framework.mucp.auth.RequestAuth;
 import com.omni.framework.mucp.auth.support.FormLoginOptions;
 import com.omni.framework.mucp.auth.support.FormLoginStrategy;
 import com.omni.framework.mucp.builder.DefaultConnectionBuilder;
@@ -20,6 +22,7 @@ import com.omni.framework.mucp.driver.DriverRegistry;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.fixtures.CountingDriver;
+import com.omni.framework.mucp.fixtures.TestDriver;
 import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.ConnectorManifest;
 import com.omni.framework.mucp.message.MucpSession;
@@ -84,12 +87,12 @@ class MucpCoreTest {
             EndpointFacts resolved = entry.getValue();
             MucpSession session = builder.build(resolved);
             assertNotNull(session.getSessionId());
-            assertNotNull(session.getConnection(), "会话必须绑定活连接");
+            assertNotNull(session.connection(), "会话必须绑定活连接");
             assertEquals(resolved.getConnectorId(), session.getConnector());
             assertNotNull(session.getAuthScheme());
             assertNotNull(session.getAuthTokenRef());
             assertNotNull(session.getExpiresAt());
-            MucpConnection connection = session.getConnection();
+            MucpConnection connection = session.connection();
             assertTrue(connection.isOpen());
             assertTrue(connection.statement().capabilities().size() > 0);
             connection.close();
@@ -202,6 +205,43 @@ class MucpCoreTest {
         // 编排层只确认驱动实例存在；类加载由 MucpDriver.getConnection 在建连时触发
         assertEquals(1, CountingDriver.loadCallsAtConnect, "建连前不应有预加载");
         assertEquals(1, CountingDriver.loadCalls, "整条链只加载一次");
+        // 授权步骤由骨架执行：夹具显式声明不走，连接上留下的是 NONE 而不是空缺
+        assertEquals(AuthMode.NONE, connector.auth().mode());
+    }
+
+    @Test
+    void customDriverInheritsAuthPipelineFromSkeleton() throws Exception {
+        MucpConfig config = config();
+        // 不联网的策略：只验证骨架是否真的执行了 AUTH 这一步
+        config.authStrategyRegistry().register(new AuthStrategy() {
+            @Override
+            public String id() {
+                return "fixed-key";
+            }
+
+            @Override
+            public AuthState login(MucpUrl url, com.omni.framework.mucp.auth.Credential credential) {
+                return AuthState.of(AuthScheme.API_KEY, "k-123", "X-Corp-Key", null, 0L);
+            }
+        });
+        MucpCatalog.Driver custom = new MucpCatalog.Driver();
+        custom.setId(TestDriver.TEST_ID);
+        custom.setConnectorId("web-connector");
+        custom.setClassName(TestDriver.class.getName());
+        custom.setSource("classpath");
+        config.getCatalog().addDriver(custom);
+        config.setDriverRegistry(new DefaultDriverRegistry(config));
+
+        MucpConnection connection = new MucpSessionBuilder(config).connect(
+                "mucp:web//localhost:18080?connector=web-connector&driver="
+                        + TestDriver.TEST_ID + "&auth=fixed-key");
+
+        // 驱动只实现了 openNative：解析、登录、携带方式全部来自骨架
+        assertEquals(AuthMode.LOGIN, connection.auth().mode());
+        assertEquals("fixed-key", connection.auth().strategy().id());
+        assertEquals(AuthScheme.API_KEY, connection.auth().state().scheme());
+        assertEquals("k-123", connection.auth().state().value());
+        connection.close();
     }
 
     @Test
@@ -307,7 +347,7 @@ class MucpCoreTest {
                 params.put("folder", "INBOX");
             }
 
-            MucpConnection connection = session.getConnection();
+            MucpConnection connection = session.connection();
             CapabilityInvocation invocation = connection.statement().invoke(capability, params);
             assertTrue(invocation.isSuccess(), "能力调用失败: " + connectorId);
             assertEquals(capability, invocation.getCapability());
@@ -385,9 +425,8 @@ class MucpCoreTest {
         String sessionId = session.getSessionId();
         builder.sessionManager().close(sessionId);
         assertThrows(MucpException.class, () -> builder.sessionManager().get(sessionId));
-        assertThrows(MucpException.class,
-                () -> builder.sessionManager().invoke(sessionId, "fetchPage",
-                        Collections.<String, String>emptyMap()));
+        // 会话关闭后，即使拿着 id 也取不到可执行能力的门面
+        assertThrows(MucpException.class, () -> builder.session(sessionId));
     }
 
     @Test
@@ -430,27 +469,43 @@ class MucpCoreTest {
     }
 
     @Test
-    void requestAuthFillsBySchemeAndHonorsCustomHeader() {
-        Map<String, String> cookie = new LinkedHashMap<String, String>();
-        RequestAuth.apply(cookie, AuthState.of(AuthScheme.COOKIE, "sid=abc", null, 0L));
-        assertEquals("sid=abc", cookie.get("Cookie"));
+    void authCarrierFillsBySchemeAndAcceptsCustomCarrier() throws Exception {
+        assertCarried(AuthState.of(AuthScheme.COOKIE, "sid=abc", null, 0L), "Cookie", "sid=abc");
+        assertCarried(AuthState.of(AuthScheme.BEARER, "tk-1", null, 0L),
+                "Authorization", "Bearer tk-1");
+        // Basic 的值只存 base64，前缀由携带方式补，不会拼两次
+        assertCarried(AuthState.of(AuthScheme.BASIC, "dTpw", null, 0L),
+                "Authorization", "Basic dTpw");
+        assertCarried(AuthState.of(AuthScheme.API_KEY, "k-1", "X-Corp-Key", null, 0L),
+                "X-Corp-Key", "k-1");
 
-        Map<String, String> token = new LinkedHashMap<String, String>();
-        RequestAuth.apply(token, AuthState.of(AuthScheme.BEARER, "tk-1", null, 0L));
-        assertEquals("Bearer tk-1", token.get("Authorization"));
+        // 没有可填充的值：请求保持原样
+        AuthRequest none = AuthRequest.of("GET", "https://example.com");
+        AuthCarrier.byScheme().carry(none, AuthState.none());
+        assertTrue(none.headers().isEmpty());
 
-        // Basic 的值只存 base64，前缀由填充器补，不会拼两次
-        Map<String, String> basic = new LinkedHashMap<String, String>();
-        RequestAuth.apply(basic, AuthState.of(AuthScheme.BASIC, "dTpw", null, 0L));
-        assertEquals("Basic dTpw", basic.get("Authorization"));
+        // 自定义携带方式：签名要多个头，也要能加 query——默认实现做不到，扩展点可以
+        AuthRequest signed = AuthRequest.of("POST", "https://api.example.com/orders");
+        AuthCarrier custom = (request, state) -> {
+            request.header("X-Date", "2026-12-04T08:00:00Z");
+            request.header("Authorization", "HMAC " + state.value());
+            request.query("sig", "abc");
+        };
+        custom.carry(signed, AuthState.of(AuthScheme.CUSTOM, "secret", null, 0L));
+        assertEquals("HMAC secret", signed.header("Authorization"));
+        assertEquals("2026-12-04T08:00:00Z", signed.header("X-Date"));
+        assertEquals("https://api.example.com/orders?sig=abc", signed.resolvedTarget());
 
-        Map<String, String> apiKey = new LinkedHashMap<String, String>();
-        RequestAuth.apply(apiKey, AuthState.of(AuthScheme.API_KEY, "k-1", "X-Corp-Key", null, 0L));
-        assertEquals("k-1", apiKey.get("X-Corp-Key"));
+        // CUSTOM 没有默认携带方式：必须由策略自带，否则明确报错而不是静默放过
+        assertThrows(MucpException.class, () -> AuthCarrier.byScheme()
+                .carry(AuthRequest.of("GET", "https://example.com"),
+                        AuthState.of(AuthScheme.CUSTOM, "secret", null, 0L)));
+    }
 
-        Map<String, String> none = new LinkedHashMap<String, String>();
-        RequestAuth.apply(none, AuthState.none());
-        assertTrue(none.isEmpty());
+    private static void assertCarried(AuthState state, String name, String expected) throws Exception {
+        AuthRequest request = AuthRequest.of("GET", "https://example.com");
+        AuthCarrier.byScheme().carry(request, state);
+        assertEquals(expected, request.header(name));
     }
 
     @Test

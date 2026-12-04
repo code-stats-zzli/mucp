@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  *     └─ postLogin(form, response)         后置：解析授权态（默认：Set-Cookie 优先）
  * </pre>
  *
- * <p>填充不在这里：授权态交给 {@code RequestAuth} 按方案统一写进请求头。
+ * <p>填充不在这里：授权态交给 {@link com.omni.framework.mucp.auth.AuthCarrier} 携带
+ * （缺省按方案查表，签名类约定由策略自带的携带方式处理）。
  * 因此"改登录字段"只覆写 {@link #preLogin}，"改提取规则"只覆写 {@link #postLogin}，
  * 两者都不需要碰请求头拼装。</p>
  */

@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.driver.builtin;
 
+import com.omni.framework.mucp.auth.AuthMode;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
@@ -32,11 +32,17 @@ public class BuiltinMailDriver extends AbstractDriver {
         return "jakarta.mail.Session";
     }
 
+    /** Store.connect 完成口令认证：授权步骤按 EMBEDDED 只登记。 */
     @Override
-    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
+    protected AuthMode authMode() {
+        return AuthMode.EMBEDDED;
+    }
+
+    @Override
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (runtime().isMock()) {
-            return connection(url, "mock-imap-store");
+            return "mock-imap-store";
         }
         Properties mailProps = new Properties();
         mailProps.put("mail.imaps.ssl.enable", prop(url, "mail.ssl", "true"));
@@ -48,7 +54,7 @@ public class BuiltinMailDriver extends AbstractDriver {
             store.connect(url.getHost(), url.getPort(),
                     credential == null ? null : credential.getUsername(),
                     credential == null ? null : credential.getSecret());
-            return connection(url, store);
+            return store;
         } catch (MessagingException | ClassCastException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
                     "邮箱连接失败: " + url.getHost() + ":" + url.getPort(), e);

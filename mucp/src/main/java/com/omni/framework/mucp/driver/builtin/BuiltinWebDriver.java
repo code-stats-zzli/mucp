@@ -1,22 +1,23 @@
 package com.omni.framework.mucp.driver.builtin;
 
+import com.omni.framework.mucp.auth.AuthContext;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
-import com.omni.framework.mucp.auth.AuthStrategy;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
-import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.web.WebSession;
 import com.omni.framework.mucp.driver.support.AbstractDriver;
 import com.omni.framework.mucp.error.MucpException;
 import com.omni.framework.mucp.url.MucpUrl;
 
+import java.util.function.Supplier;
+
 /**
- * Web 内置驱动：建独立会话容器 → 按策略登录拿授权态 → 返回连接。
+ * Web 内置驱动：建独立会话容器，登录交给骨架的授权步骤。
  *
- * <p>登录在 {@link AuthStrategy} 里：驱动只按解析链取策略、执行 {@code login}，
- * 把授权态、策略与凭证装进句柄；后续每次请求由连接器从会话 Cookie 容器生成 Cookie 头、
- * 按方案统一填充 token 头。驱动里没有一行 Cookie / token 规则。</p>
+ * <p>登录本身在 {@link com.omni.framework.mucp.auth.AuthStrategy} 里，由
+ * {@link AbstractDriver#authenticate} 统一执行；本驱动只补一件 Web 特有的事——
+ * 把授权态装进 Cookie 容器，并让连接读到容器里的最新态（见 {@link #adopt}）。</p>
  *
  * <p>这里不设置 {@code CookieHandler.setDefault}：会话容器属于本连接，
  * 全局状态会让并发连接互相污染。</p>
@@ -40,23 +41,30 @@ public class BuiltinWebDriver extends AbstractDriver {
         return "java.net.HttpURLConnection";
     }
 
+    /** 只建容器：Cookie 要有地方放，登录由骨架的 AUTH 步骤完成。 */
     @Override
-    protected MucpConnection openConnection(Class<?> driverClass, MucpUrl url, Credential credential)
-            throws MucpException {
-        WebSession session = new WebSession(url);
-        // 解析链：URL 显式 auth → Web 域默认 → 无认证
-        AuthStrategy strategy = authStrategies() == null
-                ? com.omni.framework.mucp.auth.NoAuth.INSTANCE : authStrategies().resolve(url);
+    protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential) {
+        return new WebSession(url);
+    }
 
+    /** mock 不发起真实登录，其余交给骨架的默认授权流程。 */
+    @Override
+    protected Supplier<AuthContext> authenticate(MucpUrl url, Credential credential, Object handle)
+            throws MucpException {
         if (runtime().isMock()) {
-            session.login(AuthState.of(AuthScheme.COOKIE, "mucp-mock-session=1",
-                    "tokenref://web/" + url.getHost(), 0L), strategy, credential);
-            return connection(url, session, session::authState);
+            AuthState mock = AuthState.of(AuthScheme.COOKIE, "mucp-mock-session=1",
+                    "tokenref://web/" + url.getHost(), 0L);
+            return adopt(handle, AuthContext.login(mock, null), credential);
         }
-        // 登录只在建连时做一次：URL + 凭证 → 真实登录请求 → 授权态
-        AuthState state = strategy.login(url, credential);
-        session.login(state, strategy, credential);
-        return connection(url, session, session::authState);
+        return super.authenticate(url, credential, handle);
+    }
+
+    /** Web 特有：授权态活在本连接的容器里，续期只更新容器。 */
+    @Override
+    protected Supplier<AuthContext> adopt(Object handle, AuthContext auth, Credential credential) {
+        WebSession session = (WebSession) handle;
+        session.login(auth.state(), auth.strategy(), credential);
+        return () -> AuthContext.login(session.authState(), session.strategy());
     }
 
     @Override

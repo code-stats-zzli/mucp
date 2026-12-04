@@ -171,7 +171,7 @@ public class MucpController {
         }
         long started = System.currentTimeMillis();
         MucpSession session = sessionBuilder.build(resolved);
-        MucpConnection connection = session.getConnection();
+        MucpConnection connection = session.connection();
         sessionsByKey.put(key, session.getSessionId());
         audit(key, resolved);
 
@@ -208,7 +208,7 @@ public class MucpController {
         }
         Map<String, String> params = new LinkedHashMap<String, String>(allParams);
         params.remove("capability");
-        CapabilityInvocation invocation = sessionBuilder.sessionManager().invoke(sessionId, capability, params);
+        CapabilityInvocation invocation = sessionBuilder.session(sessionId).invoke(capability, params);
         return invocationBody(invocation);
     }
 
@@ -226,7 +226,7 @@ public class MucpController {
             props.setProperty("credential", credential);
         }
         MucpSession session = sessionBuilder.build(url, props);
-        MucpConnection connection = session.getConnection();
+        MucpConnection connection = session.connection();
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("sessionId", session.getSessionId());
         body.put("systemType", connection.systemType());
@@ -244,8 +244,7 @@ public class MucpController {
                                           @RequestParam Map<String, String> allParams) {
         Map<String, String> params = new LinkedHashMap<String, String>(allParams);
         params.remove("capability");
-        MucpConnection connection = sessionBuilder.sessionManager().connection(sessionId);
-        CapabilityInvocation invocation = connection.statement().invoke(capability, params);
+        CapabilityInvocation invocation = sessionBuilder.session(sessionId).invoke(capability, params);
         return invocationBody(invocation);
     }
 

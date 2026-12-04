@@ -6,7 +6,6 @@ import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.connector.support.DefaultConnection;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.util.Ids;
 import org.slf4j.Logger;
@@ -49,7 +48,7 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
                 .plusSeconds(config.runtime().getSessionTtlMinutes() * 60L).toString());
         session.setCapabilitiesEndpoint("mucp://session/" + id + "/capabilities");
         session.setConnectionRef(connection.id());
-        AuthState auth = connection.authState() == null ? AuthState.none() : connection.authState();
+        AuthState auth = connection.auth().state();
         session.setAuthScheme(auth.scheme().code());
         session.setAuthTokenRef(auth.tokenRef());
         session.setState(MucpSession.State.ACTIVE);
@@ -78,24 +77,6 @@ public class DefaultMucpSessionManager implements MucpSessionManager {
                     "会话已过期: " + sessionId, null);
         }
         return session;
-    }
-
-    @Override
-    public MucpConnection connection(String sessionId) throws MucpException {
-        get(sessionId);
-        MucpConnection connection = connections.get(sessionId);
-        if (connection == null) {
-            throw MucpException.of(MucpErrorCode.MUCP_SESSION_EXPIRED,
-                    "会话未绑定活连接: " + sessionId, sessionId);
-        }
-        return connection;
-    }
-
-    @Override
-    public CapabilityInvocation invoke(String sessionId, String capability,
-                                       Map<String, String> params) throws MucpException {
-        MucpConnection connection = connection(sessionId);
-        return connection.statement().invoke(capability, params);
     }
 
     @Override

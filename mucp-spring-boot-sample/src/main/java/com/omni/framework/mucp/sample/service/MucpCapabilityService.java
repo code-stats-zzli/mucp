@@ -119,11 +119,11 @@ public class MucpCapabilityService {
             sessionId = connect(key);
         }
         try {
-            return dataOf(sessionBuilder.sessionManager().invoke(sessionId, capability, params));
+            return dataOf(sessionBuilder.session(sessionId).invoke(capability, params));
         } catch (MucpException e) {
             if (e.getCode() == MucpErrorCode.MUCP_SESSION_EXPIRED) {
                 sessionId = connect(key);
-                return dataOf(sessionBuilder.sessionManager().invoke(sessionId, capability, params));
+                return dataOf(sessionBuilder.session(sessionId).invoke(capability, params));
             }
             throw e;
         }
