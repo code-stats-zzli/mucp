@@ -157,19 +157,20 @@ java -jar mucp/target/mucp-1.0.0-exec.jar --brief
 ### 5.2 Java API
 
 ```java
-RuntimeConfig config = YamlConfigLoader.loadFromClasspath("mucp-default.yml");
-MucpRuntime runtime = MucpRuntime.create(config);
+MucpConfig config = YamlConfigLoader.loadFromClasspath("mucp-default.yml");
+MucpSessionBuilder builder = new MucpSessionBuilder(config);
 
 // 只传端点 key：host/port/驱动/授权都是启动时解析并校验过的结果
-ConnectRequest request = new ConnectRequest();
-request.setEndpointKey("github");
-MucpResult result = runtime.connect(request);
-String sessionId = result.getSession().getSessionId();
+MucpConnection connection = builder.connect(config.fact("github"));
 
+// Connection 只管连接与关闭；能力由 connector 执行（等价 conn.createStatement().executeQuery）
 Map<String, String> params = new LinkedHashMap<String, String>();
 params.put("url", "https://github.com/dashboard");
-CapabilityInvocation invocation = runtime.invoke(sessionId, "fetchPage", params);
-runtime.closeAll();
+CapabilityInvocation invocation = connection.connector()
+        .invoke(connection, "fetchPage", params);
+
+connection.close();
+builder.sessionManager().closeAll();
 ```
 
 ### 5.3 Spring Boot 示例
@@ -235,7 +236,7 @@ REST 接口：
 | 加连接器域 | 实现 `ConnectorModule`（连接器 id + 驱动 + 默认授权）并写 `META-INF/services/com.omni.framework.mucp.module.ConnectorModule`；型号清单仍写 YAML |
 | 换 MUCP 驱动类 | YAML `mucpDrivers[].class`；驱动身份（`@MucpDriverBinding` 的 id / connector）不可改 |
 | 远端下发驱动 | `source: download` + `location` / `sha256` / `signature`，双校验通过才 `URLClassLoader` 加载 |
-| 加一类连接器 | 实现 `Connector` 并登记 SPI；连接器域由 `ConnectorModule` 声明；能力方法按 `invoke(connection, capability, params)` 覆写 |
+| 加一类连接器 | 实现 `Connector` 并登记 SPI；连接器域由 `ConnectorModule` 声明；能力方法覆写 `AbstractConnector.execute(connection, capability, params)` |
 | 加授权方式 | 实现 `AuthStrategy`（`id` / `login` / `fill` 三个方法）；常规网站继承 `AbstractAuthStrategy` 只覆写差异的那一步。在 `authStrategies` 里给 `id` + `class`，或声明 Bean |
 | 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），返回 `ProbeVerdict`（没看到就留 null），`config.registerProbe(...)` 注册；改判规则不写在探测器里 |
 | 换建连编排 | 换一步：`extends DefaultConnectorBuilder` 覆写对应阶段；换整条：`extends AbstractConnectorBuilder` 实现六阶段，声明 Bean 即替换默认编排 |

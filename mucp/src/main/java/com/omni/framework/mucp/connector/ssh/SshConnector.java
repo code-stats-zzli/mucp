@@ -38,11 +38,11 @@ public class SshConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnection connection, String capability,
-                                       Map<String, String> params) throws MucpException {
+    protected CapabilityInvocation execute(MucpConnection connection, String capability,
+                                           Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"exec".equals(capability)) {
-            return super.invoke(connection, capability, params);
+            return super.execute(connection, capability, params);
         }
         String command = params.get("command");
         if (command == null || command.trim().isEmpty()) {

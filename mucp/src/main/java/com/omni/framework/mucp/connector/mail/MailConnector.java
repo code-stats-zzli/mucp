@@ -58,11 +58,11 @@ public class MailConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnection connection, String capability,
-                                       Map<String, String> params) throws MucpException {
+    protected CapabilityInvocation execute(MucpConnection connection, String capability,
+                                           Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"listMessages".equals(capability)) {
-            return super.invoke(connection, capability, params);
+            return super.execute(connection, capability, params);
         }
         String folderName = params.get("folder");
         if (folderName == null || folderName.isEmpty()) {

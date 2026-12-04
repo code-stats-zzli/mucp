@@ -25,7 +25,7 @@ public interface MucpSessionManager {
     /** 取会话绑定的活连接。 */
     MucpConnection connection(String sessionId) throws MucpException;
 
-    /** 用会话执行能力：等价于 connection(sessionId).invoke(...)。 */
+    /** 用会话执行能力：等价于 connection(sessionId).connector().invoke(connection, ...)。 */
     CapabilityInvocation invoke(String sessionId, String capability, Map<String, String> params)
             throws MucpException;
 

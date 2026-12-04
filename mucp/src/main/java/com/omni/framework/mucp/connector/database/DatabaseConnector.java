@@ -50,11 +50,11 @@ public class DatabaseConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnection connection, String capability,
-                                       Map<String, String> params) throws MucpException {
+    protected CapabilityInvocation execute(MucpConnection connection, String capability,
+                                           Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"query".equals(capability)) {
-            return super.invoke(connection, capability, params);
+            return super.execute(connection, capability, params);
         }
         String sql = params.get("sql");
         if (sql == null || sql.trim().isEmpty()) {

@@ -2,15 +2,10 @@ package com.omni.framework.mucp.connector;
 
 import com.omni.framework.mucp.auth.login.LoginInfo;
 import com.omni.framework.mucp.auth.strategy.AuthStrategy;
-import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.url.MucpUrl;
-
-import java.util.List;
-import java.util.Map;
 
 /**
  * MUCP 活连接：本框架唯一的连接抽象，等价 JDBC 的 {@code Connection}。
@@ -18,6 +13,16 @@ import java.util.Map;
  * <p>{@code MucpDriverManager.getConnection(url, credential)} 直接返回它。连接对象没有"先建、后授权"
  * 两个阶段：授权方案是建连的输入（URL 上的 auth 策略或驱动声明），构造完成即为完整连接，
  * 因此本接口只有读取授权态的方法，没有任何写入授权态的方法。</p>
+ *
+ * <p><b>本接口不做能力调用。</b>与 JDBC 一致：{@code Connection} 只管连接与关闭、持有原生句柄，
+ * 发请求由 {@link #connector()} 返回的能力对象执行——</p>
+ *
+ * <pre>
+ * MucpConnection connection = ...;
+ * connection.connector().invoke(connection, "query", params);   // 等价 conn.createStatement().executeQuery(sql)
+ * </pre>
+ *
+ * <p>这样换能力实现不牵动连接生命周期，换连接实现也不牵动协议细节。</p>
  */
 public interface MucpConnection {
 
@@ -62,17 +67,19 @@ public interface MucpConnection {
     /** 绑定的会话；由 {@code MucpSessionManager} 在注册时挂载。 */
     MucpSession session();
 
-    /** 原生句柄（JDBC Connection / JSch Session / Store / CookieManager 等）。 */
+    /**
+     * 原生句柄（JDBC Connection / JSch Session / Store / WebSession 等）。
+     *
+     * <p>能力对象靠它发真实请求；连接自身不解释这个句柄。</p>
+     */
     Object nativeHandle();
 
-    /** 该连接可用的能力名。 */
-    List<String> capabilities();
-
-    /** 用已授权连接执行一次能力。 */
-    CapabilityInvocation invoke(String capability, Map<String, String> params) throws MucpException;
-
-    /** 无参数能力。 */
-    CapabilityInvocation invoke(String capability) throws MucpException;
+    /**
+     * 本连接对应的能力对象（等价 JDBC 的 {@code Statement} 来源）。
+     *
+     * <p>能力名、能力执行都在它身上；连接只负责把它交出去。</p>
+     */
+    Connector connector();
 
     boolean isOpen();
 

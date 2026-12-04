@@ -489,3 +489,48 @@ public final class DatabaseModule implements ConnectorModule {
 | 编排可替换 | 骨架 `final`，六个阶段方法 `protected`；默认实现可只覆写一步，也可整体替换 Bean |
 | 类加载时机 | 编排层零 `Class.forName`；契约测试断言整条链只 load 一次、且不早于建连 |
 | 自动注册 | 新增域 = 一个 `ConnectorModule` 类 + services 一行 + 目录型号数据 |
+
+---
+
+## 11. 连接与能力的边界（对齐 JDBC）
+
+设计稿早期把 `invoke` 放在 `MucpConnection` 上，等于把 `createStatement().executeQuery()` 压成一步。
+后果是连接对象同时管生命周期和协议细节：改一个能力要动连接实现，换连接实现又会牵动协议。
+
+v3.1 按 JDBC 的三层拆开：
+
+| JDBC | MUCP | 职责 |
+|---|---|---|
+| `Connection` | `MucpConnection` | 连接生命周期、原生句柄、授权态读取、`close()` |
+| `Statement` | `Connector`（`connection.connector()` 取） | 发请求、执行能力 |
+| `ResultSet` | `CapabilityInvocation` | 一次调用的结果 |
+
+```java
+MucpConnection connection = builder.connect(config.fact("github"));
+CapabilityInvocation invocation = connection.connector()
+        .invoke(connection, "fetchPage", params);   // 等价 conn.createStatement().executeQuery(sql)
+connection.close();                                 // 连接只关自己，能力对象无独立生命周期
+```
+
+### 11.1 三处约束
+
+1. **`MucpConnection` 没有 `invoke`**：接口只剩读元信息、读授权态、`connector()`、`close()`。
+   能力名清单也从连接移到 `connector().capabilities()`——清单是能力对象的事实，不是连接的事实。
+2. **能力对象是共享单例**：`Connector` 由注册表持有，只接连接、不持有连接。若持有连接，
+   实例就退化成会话级对象，并发调用会互相污染，`configure(runtime)` 也失去意义。
+3. **调用契约由模板固定**：`AbstractConnector.invoke` 是 `final` 模板——前置校验（连接必须打开）→
+   子类 `execute` → 回填 `connectorId / sessionId / elapsedMs` → 审计日志。子类只实现 `execute`，
+   改不了契约，也不会漏记审计。
+
+### 11.2 与 6 步流程的关系
+
+CONNECT 阶段产出的是"能用的连接"，不是"能用的语句"：
+
+```
+6 CONNECT  → MucpConnection（原生句柄已就绪、授权已完成）
+             └ connector() → Connector   能力对象，随连接一起可用
+7 SESSION  → MucpSession（会话托管，1:1 绑定连接）
+```
+
+`MucpSessionManager.invoke(sessionId, ...)` 仍是会话层便捷入口，内部展开为
+`connection(sessionId).connector().invoke(connection, ...)`，不新增第三条调用通道。

@@ -9,6 +9,7 @@ import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.probe.ProbeVerdict;
 import com.omni.framework.mucp.resolver.EndpointFacts;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -51,11 +52,21 @@ public interface Connector {
     /** 能力线索，语义由 MCP Adapter 细化。 */
     CapabilityHint describeCapabilities(Endpoint endpoint) throws MucpException;
 
-    /** 数据面：用已授权连接执行一次具体能力。默认拒绝，连接器按需覆盖。 */
+    /**
+     * 数据面：用已授权连接执行一次具体能力（等价 JDBC {@code Statement.execute*}）。
+     *
+     * <p>请求由连接器发出，连接只提供原生句柄与授权态；默认拒绝，连接器按需覆盖。</p>
+     */
     default CapabilityInvocation invoke(MucpConnection connection, String capability,
                                         Map<String, String> params) throws MucpException {
         throw new MucpException(MucpErrorCode.MUCP_CAPABILITY_NOT_SUPPORTED,
                 "连接器 " + id() + " 不支持能力: " + capability);
+    }
+
+    /** 无参数能力。 */
+    default CapabilityInvocation invoke(MucpConnection connection, String capability)
+            throws MucpException {
+        return invoke(connection, capability, Collections.<String, String>emptyMap());
     }
 
     /** 返回该连接器对应的能力清单（用于合法性校验），允许为 null。 */

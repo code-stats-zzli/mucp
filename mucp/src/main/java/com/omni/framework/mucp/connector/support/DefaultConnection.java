@@ -9,7 +9,6 @@ import com.omni.framework.mucp.connector.MucpConnection;
 import com.omni.framework.mucp.driver.MucpDriver;
 import com.omni.framework.mucp.error.MucpErrorCode;
 import com.omni.framework.mucp.error.MucpException;
-import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.Endpoint;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.probe.ProbeReport;
@@ -19,13 +18,13 @@ import com.omni.framework.mucp.util.Ids;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 默认活连接：原生句柄 + 授权态 + 能力层。
+ * 默认活连接：只持有原生句柄与授权态，不执行能力。
+ *
+ * <p>能力调用不在本类：{@link #connector()} 把能力对象交出去，请求由它发。
+ * 本类因此只有三类方法——读元信息、读授权态、关闭。</p>
  *
  * <p>授权态不在这里复制一份：它活在原生句柄里（如 {@code WebSession}），本类只读。
  * 这样续期（401 重登、令牌刷新）只更新句柄，连接对象无需"重新授权"，
@@ -42,18 +41,18 @@ public class DefaultConnection implements MucpConnection {
     private final MucpUrl url;
     private final Object nativeHandle;
     private final MucpDriver driver;
-    private final Connector capability;
+    private final Connector connector;
     private final RuntimeOptions runtime;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile MucpSession session;
 
     public DefaultConnection(MucpUrl url, Object nativeHandle, MucpDriver driver,
-                                Connector capability, RuntimeOptions runtime) {
+                             Connector connector, RuntimeOptions runtime) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.driver = driver;
-        this.capability = capability;
+        this.connector = connector;
         this.runtime = runtime == null ? new RuntimeOptions() : runtime;
     }
 
@@ -116,32 +115,12 @@ public class DefaultConnection implements MucpConnection {
     public Object nativeHandle() { return nativeHandle; }
 
     @Override
-    public List<String> capabilities() { return capability == null ? null : capability.capabilities(); }
-
-    @Override
-    public CapabilityInvocation invoke(String capabilityName, Map<String, String> params) throws MucpException {
-        ensureOpen();
-        if (capability == null) {
+    public Connector connector() {
+        if (connector == null) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
-                    "连接未绑定能力层: " + url.getConnectorId());
+                    "连接未绑定能力对象: " + url.getConnectorId());
         }
-        long started = System.currentTimeMillis();
-        CapabilityInvocation invocation = capability.invoke(this, capabilityName,
-                params == null ? Collections.<String, String>emptyMap() : params);
-        if (session != null) {
-            invocation.setSessionId(session.getSessionId());
-        }
-        invocation.setConnectorId(capability.id());
-        invocation.setElapsedMs(System.currentTimeMillis() - started);
-        LOG.info("connector invoke session={} connector={} capability={} success={}",
-                session == null ? null : session.getSessionId(), capability.id(), capabilityName,
-                invocation.isSuccess());
-        return invocation;
-    }
-
-    @Override
-    public CapabilityInvocation invoke(String capabilityName) throws MucpException {
-        return invoke(capabilityName, Collections.<String, String>emptyMap());
+        return connector;
     }
 
     /** 授权态：实时从句柄读，续期后立刻可见；无登录的驱动返回 {@code null}。 */
@@ -161,12 +140,6 @@ public class DefaultConnection implements MucpConnection {
                 + (url.getPort() == null ? "" : ":" + url.getPort());
     }
 
-    private void ensureOpen() throws MucpException {
-        if (closed.get()) {
-            throw new MucpException(MucpErrorCode.MUCP_SESSION_EXPIRED, "连接已关闭");
-        }
-    }
-
     @Override
     public boolean isOpen() {
         return !closed.get();
@@ -180,7 +153,7 @@ public class DefaultConnection implements MucpConnection {
         if (driver != null) {
             driver.close(nativeHandle);
         }
-        LOG.info("connector closed id={} connector={} driver={}",
+        LOG.info("connection closed id={} connector={} driver={}",
                 id, url.getConnectorId(), url.getDriverId());
     }
 }

@@ -122,7 +122,7 @@ public final class Main {
                         + "  confidence=" + (connection.system() == null
                         ? "-" : connection.system().getConfidence())
                         + "  connector=" + session.getConnector()
-                        + "  capabilities=" + connection.capabilities());
+                        + "  capabilities=" + connection.connector().capabilities());
                 out("  VERIFY    driver signature OK");
                 out("  LOAD      driver=" + resolved.getDriverId() + "  loaded=true");
                 out("  CONNECT   建连即授权 scheme=" + session.getAuthScheme()
@@ -132,7 +132,7 @@ public final class Main {
                 // HANDOFF 属于上层应用：拿到活连接后自行移交
                 CapabilityHandoff handoff = config.handoffBridge().handoff(session,
                         new CapabilityHint(session.getSystemType(), resolved.getConnectorId(),
-                                connection.capabilities()));
+                                connection.connector().capabilities()));
                 out("  HANDOFF   " + handoff.getMcpServer()
                         + "  capabilities=" + handoff.getCapabilities());
 
@@ -142,8 +142,8 @@ public final class Main {
                     failed++;
                     out("  ERROR     未知连接器能力映射: " + resolved.getConnectorId());
                 } else {
-                    CapabilityInvocation invocation = connection.invoke(capability,
-                            paramsFor(resolved.getConnectorId(), resolved));
+                    CapabilityInvocation invocation = connection.connector().invoke(connection,
+                            capability, paramsFor(resolved.getConnectorId(), resolved));
                     out("  INVOKE    " + capability + "  success=" + invocation.isSuccess()
                             + "  elapsedMs=" + invocation.getElapsedMs()
                             + "  data=" + shortJson(JsonUtil.write(invocation.getData())));

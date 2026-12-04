@@ -100,7 +100,7 @@ class JdbcStyleFacadeTest {
         MucpConnection connection = session.getConnection();
         Map<String, String> params = new HashMap<String, String>();
         params.put("sql", "SELECT 1");
-        CapabilityInvocation invocation = connection.invoke("query", params);
+        CapabilityInvocation invocation = connection.connector().invoke(connection, "query", params);
         assertTrue(invocation.isSuccess());
         assertEquals("query", invocation.getCapability());
         assertEquals("database-connector", invocation.getConnectorId());

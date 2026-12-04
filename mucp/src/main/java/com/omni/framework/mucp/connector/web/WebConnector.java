@@ -82,11 +82,11 @@ public class WebConnector extends AbstractConnector {
     }
 
     @Override
-    public CapabilityInvocation invoke(MucpConnection connection, String capability,
-                                       Map<String, String> params) throws MucpException {
+    protected CapabilityInvocation execute(MucpConnection connection, String capability,
+                                           Map<String, String> params) throws MucpException {
         MucpUrl url = connection.url();
         if (!"fetchPage".equals(capability)) {
-            return super.invoke(connection, capability, params);
+            return super.execute(connection, capability, params);
         }
         String target = params.get("url");
         if (target == null || target.isEmpty()) {
