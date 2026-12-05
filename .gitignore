@@ -21,3 +21,6 @@ target/
 *.log
 *.tmp
 .DS_Store
+.res/
+.tmpjava/
+/TestMail*.java

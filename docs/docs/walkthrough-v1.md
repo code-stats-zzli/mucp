@@ -873,7 +873,7 @@ curl -X POST "http://127.0.0.1:28080/mucp/invoke/github?capability=fetchPage&url
 curl http://127.0.0.1:28080/mucp/audit
 
 # 5) 演示页：密码显示/修改、探测、识别后建连与通用调用
-curl -X POST -d "scenario=web&password=my-own-secret" http://127.0.0.1:28080/mucp/demo/password
+curl -X POST -d "scenario=web-basic&password=my-own-secret" http://127.0.0.1:28080/mucp/demo/password
 curl http://127.0.0.1:28080/mucp/probe/targets
 curl -X POST -d "address=127.0.0.1:3306" http://127.0.0.1:28080/mucp/probe
 curl -X POST -d "address=127.0.0.1:3306&username=demo&password=secret" \
@@ -917,6 +917,16 @@ curl -X POST -d "sessionId=<上一步返回>&capability=query&sql=SELECT+1" \
 凭证只活到建连结束；随后 `POST /mucp/probe/invoke` 用 sessionId + 任意 capability + 任意业务参数调用。
 
 演示页顶部用页面级 Tab 切换八个板块（指纹识别 / 场景测试 / 是什么 / 运行流程 / 如何接入 / 接口返回 / 在线试跑 / 能力对照），一次只显示一个，结果区高度与左右栏宽度都固定。
+
+每个板块把「探测结果」与「执行结果」拆成独立框：指纹页是 `fpProbeResp` / `fpExecResp`，
+场景页是 `demoProbeResp` / `demoExecResp`。探测给出的端口规则、目录字段、可达性与认证依据
+不会被后续建连/调用的返回覆盖；两个框都是固定高度、内部滚动、长内容折行。
+
+场景测试页下发八个场景：Web 五种授权策略（Basic / Token / Form-Cookie / API Key / OAuth2 密码模式，
+指向应用内 `/demo-site/*` 真实端点）、H2 内存库 JDBC、REBEX 公共 SSH 22 与 IMAPS 993。
+`DemoScenarioService` 通过 `WebServerInitializedEvent` 取容器实际绑定端口来生成演示站点地址，
+所以 `RANDOM_PORT` 集成测试（此时 `server.port=0`）也能正确访问 `/demo-site/*`。
+LIVE 模式（`mucp.runtime.mock=false`）下八个场景已实测认证成功。
 
 页面的判定顺序对应这条链路：demo 页的场景凭证与指纹页独立，指纹页只有在 `canConnect=true`
 （TCP 可达 + 已知系统 + 解析成功）时才启用凭证输入与「建立连接」，否则区域置灰并说明原因；

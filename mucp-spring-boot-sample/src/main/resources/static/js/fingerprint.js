@@ -8,7 +8,6 @@
   var fpSession = null;
   var fpCanConnect = false;
   var fpCapParams = {};
-  var fpLog = [];
   var fpTabsEl = document.getElementById('fpTabs');
   var fpExamplesEl = document.getElementById('fpExamples');
   var fpAddressEl = document.getElementById('fpAddress');
@@ -16,7 +15,8 @@
   var fpResetBtn = document.getElementById('fpResetBtn');
   var fpSummaryEl = document.getElementById('fpSummary');
   var fpBasisEl = document.getElementById('fpBasis');
-  var fpRespEl = document.getElementById('fpResp');
+  var fpProbeRespEl = document.getElementById('fpProbeResp');
+  var fpExecRespEl = document.getElementById('fpExecResp');
   var fpCredEl = document.getElementById('fpCred');
   var fpInvokeEl = document.getElementById('fpInvoke');
   var fpUserEl = document.getElementById('fpUser');
@@ -32,9 +32,9 @@
     return '<span class="badge ' + cls + '">' + U.esc(text) + '</span>';
   }
 
-  function fpPaint(label, obj) {
-    fpLog.push('// ' + label + '\n' + JSON.stringify(obj, null, 2));
-    U.paint(fpRespEl, fpLog.join('\n\n'));
+  function fpPaint(label, obj, exec) {
+    var text = '// ' + label + '\n' + JSON.stringify(obj, null, 2);
+    U.paint(exec ? fpExecRespEl : fpProbeRespEl, text);
   }
 
   /* 区域固定尺寸，切换只改可用性，不改布局高度。 */
@@ -47,9 +47,9 @@
   }
 
   function fpClear() {
-    fpLog = [];
     fpResetZones();
-    U.result(fpRespEl, '选择地址后点「探测」。');
+    U.result(fpProbeRespEl, '选择地址后点「探测」。');
+    U.result(fpExecRespEl, '连接成功后点「调用能力」。');
     fpSummaryEl.innerHTML = '';
     fpBasisEl.textContent = '探测后逐条列出：端口规则、服务规则、目录字段、探测器证据与可达性。';
     fpHintEl.textContent = '选择公共地址或输入任意 host:port 后点「探测」。';
@@ -120,14 +120,13 @@
 
   fpProbeBtn.addEventListener('click', function () {
     fpProbeBtn.disabled = true;
-    fpLog = [];
-    U.result(fpRespEl, '探测中…', true);
+    U.result(fpProbeRespEl, '探测中…', true);
     fpResetZones();
     fpSummaryEl.innerHTML = '';
     U.post('/mucp/probe', U.form([['address', fpAddressEl.value.trim()]]))
       .then(function (res) {
         var d = U.json(res);
-        fpPaint('探测 ' + fpAddressEl.value.trim(), d || res.text);
+        fpPaint('探测 ' + fpAddressEl.value.trim(), d || res.text, false);
         if (!d) { return; }
         fpSummaryEl.innerHTML =
           fpBadge(d.reachable ? 'ok' : 'err', d.reachable ? '可达' : '连不通')
@@ -158,7 +157,7 @@
         }
       })
       .catch(function (e) {
-        U.result(fpRespEl, '探测请求失败：' + e.message);
+        U.result(fpProbeRespEl, '探测请求失败：' + e.message);
         fpSummaryEl.innerHTML = fpBadge('err', '请求失败');
       })
       .then(function () { fpProbeBtn.disabled = false; });
@@ -167,7 +166,7 @@
   fpConnectBtn.addEventListener('click', function () {
     if (!fpCanConnect) { return; }
     fpConnectBtn.disabled = true;
-    U.result(fpRespEl, '建立连接中…', true);
+    U.result(fpExecRespEl, '建立连接中…', true);
     U.post('/mucp/probe/connect', U.form([
       ['address', fpAddressEl.value.trim()],
       ['username', fpUserEl.value],
@@ -175,7 +174,7 @@
     ]))
       .then(function (res) {
         var d = U.json(res);
-        fpPaint('建立连接', d || res.text);
+        fpPaint('建立连接', d || res.text, true);
         if (!d || !d.success) {
           fpHintEl.textContent = d ? ('连接失败：' + d.error) : '连接请求失败';
           return;
@@ -210,7 +209,7 @@
     if (!fpSession) { return; }
     U.post('/mucp/probe/close', U.form([['sessionId', fpSession]]))
       .then(function (res) {
-        fpPaint('关闭会话', U.json(res) || res.text);
+        fpPaint('关闭会话', U.json(res) || res.text, true);
         fpSession = null;
         U.zone(fpInvokeEl, false);
         fpSummaryEl.innerHTML += fpBadge('warn', '会话已关闭');
@@ -231,7 +230,7 @@
     U.post('/mucp/probe/invoke', U.form(pairs))
       .then(function (res) {
         var d = U.json(res);
-        fpPaint('调用 ' + fpCapabilityEl.value, d || res.text);
+        fpPaint('调用 ' + fpCapabilityEl.value, d || res.text, true);
         fpSummaryEl.innerHTML += fpBadge(d && d.success ? 'ok' : 'err',
           (d && d.success ? '调用成功' : '调用失败') + ' · ' + fpCapabilityEl.value);
       })

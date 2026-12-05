@@ -12,7 +12,12 @@ import jakarta.mail.Store;
 
 import java.util.Properties;
 
-/** 邮件内置驱动：IMAP/IMAPS 会话建立，Store 连上即授权成功。 */
+/**
+ * 邮件内置驱动：IMAP/IMAPS 会话建立，Store 连上即授权成功。
+ *
+ * <p>真实模式需要 {@code com.sun.mail:jakarta.mail} 与 {@code com.sun.activation:jakarta.activation}
+ * 两个运行时依赖；示例工程已声明。</p>
+ */
 @MucpDriverBinding(id = "mail-driver", connector = "mail-connector", defaultDriver = true)
 public class BuiltinMailDriver extends AbstractDriver {
 
@@ -46,6 +51,12 @@ public class BuiltinMailDriver extends AbstractDriver {
         }
         Properties mailProps = new Properties();
         mailProps.put("mail.imaps.ssl.enable", prop(url, "mail.ssl", "true"));
+        String trust = prop(url, "mail.ssl.trust", null);
+        if (trust != null) {
+            // 演示 / 自签证书场景：由 URL 参数显式放行，默认仍走 JDK 信任库。
+            mailProps.put("mail.imaps.ssl.trust", trust);
+            mailProps.put("mail.imap.ssl.trust", trust);
+        }
         mailProps.put("mail.imaps.timeout", String.valueOf(runtime().getRequestTimeoutMs()));
         mailProps.put("mail.imap.timeout", String.valueOf(runtime().getRequestTimeoutMs()));
         try {

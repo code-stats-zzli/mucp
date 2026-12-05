@@ -36,11 +36,27 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
         return AuthMode.EMBEDDED;
     }
 
+    /** 从 URL 的 system 推导 JDBC 驱动类：型号版本段在 facts 里落到了 system。 */
+    private Class<?> driverClassFor(MucpUrl url) throws MucpException {
+        String type = url == null ? null : url.getSystemType();
+        String className = type == null ? null : databaseDriverClass(type);
+        if (className == null) { return null; }
+        try {
+            return Class.forName(className, true, Thread.currentThread().getContextClassLoader());
+        } catch (ClassNotFoundException e) {
+            throw new MucpException(com.omni.framework.mucp.error.MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
+                    "JDBC 驱动类未找到: " + className, e);
+        }
+    }
+
     @Override
     protected Object openNative(Class<?> driverClass, MucpUrl url, Credential credential)
             throws MucpException {
         if (runtime().isMock()) {
             return "mock-jdbc-handle";
+        }
+        if (driverClass == null) {
+            driverClass = driverClassFor(url);
         }
         return connectJdbc(driverClass, url, credential);
     }
@@ -58,14 +74,19 @@ public class BuiltinDatabaseDriver extends AbstractDriver {
         try {
             // 有驱动类就直接用它建连：DriverManager 受调用方类加载器限制，
             // 下载来的驱动（URLClassLoader）在它看来不可见。
-            if (driverClass != null) {
-                return ((java.sql.Driver) driverClass.getDeclaredConstructor().newInstance())
-                        .connect(jdbcUrl, info);
+            java.sql.Connection connection = driverClass == null
+                    ? java.sql.DriverManager.getConnection(jdbcUrl, info)
+                    : ((java.sql.Driver) driverClass.getDeclaredConstructor().newInstance())
+                            .connect(jdbcUrl, info);
+            if (connection == null) {
+                throw new SQLException("驱动 " + (driverClass == null ? "DriverManager" : driverClass.getName())
+                        + " 未接受该 URL");
             }
-            return java.sql.DriverManager.getConnection(jdbcUrl, info);
+            return connection;
         } catch (SQLException e) {
             throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
-                    "数据库连接失败: " + url.getHost() + ":" + url.getPort(), e);
+                    "数据库连接失败: " + url.getHost() + ":" + url.getPort()
+                            + "（jdbcUrl=" + jdbcUrl + "，cause=" + e.getMessage() + "）", e);
         } catch (ReflectiveOperationException e) {
             throw new MucpException(MucpErrorCode.MUCP_CONNECTOR_NOT_FOUND,
                     "JDBC 驱动实例化失败: " + driverClass.getName(), e);

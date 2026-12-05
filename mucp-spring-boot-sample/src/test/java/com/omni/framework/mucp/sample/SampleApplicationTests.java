@@ -224,27 +224,36 @@ class SampleApplicationTests {
         Map<String, Object> body = rest.getForObject("/mucp/demo/scenarios", Map.class);
         assertEquals("DEMO-MOCK", body.get("mode"));
         List<Map<String, Object>> scenarios = (List<Map<String, Object>>) body.get("scenarios");
-        assertEquals(4, scenarios.size());
+        assertEquals(8, scenarios.size());
 
         Set<String> ids = new HashSet<String>();
+        Set<String> families = new HashSet<String>();
         for (Map<String, Object> scenario : scenarios) {
             ids.add(String.valueOf(scenario.get("id")));
-            assertTrue(((List<?>) scenario.get("examples")).size() >= 2,
+            families.add(String.valueOf(scenario.get("family")));
+            assertTrue(((List<?>) scenario.get("examples")).size() >= 1,
                     "每个场景都要有常见公共地址: " + scenario.get("id"));
             assertNotNull(scenario.get("username"));
             assertNotNull(scenario.get("password"));
         }
-        assertTrue(ids.containsAll(java.util.Arrays.asList("web", "database", "ssh", "mail")));
+        assertTrue(families.containsAll(java.util.Arrays.asList("web", "database", "ssh", "mail")));
+        assertTrue(ids.containsAll(java.util.Arrays.asList(
+                "web-basic", "web-token", "web-form", "web-apikey", "web-oauth2",
+                "database", "ssh", "mail")));
     }
 
     @SuppressWarnings("unchecked")
     @Test
     void demoRunAuthenticatesAndReturnsDataForFourFamilies() {
         String[][] cases = {
-                {"web", "user", "demo-secret-web", "fetchPage"},
-                {"database", "demo", "demo-secret-db", "query"},
+                {"web-basic", "demo", "demo-secret-web", "fetchPage"},
+                {"web-token", "demo", "demo-secret-web", "fetchPage"},
+                {"web-form", "demo", "demo-secret-web", "fetchPage"},
+                {"web-apikey", "demo", "demo-secret-web", "fetchPage"},
+                {"web-oauth2", "demo", "demo-secret-web", "fetchPage"},
+                {"database", "sa", "demo-secret-db", "query"},
                 {"ssh", "demo", "demo-secret-ssh", "exec"},
-                {"mail", "demo@163.com", "demo-secret-mail", "listMessages"}
+                {"mail", "demo", "demo-secret-mail", "listMessages"}
         };
         for (String[] item : cases) {
             MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
@@ -266,7 +275,7 @@ class SampleApplicationTests {
     @Test
     void demoRunRejectsMissingCredentialsWithoutBuildingSession() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
-        form.add("scenario", "web");
+        form.add("scenario", "web-basic");
         form.add("username", "user");
 
         Map<String, Object> result = rest.postForObject("/mucp/demo/run", form, Map.class);
@@ -279,7 +288,7 @@ class SampleApplicationTests {
     @Test
     void demoPasswordCanBeChangedAndReset() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
-        form.add("scenario", "web");
+        form.add("scenario", "web-basic");
         form.add("password", "my-own-secret");
         Map<String, Object> changed = rest.postForObject("/mucp/demo/password", form, Map.class);
         assertEquals(Boolean.TRUE, changed.get("success"));
@@ -293,7 +302,7 @@ class SampleApplicationTests {
 
         // 改过的密码直接参与建连，不再被内置值拦截
         MultiValueMap<String, String> run = new LinkedMultiValueMap<String, String>();
-        run.add("scenario", "web");
+        run.add("scenario", "web-basic");
         run.add("username", "user");
         run.add("password", "my-own-secret");
         Map<String, Object> result = rest.postForObject("/mucp/demo/run", run, Map.class);
@@ -301,10 +310,10 @@ class SampleApplicationTests {
         assertFalse(String.valueOf(result).contains("my-own-secret"), "密码不得出现在返回结果里");
 
         MultiValueMap<String, String> reset = new LinkedMultiValueMap<String, String>();
-        reset.add("scenario", "web");
+        reset.add("scenario", "web-basic");
         reset.add("password", "");
         Map<String, Object> restored = rest.postForObject("/mucp/demo/password", reset, Map.class);
-        assertEquals("passwd", restored.get("password"));
+        assertEquals("mucp-demo", restored.get("password"));
         assertEquals(Boolean.TRUE, restored.get("reset"));
     }
 

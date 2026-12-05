@@ -16,7 +16,8 @@
   var demoRunBtn = document.getElementById('demoRunBtn');
   var demoCloseBtn = document.getElementById('demoCloseBtn');
   var demoMetaEl = document.getElementById('demoMeta');
-  var demoRespEl = document.getElementById('demoResp');
+  var demoProbeRespEl = document.getElementById('demoProbeResp');
+  var demoExecRespEl = document.getElementById('demoExecResp');
   var demoProbeBtn = document.getElementById('demoProbeBtn');
   var demoSavePassBtn = document.getElementById('demoSavePassBtn');
   var demoResetPassBtn = document.getElementById('demoResetPassBtn');
@@ -40,7 +41,11 @@
       chip.type = 'button';
       chip.className = 'chip';
       chip.textContent = ex.label + ' · ' + ex.address;
-      chip.addEventListener('click', function () { demoAddressEl.value = ex.address; });
+      chip.addEventListener('click', function () {
+        demoAddressEl.value = ex.address;
+        if (ex.username) { demoUserEl.value = ex.username; }
+        if (ex.password) { demoPassEl.value = ex.password; }
+      });
       demoExamplesEl.appendChild(chip);
     });
     demoAddressEl.value = demoCurrent.address;
@@ -52,7 +57,8 @@
       + '<br>当前演示凭证：<b>' + U.esc(demoCurrent.username) + ' / ' + U.esc(demoCurrent.password)
       + '</b>。点输入框右侧「显示」可查看密码，直接改后点「保存演示密码」；建连实际使用本次提交的凭证。'
       + '<br>模式：' + (demoData.mock ? 'mock（不真实登录）' : 'LIVE（真实登录）');
-    U.result(demoRespEl, '已选择「' + demoCurrent.label + '」，点「认证并调用」查看授权摘要与返回数据。');
+    U.result(demoProbeRespEl, '点「探测」查看指纹识别结果。');
+    U.result(demoExecRespEl, '点「认证并调用」查看授权摘要与返回数据。');
     demoMetaEl.innerHTML = '';
   }
 
@@ -80,7 +86,7 @@
   demoRunBtn.addEventListener('click', function () {
     if (!demoCurrent) { return; }
     demoRunBtn.disabled = true;
-    U.result(demoRespEl, '认证中…', true);
+    U.result(demoExecRespEl, '认证中…', true);
     var body = U.form([
       ['scenario', demoCurrent.id],
       ['address', demoAddressEl.value.trim()],
@@ -91,12 +97,12 @@
     U.post('/mucp/demo/run', body).then(function (res) {
       var d = U.json(res);
       var ok = !!d && d.success === true;
-      U.paint(demoRespEl, U.pretty(res.text));
+      U.paint(demoExecRespEl, U.pretty(res.text));
       demoMetaEl.innerHTML = '<span class="' + (ok ? 'tag-ok' : 'tag-err') + '">'
         + (ok ? '认证成功' : '认证或调用失败') + '</span>'
         + '<span>HTTP ' + res.status + '</span><span>耗时 <b>' + res.ms + 'ms</b></span>';
     }).catch(function (e) {
-      U.result(demoRespEl, '请求失败：' + e.message);
+      U.result(demoExecRespEl, '请求失败：' + e.message);
       demoMetaEl.innerHTML = '<span class="tag-err">请求失败</span>';
     }).then(function () { demoRunBtn.disabled = false; });
   });
@@ -104,11 +110,11 @@
   demoProbeBtn.addEventListener('click', function () {
     if (!demoCurrent) { return; }
     demoProbeBtn.disabled = true;
-    U.result(demoRespEl, '探测中…', true);
+    U.result(demoProbeRespEl, '探测中…', true);
     demoProbeSummary.innerHTML = '';
     U.post('/mucp/probe', U.form([['address', demoAddressEl.value.trim()]]))
       .then(function (res) {
-        U.paint(demoRespEl, U.pretty(res.text));
+        U.paint(demoProbeRespEl, U.pretty(res.text));
         var d = U.json(res);
         if (!d) { return; }
         demoProbeSummary.innerHTML =
@@ -118,7 +124,7 @@
           + '<span class="badge">置信度 ' + (d.confidence || 0) + '</span>'
           + (d.error ? '<span class="tag-err">' + U.esc(d.error) + '</span>' : '');
       }).catch(function (e) {
-        U.result(demoRespEl, '探测请求失败：' + e.message);
+        U.result(demoProbeRespEl, '探测请求失败：' + e.message);
       }).then(function () { demoProbeBtn.disabled = false; });
   });
 
@@ -146,7 +152,7 @@
     if (!demoCurrent) { return; }
     U.post('/mucp/demo/close', U.form([['scenario', demoCurrent.id]]))
       .then(function (res) {
-        U.paint(demoRespEl, U.pretty(res.text));
+        U.paint(demoExecRespEl, U.pretty(res.text));
         demoMetaEl.innerHTML = '<span class="tag-ok">会话已清理</span>';
       });
   });

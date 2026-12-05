@@ -106,6 +106,14 @@ mucp:
           versions:
             - range: "*"
               class: org.postgresql.Driver
+        # 演示用 H2 内存库：由 demo 场景通过 jdbcUrl 参数指定连接串，sa / mucp-demo。
+        h2:
+          protocol: h2
+          ports: [9092]
+          auth: password
+          versions:
+            - range: "*"
+              class: org.h2.Driver
         # 新增：自建达梦
         dameng-prod:
           protocol: dm

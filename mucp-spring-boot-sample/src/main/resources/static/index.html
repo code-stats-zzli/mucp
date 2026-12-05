@@ -241,6 +241,7 @@ ul.clean code{color:var(--cyan); font-size:13px}
 
 /* ---------- 固定布局：返回结果不再推动页面 ---------- */
 .out{height:296px; overflow:auto; resize:none; width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere}
+.out-half{height:184px; overflow:auto; resize:none; width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere}
 .out-sm{height:220px; overflow:auto; resize:none; width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere}
 .out.is-busy{opacity:.72}
 .basis{height:188px; overflow:auto; width:100%; min-width:0; overflow-wrap:anywhere}
@@ -347,11 +348,17 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
           <div class="sub-h" style="margin-top:0">判定依据</div>
           <div class="basis" id="fpBasis">探测后逐条列出：端口规则、服务规则、目录字段、探测器证据与可达性。</div>
 
-          <div class="sub-h">探测 / 建连 / 调用原始返回</div>
-          <div class="code-head"><span class="dot"></span>application/json
-            <div class="copy" data-copy="#fpResp" style="margin-left:auto">复制</div>
+          <div class="sub-h">① 探测结果（系统 / 认证 / 依据）</div>
+          <div class="code-head"><span class="dot"></span>probe · application/json
+            <div class="copy" data-copy="#fpProbeResp" style="margin-left:auto">复制</div>
           </div>
-          <pre id="fpResp" class="out">选择地址后点「探测」。</pre>
+          <pre id="fpProbeResp" class="out-half">选择地址后点「探测」。</pre>
+
+          <div class="sub-h">② 执行结果（建连 / 能力调用）</div>
+          <div class="code-head"><span class="dot"></span>connect + invoke · application/json
+            <div class="copy" data-copy="#fpExecResp" style="margin-left:auto">复制</div>
+          </div>
+          <pre id="fpExecResp" class="out-half">连接成功后点「调用能力」。</pre>
         </div>
       </div>
     </div>
@@ -401,10 +408,17 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
           <p class="demo-hint" id="demoHint"></p>
         </div>
         <div>
-          <div class="code-head"><span class="dot"></span>认证结果与返回数据
-            <div class="copy" data-copy="#demoResp" style="margin-left:auto">复制</div>
+          <div class="sub-h" style="margin-top:0">① 探测结果（指纹识别）</div>
+          <div class="code-head"><span class="dot"></span>probe · application/json
+            <div class="copy" data-copy="#demoProbeResp" style="margin-left:auto">复制</div>
           </div>
-          <pre id="demoResp" class="out">选择场景后点击「认证并调用」。</pre>
+          <pre id="demoProbeResp" class="out-half">点「探测」查看系统、认证与依据。</pre>
+
+          <div class="sub-h">② 执行结果（认证 + 能力调用）</div>
+          <div class="code-head"><span class="dot"></span>run · application/json
+            <div class="copy" data-copy="#demoExecResp" style="margin-left:auto">复制</div>
+          </div>
+          <pre id="demoExecResp" class="out-half">点「认证并调用」查看授权摘要与返回数据。</pre>
         </div>
       </div>
     </div>

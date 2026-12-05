@@ -265,6 +265,9 @@ public abstract class AbstractDriver implements MucpDriver {
         if ("db2".equals(type)) {
             return "com.ibm.db2.jcc.DB2Driver";
         }
+        if ("h2".equals(type)) {
+            return "org.h2.Driver";
+        }
         return null;
     }
 

@@ -216,17 +216,22 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 指纹识别 → 场景测试 → 是什么 → 运行流程 → 如何接入 → 接口返回 → 在线试跑 → 能力对照；
 地址栏 hash 可直接定位（如 `#fingerprint`）。结果区高度固定、内部滚动，左右两栏用 `minmax(0,1fr)` +
 `min-width:0` 锁宽，长 JSON 在框内折行，**探测 / 测试的返回不会改变宽度或推动布局**。
+每个板块的「探测结果」和「执行结果」是**两个独立结果框**：`fpProbeResp` / `fpExecResp`、
+`demoProbeResp` / `demoExecResp`，识别依据不会被建连或调用的返回覆盖。
 
 1. **指纹识别**：选四类常见公共地址或输入任意 `host:port`，点「探测」列出端口规则、服务规则、
    目录字段、探测器证据与可达性；连不通会明确写「连不通」，未知端口显示「未知系统」。
    返回的 `canConnect=true`（TCP 可达且为已知系统）时才开放凭证输入：填用户名 / 密码「建立连接」，
    拿到能力清单后用任意参数「调用能力」。
-2. **四类场景测试**：Web / 数据库 / SSH / 邮箱，公共地址预设 + 演示凭证。密码输入框右侧可「显示 / 隐藏」，
-   可直接改密码并点「保存演示密码」（空值恢复默认）；「认证并调用」用本次提交的凭证走完整建连骨架。
-   「探测」按钮只跑目录解析 + 指纹识别，返回系统、协议、认证方式与逐条依据，不建连。
-
-页面的 JS 已拆成独立模块：`static/js/core.js`（工具）、`api.js`（接口浏览器）、`runner.js`（在线试跑）、
-`scenario.js`（四类场景）、`fingerprint.js`（指纹识别），按顺序加载，共用 `window.MucpUI`。
+2. **场景测试**：八个场景覆盖四大类——Web 五种授权策略（Basic / Token / Form-Cookie / API Key / OAuth2
+   密码模式，全部指向应用内 `/demo-site/*` 真实端点）、H2 内存库 JDBC、REBEX 公共 SSH 22 与 IMAPS 993。
+   公共地址预设 + 演示凭证，密码输入框右侧可「显示 / 隐藏」，可直接改密码并点「保存演示密码」
+   （空值恢复默认）；「认证并调用」用本次提交的凭证走完整建连骨架。
+   「探测」按钮只跑目录解析 + 指纹识别，返回系统、协议、认证方式与逐条依据，不建连；
+   「认证并调用」的结果写进独立执行框，不会冲掉探测依据。
+页面的 JS 拆成独立模块：`static/js/core.js`（工具）、`api.js`（接口浏览器）、`runner.js`（在线试跑）、
+   `scenario.js`（场景测试）、`fingerprint.js`（指纹识别）、`page-tabs.js`（页面级 Tab），
+   按顺序加载，共用 `window.MucpUI`。
 
 对应接口：`GET /mucp/demo/scenarios`、`POST /mucp/demo/password`、`POST /mucp/demo/run`、
 `GET /mucp/probe/targets`、`POST /mucp/probe`（返回 `canConnect` 供页面判断是否开放凭证输入）、
@@ -246,7 +251,7 @@ REST 接口：
 | `POST /mucp/probe?address=127.0.0.1:3306` | 指纹探测：系统完整信息、认证方式、判定依据、可达性 |
 | `POST /mucp/probe/connect?address=…&username=…&password=…` | 识别后建连，返回 sessionId 与能力清单 |
 | `POST /mucp/probe/invoke?sessionId=…&capability=…` | 通用能力调用（任意业务参数） |
-| `POST /mucp/demo/password?scenario=web&password=…` | 改演示密码（空值恢复默认） |
+| `POST /mucp/demo/password?scenario=web-basic&password=…` | 改演示密码（空值恢复默认） |
 | `POST /mucp/connect?key=github` | 六阶段控制面，返回 sessionId / mcpServer / sources |
 | `POST /mucp/invoke/{key}?capability=fetchPage` | 数据面能力 |
 | `GET /mucp/web/fetch` `GET /mucp/db/query` `GET /mucp/ssh/exec` `GET /mucp/mail/list` | 四类语义化接口（自动 connect） |
@@ -335,7 +340,8 @@ mvn -o test
 - `EndpointFactsMergeTest`（4）：置信度 90 改判连接器、置信度 50 只补版本、显式连接器不被覆盖、未知型号视为不表态。
 - `ModuleAssemblyTest`（3）：四个连接器域被 ServiceLoader 发现、先并入连接器再绑定驱动、校验幂等。
 - `SampleApplicationTests`（16）：上层覆盖、五种驱动来源、端点启动期解析、指纹覆盖、四类 connect + invoke、
-  语义接口与审计、演示密码改写、公共目标清单、探测成功 / 未知 / 连不通、通用探测建连与调用。
+  语义接口与审计、八个演示场景的认证与能力调用、演示密码改写、公共目标清单、探测成功 / 未知 / 连不通、
+  通用探测建连与调用。LIVE 模式下八场景（五种 Web 授权 + H2 + REBEX SSH/IMAPS）均已实测通过。
 
 ## 10. 已知边界
 
