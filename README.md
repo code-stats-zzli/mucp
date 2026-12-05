@@ -212,8 +212,10 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 
 业务库只用来演示 starter 与真实 `DataSource` 共存（`@DependsOnDatabaseInitialization` + `schema-h2.sql` 建审计表），和 MUCP 自己的端点配置无关。
 
-启动后打开 `http://localhost:28080/`，页面把**指纹识别放在第一个可操作区**，结果区固定高度、内部滚动，
-探测或调用返回不会推动页面其他内容：
+启动后打开 `http://localhost:28080/`。页面顶部是**页面级 Tab**，一次只显示一个板块，顺序为：
+指纹识别 → 场景测试 → 是什么 → 运行流程 → 如何接入 → 接口返回 → 在线试跑 → 能力对照；
+地址栏 hash 可直接定位（如 `#fingerprint`）。结果区高度固定、内部滚动，左右两栏用 `minmax(0,1fr)` +
+`min-width:0` 锁宽，长 JSON 在框内折行，**探测 / 测试的返回不会改变宽度或推动布局**。
 
 1. **指纹识别**：选四类常见公共地址或输入任意 `host:port`，点「探测」列出端口规则、服务规则、
    目录字段、探测器证据与可达性；连不通会明确写「连不通」，未知端口显示「未知系统」。

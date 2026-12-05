@@ -54,6 +54,13 @@ code,kbd,pre{font-family:var(--mono)}
 .pill.on{color:var(--ok); border-color:rgba(52,211,153,.45); background:rgba(52,211,153,.1)}
 .pill.off{color:var(--warn); border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.1)}
 
+
+/* ---------- 页面级 Tab：一次只显示一个板块 ---------- */
+.page-tabs{display:flex; gap:6px; flex-wrap:wrap; margin-left:auto}
+.page-tab{font-family:var(--sans)}
+section[data-page-panel]{display:none}
+section[data-page-panel].active{display:block}
+section[data-page-panel] .sec-h{margin-top:28px}
 /* ---------- Hero ---------- */
 .hero{padding:64px 0 40px}
 .kicker{font-family:var(--mono); font-size:12.5px; color:var(--cyan); letter-spacing:2.4px; text-transform:uppercase}
@@ -111,7 +118,7 @@ td code{color:var(--cyan); font-size:13px}
 
 /* ---------- 代码块 ---------- */
 pre{margin:0; padding:16px 18px; background:#060b16; border:1px solid var(--line); border-radius:10px;
-  overflow:auto; font-size:13px; line-height:1.7; color:#cfe0ff; max-height:460px}
+  overflow:auto; font-size:13px; line-height:1.7; color:#cfe0ff; max-height:460px; width:100%; min-width:0}
 pre::-webkit-scrollbar{height:9px;width:9px}
 pre::-webkit-scrollbar-thumb{background:rgba(120,160,255,.24); border-radius:99px}
 .code-head{display:flex; align-items:center; gap:10px; padding:9px 14px; border:1px solid var(--line);
@@ -163,7 +170,8 @@ pre::-webkit-scrollbar-thumb{background:rgba(120,160,255,.24); border-radius:99p
 .sub-h{font-size:12.5px; color:var(--text-mute); letter-spacing:.8px; text-transform:uppercase; margin:16px 0 7px}
 
 /* ---------- 实时试跑 ---------- */
-.runner{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+.runner{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px}
+.runner>div{min-width:0}
 @media(max-width:900px){.runner{grid-template-columns:1fr}}
 input[type=text],input[type=password]{
   width:100%; padding:9px 12px; border-radius:9px; border:1px solid var(--line-strong);
@@ -204,9 +212,9 @@ input[type=text]:focus,input[type=password]:focus{outline:none; border-color:var
 }
 .pw-toggle:hover{color:var(--cyan); border-color:var(--cyan)}
 .btn.mini{padding:6px 11px; font-size:12.5px}
-.status-row{display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 4px}
+.status-row{display:flex; gap:8px; flex-wrap:nowrap; overflow-x:auto; height:38px; align-items:flex-start; margin:12px 0 4px}
 .badge{
-  font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line-strong);
+  max-width:100%; overflow-wrap:anywhere; font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line-strong);
   color:var(--text-dim); background:rgba(120,160,255,.05); font-family:var(--mono);
 }
 .badge.ok{color:var(--ok); border-color:rgba(52,211,153,.45); background:rgba(52,211,153,.1)}
@@ -232,10 +240,10 @@ ul.clean li{margin:5px 0}
 ul.clean code{color:var(--cyan); font-size:13px}
 
 /* ---------- 固定布局：返回结果不再推动页面 ---------- */
-.out{height:296px; overflow:auto; resize:none}
-.out-sm{height:220px; overflow:auto; resize:none}
+.out{height:296px; overflow:auto; resize:none; width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere}
+.out-sm{height:220px; overflow:auto; resize:none; width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere}
 .out.is-busy{opacity:.72}
-.basis{height:188px; overflow:auto}
+.basis{height:188px; overflow:auto; width:100%; min-width:0; overflow-wrap:anywhere}
 .status-row{min-height:36px; align-content:flex-start}
 .meta{display:block; min-height:26px}
 .demo-hint{min-height:78px}
@@ -253,16 +261,16 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   <div class="top-in">
     <div class="logo"><span class="logo-mark">M</span><span>MUCP</span></div>
     <span class="pill" id="mockPill">运行时探测中…</span>
-    <nav class="nav">
-      <a href="#fingerprint">指纹识别</a>
-      <a href="#demo">场景测试</a>
-      <a href="#about">是什么</a>
-      <a href="#flow">运行流程</a>
-      <a href="#start">如何接入</a>
-      <a href="#api">接口返回</a>
-      <a href="#try">在线试跑</a>
-      <a href="#ability">能力对照</a>
-    </nav>
+    <div class="page-tabs" id="pageTabs">
+      <button type="button" class="tab active" data-page="fingerprint">指纹识别</button>
+      <button type="button" class="tab" data-page="demo">场景测试</button>
+      <button type="button" class="tab" data-page="about">是什么</button>
+      <button type="button" class="tab" data-page="flow">运行流程</button>
+      <button type="button" class="tab" data-page="start">如何接入</button>
+      <button type="button" class="tab" data-page="api">接口返回</button>
+      <button type="button" class="tab" data-page="try">在线试跑</button>
+      <button type="button" class="tab" data-page="ability">能力对照</button>
+    </div>
   </div>
 </div>
 
@@ -286,7 +294,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 0. 指纹识别 -->
-  <section id="fingerprint">
+  <section id="fingerprint" data-page-panel="fingerprint" class="active">
     <div class="sec-h"><span class="no">00</span><h2>指纹识别：给地址，反推系统、认证与依据</h2></div>
     <p class="sec-desc">
       选一类公共地址，点「探测」：服务端按目录 + 端口 / 服务指纹识别系统与认证方式，并把每一条判定依据摊开。
@@ -350,7 +358,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 0.5 四类场景测试 -->
-  <section id="demo">
+  <section id="demo" data-page-panel="demo">
     <div class="sec-h"><span class="no">01</span><h2>四类场景测试：输入账号密码，认证后返回数据</h2></div>
     <p class="sec-desc">
       选 Web / 数据库 / SSH / 邮箱，地址已给出常见公共示例，账号由页面预填。点「认证并调用」后，
@@ -403,7 +411,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 1. 是什么 -->
-  <section id="about">
+  <section id="about" data-page-panel="about">
     <div class="sec-h"><span class="no">02</span><h2>三层分工：MUCP 只管"连得上"</h2></div>
     <p class="sec-desc">MCP 定义了模型"能干什么、怎么调"，但没定义"怎么连上、怎么认证、会话放哪"。这层空白每接一个系统就要重写一遍探测 + 登录 + 试错逻辑，就是所谓的<b>接入税</b>。</p>
 
@@ -438,7 +446,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 2. 流程 -->
-  <section id="flow">
+  <section id="flow" data-page-panel="flow">
     <div class="sec-h"><span class="no">03</span><h2>一次 connect 走完六个阶段</h2></div>
     <p class="sec-desc">调用 <code>POST /mucp/connect?key=github</code> 时，Runtime 内部依次推进；返回体里的 <code>traceSize</code> 就是实际经过的节点数。</p>
     <div class="flow">
@@ -452,7 +460,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 3. 接入 -->
-  <section id="start">
+  <section id="start" data-page-panel="start">
     <div class="sec-h"><span class="no">04</span><h2>如何接入</h2></div>
     <p class="sec-desc">四种方式按场景选：只想看效果用可执行 jar；要在自己工程里用，引 starter 或核心 jar 都行。</p>
 
@@ -550,7 +558,7 @@ runtime.closeAll();</pre>
   </section>
 
   <!-- 4. 接口 + 返回数据 -->
-  <section id="api">
+  <section id="api" data-page-panel="api">
     <div class="sec-h"><span class="no">05</span><h2>HTTP 接口与真实返回数据</h2></div>
     <p class="sec-desc">左侧选接口，右侧是该接口的请求说明、curl 示例，以及<b>本机实际抓取</b>的返回 JSON（原样保留字段顺序与 mock 标记）。</p>
 
@@ -577,7 +585,7 @@ runtime.closeAll();</pre>
   </section>
 
   <!-- 5. 在线试跑 -->
-  <section id="try">
+  <section id="try" data-page-panel="try">
     <div class="sec-h"><span class="no">06</span><h2>在线试跑（打的是当前这个服务）</h2></div>
     <p class="sec-desc">页面同源，直接请求本机 <code>/mucp/*</code>。先把 <code>mock</code> 开着就能无账号跑通；换成真实 endpoint 前建议先 <span class="tag-warn">connect</span> 再 <span class="tag-warn">invoke</span>。</p>
 
@@ -606,7 +614,7 @@ runtime.closeAll();</pre>
   </section>
 
   <!-- 6. 能力与驱动 -->
-  <section id="ability">
+  <section id="ability" data-page-panel="ability">
     <div class="sec-h"><span class="no">07</span><h2>能力对照与驱动来源</h2></div>
     <p class="sec-desc">能力名就是 <code>/mucp/invoke</code> 的 <code>capability</code> 参数值；驱动来源决定连接器从哪来、是否要校验。</p>
 
@@ -644,6 +652,7 @@ runtime.closeAll();</pre>
 </div>
 
 <script src="js/core.js"></script>
+<script src="js/page-tabs.js"></script>
 <script src="js/api.js"></script>
 <script src="js/runner.js"></script>
 <script src="js/scenario.js"></script>

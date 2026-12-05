@@ -109,8 +109,8 @@
     document.body.removeChild(ta);
   }
 
-  /* 接入方式的 Tab 切换 */
-  Array.prototype.forEach.call(document.querySelectorAll('.tabs'), function (bar) {
+  /* 接入方式的 Tab 切换（只处理显式声明 data-tabs 的容器，不影响页面级 Tab 与分类 Tab） */
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs[data-tabs]'), function (bar) {
     bar.addEventListener('click', function (ev) {
       var tab = ev.target.closest('.tab');
       if (!tab || !bar.contains(tab)) { return; }
