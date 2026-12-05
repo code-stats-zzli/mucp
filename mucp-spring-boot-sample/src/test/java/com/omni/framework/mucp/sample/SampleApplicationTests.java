@@ -331,6 +331,7 @@ class SampleApplicationTests {
         Map<String, Object> result = rest.postForObject("/mucp/probe", form, Map.class);
         assertEquals(Boolean.TRUE, result.get("success"), String.valueOf(result.get("error")));
         assertEquals(Boolean.TRUE, result.get("known"));
+        assertEquals(Boolean.TRUE, result.get("canConnect"), "可达且已知才开放页面凭证输入");
         assertEquals("mysql", result.get("system"));
         assertEquals("database-connector", result.get("connector"));
         assertEquals("password", result.get("auth"));
@@ -354,6 +355,7 @@ class SampleApplicationTests {
         unknown.add("address", "127.0.0.1:23456");
         Map<String, Object> unknownResult = rest.postForObject("/mucp/probe", unknown, Map.class);
         assertEquals(Boolean.FALSE, unknownResult.get("known"));
+        assertEquals(Boolean.FALSE, unknownResult.get("canConnect"), "未知系统不能开放凭证输入");
         assertEquals("未知系统", unknownResult.get("system"));
         assertNotNull(unknownResult.get("basis"));
 

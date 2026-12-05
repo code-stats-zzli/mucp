@@ -218,6 +218,7 @@ public class FingerprintProbeService {
             report.put("success", false);
             report.put("reachable", false);
             report.put("known", false);
+            report.put("canConnect", false);
             report.put("recognized", false);
             report.put("system", "未知系统");
             report.put("needsCredential", false);
@@ -278,6 +279,8 @@ public class FingerprintProbeService {
         report.put("reachError", reachError);
         report.put("success", reachable && probeError == null);
         report.put("known", known);
+        /* 页面据此开放凭证输入：必须真的连得通且目录认得这个系统，否则不显示认证入口。 */
+        report.put("canConnect", reachable && probeError == null && known && settled != null);
         report.put("recognized", verdict != null && verdict.isRecognized());
         report.put("system", known ? systemKey : "未知系统");
         report.put("connector", connectorId);

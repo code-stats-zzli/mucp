@@ -212,18 +212,24 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 
 业务库只用来演示 starter 与真实 `DataSource` 共存（`@DependsOnDatabaseInitialization` + `schema-h2.sql` 建审计表），和 MUCP 自己的端点配置无关。
 
-启动后打开 `http://localhost:28080/`，页面有两个可操作区：
+启动后打开 `http://localhost:28080/`，页面把**指纹识别放在第一个可操作区**，结果区固定高度、内部滚动，
+探测或调用返回不会推动页面其他内容：
 
-1. **四类场景测试**：Web / 数据库 / SSH / 邮箱，公共地址预设 + 演示凭证。密码输入框右侧可「显示 / 隐藏」，
+1. **指纹识别**：选四类常见公共地址或输入任意 `host:port`，点「探测」列出端口规则、服务规则、
+   目录字段、探测器证据与可达性；连不通会明确写「连不通」，未知端口显示「未知系统」。
+   返回的 `canConnect=true`（TCP 可达且为已知系统）时才开放凭证输入：填用户名 / 密码「建立连接」，
+   拿到能力清单后用任意参数「调用能力」。
+2. **四类场景测试**：Web / 数据库 / SSH / 邮箱，公共地址预设 + 演示凭证。密码输入框右侧可「显示 / 隐藏」，
    可直接改密码并点「保存演示密码」（空值恢复默认）；「认证并调用」用本次提交的凭证走完整建连骨架。
    「探测」按钮只跑目录解析 + 指纹识别，返回系统、协议、认证方式与逐条依据，不建连。
-2. **指纹识别**：选四类常见公共地址或输入任意 `host:port`，点「探测」列出端口规则、服务规则、
-   目录字段、探测器证据与可达性；连不通会明确写「连不通」，未知端口显示「未知系统」。
-   识别成功且需要凭证时填用户名 / 密码「建立连接」，拿到能力清单后用任意参数「调用能力」。
+
+页面的 JS 已拆成独立模块：`static/js/core.js`（工具）、`api.js`（接口浏览器）、`runner.js`（在线试跑）、
+`scenario.js`（四类场景）、`fingerprint.js`（指纹识别），按顺序加载，共用 `window.MucpUI`。
 
 对应接口：`GET /mucp/demo/scenarios`、`POST /mucp/demo/password`、`POST /mucp/demo/run`、
-`GET /mucp/probe/targets`、`POST /mucp/probe`、`POST /mucp/probe/connect`、
-`POST /mucp/probe/invoke`、`POST /mucp/probe/close`。明文密码不进 URL、不进返回结果、不写审计。
+`GET /mucp/probe/targets`、`POST /mucp/probe`（返回 `canConnect` 供页面判断是否开放凭证输入）、
+`POST /mucp/probe/connect`、`POST /mucp/probe/invoke`、`POST /mucp/probe/close`。
+明文密码不进 URL、不进返回结果、不写审计。
 
 示例配置（`application.yml`）是 v1 的完整样本：四大类连接器都配、数据库给了 Oracle / MySQL / PostgreSQL 三种版本段、其他各一个示例、覆盖项与驱动各一个示例、8 个端点覆盖"只写 system"到"只给 URL"四种粒度。
 

@@ -897,6 +897,7 @@ curl -X POST -d "sessionId=<上一步返回>&capability=query&sql=SELECT+1" \
   "address": "127.0.0.1:3306",
   "reachable": false,
   "success": false,
+  "canConnect": false,
   "known": true,
   "system": "mysql",
   "auth": "password",
@@ -914,3 +915,7 @@ curl -X POST -d "sessionId=<上一步返回>&capability=query&sql=SELECT+1" \
 未建模端口（如 6379）则读 `fingerprints.unsupported` 的明确提示。
 识别成功后 `POST /mucp/probe/connect` 会**重新探测一次**，避免页面传回被篡改的结论，
 凭证只活到建连结束；随后 `POST /mucp/probe/invoke` 用 sessionId + 任意 capability + 任意业务参数调用。
+
+页面的判定顺序对应这条链路：demo 页的场景凭证与指纹页独立，指纹页只有在 `canConnect=true`
+（TCP 可达 + 已知系统 + 解析成功）时才启用凭证输入与「建立连接」，否则区域置灰并说明原因；
+连接成功后才启用能力选择与调用区。所有结果区是固定高度容器，内部滚动，返回内容变化不会推动页面布局。
