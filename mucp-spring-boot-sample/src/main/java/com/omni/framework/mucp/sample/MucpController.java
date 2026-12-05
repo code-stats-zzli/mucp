@@ -303,8 +303,9 @@ public class MucpController {
     @PostMapping("/mucp/probe/connect")
     public Map<String, Object> probeConnect(@RequestParam String address,
                                             @RequestParam(required = false) String username,
-                                            @RequestParam(required = false) String password) {
-        return fingerprintProbeService.connect(address, username, password);
+                                            @RequestParam(required = false) String password,
+                                            @RequestParam(required = false) String params) {
+        return fingerprintProbeService.connect(address, username, password, params);
     }
 
     /** 通用能力调用：sessionId + capability + 任意业务参数。 */

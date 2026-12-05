@@ -875,8 +875,8 @@ curl http://127.0.0.1:28080/mucp/audit
 # 5) 演示页：密码显示/修改、探测、识别后建连与通用调用
 curl -X POST -d "scenario=web-basic&password=my-own-secret" http://127.0.0.1:28080/mucp/demo/password
 curl http://127.0.0.1:28080/mucp/probe/targets
-curl -X POST -d "address=127.0.0.1:3306" http://127.0.0.1:28080/mucp/probe
-curl -X POST -d "address=127.0.0.1:3306&username=demo&password=secret" \
+curl -X POST -d "address=db4free.net:3306" http://127.0.0.1:28080/mucp/probe
+curl -X POST -d "address=test.rebex.net:993&username=demo&password=password&params=mail.ssl.trust=*" \
   http://127.0.0.1:28080/mucp/probe/connect
 curl -X POST -d "sessionId=<上一步返回>&capability=query&sql=SELECT+1" \
   http://127.0.0.1:28080/mucp/probe/invoke
@@ -915,6 +915,24 @@ curl -X POST -d "sessionId=<上一步返回>&capability=query&sql=SELECT+1" \
 未建模端口（如 6379）则读 `fingerprints.unsupported` 的明确提示。
 识别成功后 `POST /mucp/probe/connect` 会**重新探测一次**，避免页面传回被篡改的结论，
 凭证只活到建连结束；随后 `POST /mucp/probe/invoke` 用 sessionId + 任意 capability + 任意业务参数调用。
+
+### 公共目标、原始指纹字符串与可测试凭证
+
+`GET /mucp/probe/targets` 下发的目标**全部是公开可达地址**，不再有 `127.0.0.1:*` 这种只在本机能测的项：
+Web 有 GitHub / Gitee / httpbin Basic；数据库有 `db4free.net:3306`（MariaDB 11.8.9）、
+`mysql.sqlpub.com:3306`（MySQL 8.0.41）、`sql11.freemysqlhosting.net:3306`（MySQL 5.5），
+三个都实测抓到了 MySQL 握手版本串；SSH / 邮箱有 `test.rebex.net:22` / `:993`。
+每项带 `credentialHint`、`username` / `password`（公开演示账号）与可选 `params`。
+
+探测响应新增 `fingerprint.raw` / `rawBanners` / 顶层 `rawFingerprint`：这是探测器**实际看到的横幅与响应头原文**，
+按探测器逐段拆开，不解析、不翻译、不重排；页面 `fpRaw` 框原样高亮展示，例如
+`banner=SSH-2.0-RebexSSH_8.0.9820`、`banner=V 11.8.9-MariaDB-log ... mysql_native_password`、
+`http.status=200 server=github.com`。`basis` 按 ①–⑩ 编号，覆盖地址、端口规则、原始指纹、
+服务规则、探测器结论、置信度阈值（≥70 改判 / 30–69 只补版本）、目录字段、生效来源、已知系统校验与认证方式。
+
+公共目标自带的可选连接参数通过 `POST /mucp/probe/connect` 的 `params` 传入（`key=value&key=value`），
+服务端先写进 `MucpUrl`，再走完整解析与建连。REBEX 的 IMAPS 993 使用自签证书，
+目标自带 `mail.ssl.trust=*`：LIVE 实测带该参数时 `demo/password` 可读取 Inbox，不带则认证失败。
 
 演示页顶部用页面级 Tab 切换八个板块（指纹识别 / 场景测试 / 是什么 / 运行流程 / 如何接入 / 接口返回 / 在线试跑 / 能力对照），一次只显示一个，结果区高度与左右栏宽度都固定。
 

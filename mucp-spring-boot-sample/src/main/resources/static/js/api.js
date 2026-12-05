@@ -33,23 +33,23 @@
     },
     {
       id: 'probe-targets', method: 'GET', path: '/mucp/probe/targets', code: '200',
-      desc: '指纹识别 Tab 的公共目标清单：四类常见地址 + 明确端口，页面上不写死；同时返回已注册的探测器 id。',
+      desc: '指纹识别 Tab 的公共目标清单：四大类全部是公开可达地址，带凭证提示与可选连接参数 params，页面上不写死；同时返回已注册的探测器 id。',
       params: [],
       curl: 'curl -s http://localhost:28080/mucp/probe/targets',
-      resp: '{"mock":false,"probeIds":["tcp-fingerprint","connector:ssh-connector","connector:database-connector","connector:web-connector","connector:mail-connector"],"targets":[{"category":"web","label":"Web · GitHub","address":"https://github.com","port":443},{"category":"database","label":"Database · 本机 MySQL","address":"127.0.0.1:3306","port":3306}]}'
+      resp: '{"mock":false,"probeIds":["tcp-fingerprint","connector:ssh-connector","connector:database-connector","connector:web-connector","connector:mail-connector"],"targets":[{"category":"web","label":"Web · GitHub","address":"https://github.com","port":443,"credentialHint":"公开页面，探测无需凭证","username":null,"password":null,"scenarioId":"web-basic","params":null},{"category":"database","label":"Database · db4free（MariaDB）","address":"db4free.net:3306","port":3306,"credentialHint":"公共 MySQL/MariaDB 测试机；探测无需凭证，登录需自行注册"},{"category":"ssh","label":"SSH · REBEX 公共测试机","address":"test.rebex.net:22","port":22,"username":"demo","password":"password"},{"category":"mail","label":"Mail · REBEX IMAPS（公开账号）","address":"test.rebex.net:993","port":993,"username":"demo","password":"password","params":"mail.ssl.trust=*"}]}'
     },
     {
-      id: 'probe', method: 'POST', path: '/mucp/probe?address=127.0.0.1:3306', code: '200',
-      desc: '按地址做目录解析 + 指纹探测：返回系统完整信息、认证方式与逐条依据。LIVE 模式先做 TCP 可达性检查，连不通会明确说明，不会把探测器自述当成识别成功。canConnect=true 时才允许填凭证建连。',
+      id: 'probe', method: 'POST', path: '/mucp/probe?address=db4free.net:3306', code: '200',
+      desc: '按地址做目录解析 + 指纹探测：返回系统完整信息、认证方式、探测器原文（fingerprint.raw / rawBanners，页面原样高亮显示）与逐条编号依据。LIVE 模式先做 TCP 可达性检查，连不通会明确说明。canConnect=true 时才允许填凭证建连。',
       params: [['address', 'query', '必填', 'URL 或 host:port']],
-      curl: 'curl -s -X POST "http://localhost:28080/mucp/probe" -d "address=127.0.0.1:3306"',
-      resp: '{"address":"127.0.0.1:3306","host":"127.0.0.1","port":3306,"reachable":false,"success":false,"canConnect":false,"known":true,"system":"mysql","connector":"database-connector","auth":"password","authDescription":"用户名口令（数据库 / SSH 默认）","confidence":0,"error":"连不通：127.0.0.1:3306 无法建立 TCP 连接（ConnectException）","basis":["地址拆出 host=127.0.0.1、port=3306","端口 3306 命中指纹规则 mysql：connector=database-connector，system=mysql，confidence=95","TCP 127.0.0.1:3306 连不通"]}'
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/probe" -d "address=db4free.net:3306"',
+      resp: '{"address":"db4free.net:3306","host":"db4free.net","port":3306,"reachable":true,"success":true,"canConnect":true,"known":true,"system":"mysql","connector":"database-connector","auth":"password","confidence":95,"rawFingerprint":"banner=V 11.8.9-MariaDB-log ... mysql_native_password | MySQL wire handshake | probes[tcp-fingerprint:95,connector:database-connector:90]","fingerprint":{"raw":"banner=V 11.8.9-MariaDB-log ...","rawBanners":["banner=V 11.8.9-MariaDB-log ...","MySQL wire handshake"]},"basis":["① 地址拆出 host=db4free.net、port=3306","② 端口 3306 命中指纹规则 mysql：...","③ 原始指纹 #1（原样）：banner=V 11.8.9-MariaDB-log ...","⑥ 置信度阈值：95 → ≥70，允许改判 connector / system","⑨ 目录校验：database-connector/mysql 是已知系统，允许继续认证"]}'
     },
     {
       id: 'probe-connect', method: 'POST', path: '/mucp/probe/connect', code: '200',
-      desc: '指纹识别成功后用提交的凭证建连；服务端重新探测一次，凭证只活到建连结束。返回 sessionId、认证方案与能力清单。',
-      params: [['address', 'query', '必填', '与探测时相同'], ['username', 'query', '必填', '用户名'], ['password', 'query', '必填', '密码 / 授权码']],
-      curl: 'curl -s -X POST "http://localhost:28080/mucp/probe/connect" -d "address=127.0.0.1:3306&username=demo&password=demo-secret"',
+      desc: '指纹识别成功后用提交的凭证建连；服务端重新探测一次，凭证只活到建连结束。params 可传公共目标自带的可选连接参数（如 Rebex 自签证书 mail.ssl.trust=*）。返回 sessionId、认证方案与能力清单。',
+      params: [['address', 'query', '必填', '与探测时相同'], ['username', 'query', '必填', '用户名'], ['password', 'query', '必填', '密码 / 授权码'], ['params', 'query', '可选', 'key=value&key=value，目标清单自带']],
+      curl: 'curl -s -X POST "http://localhost:28080/mucp/probe/connect" -d "address=test.rebex.net:993&username=demo&password=password&params=mail.ssl.trust=*"',
       resp: '{"success":true,"sessionId":"sess_probe_...","connector":"database-connector","system":"mysql","auth":"password","tokenRef":"tokenref://password/conn_...","credentialRef":"vault://probe/...","capabilities":["query","listTables","describeTable","explain"],"capabilityParams":{"query":["sql","SELECT 1 AS ok"]}}'
     },
     {

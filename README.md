@@ -219,10 +219,15 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 每个板块的「探测结果」和「执行结果」是**两个独立结果框**：`fpProbeResp` / `fpExecResp`、
 `demoProbeResp` / `demoExecResp`，识别依据不会被建连或调用的返回覆盖。
 
-1. **指纹识别**：选四类常见公共地址或输入任意 `host:port`，点「探测」列出端口规则、服务规则、
-   目录字段、探测器证据与可达性；连不通会明确写「连不通」，未知端口显示「未知系统」。
-   返回的 `canConnect=true`（TCP 可达且为已知系统）时才开放凭证输入：填用户名 / 密码「建立连接」，
-   拿到能力清单后用任意参数「调用能力」。
+1. **指纹识别**：四类目标全部是公开可达地址——Web 有 GitHub / Gitee / httpbin Basic，
+   数据库有 db4free.net / mysql.sqlpub.com / sql11.freemysqlhosting.net，SSH 与邮箱有
+   `test.rebex.net:22` / `:993`；清单由接口下发，带凭证提示，也可手输任意 `host:port`。
+   点「探测」后，探测器实际看到的横幅 / 响应头**原样**显示在醒目框 `fpRaw`，例如
+   `banner=SSH-2.0-RebexSSH_8.0.9820`、`banner=V 11.8.9-MariaDB-log ...`、`http.status=200 server=github.com`；
+   不做解析、翻译或重排。判定依据按 ① 地址 ② 端口规则 ③ 原始指纹 ④ 服务规则 ⑤ 探测器结论
+   ⑥ 置信度阈值 ⑦ 目录字段 ⑧ 生效来源 ⑨ 已知系统校验 ⑩ 认证方式编号列出。
+   `canConnect=true` 才开放凭证输入；带公开凭证的目标会自动预填（REBEX `demo/password`），
+   可选 `params` 一并透传（Rebex 自签证书用 `mail.ssl.trust=*`），建连后可用任意参数调用能力。
 2. **场景测试**：八个场景覆盖四大类——Web 五种授权策略（Basic / Token / Form-Cookie / API Key / OAuth2
    密码模式，全部指向应用内 `/demo-site/*` 真实端点）、H2 内存库 JDBC、REBEX 公共 SSH 22 与 IMAPS 993。
    公共地址预设 + 演示凭证，密码输入框右侧可「显示 / 隐藏」，可直接改密码并点「保存演示密码」
@@ -248,8 +253,8 @@ REST 接口：
 | `GET /mucp/endpoints` | 每个端点的生效值 + 字段来源（user / probe / catalog） |
 | `GET /mucp/drivers` | 驱动列表：id / connector / class / source / default |
 | `GET /mucp/fingerprints?port=443` | 端口归属：索引命中或规则命中 |
-| `POST /mucp/probe?address=127.0.0.1:3306` | 指纹探测：系统完整信息、认证方式、判定依据、可达性 |
-| `POST /mucp/probe/connect?address=…&username=…&password=…` | 识别后建连，返回 sessionId 与能力清单 |
+| `POST /mucp/probe?address=db4free.net:3306` | 指纹探测：系统、认证、`fingerprint.raw` 原文、编号依据、`canConnect` |
+| `POST /mucp/probe/connect?address=…&username=…&password=…&params=…` | 识别后建连，返回 sessionId 与能力清单；`params` 为目标自带可选参数 |
 | `POST /mucp/probe/invoke?sessionId=…&capability=…` | 通用能力调用（任意业务参数） |
 | `POST /mucp/demo/password?scenario=web-basic&password=…` | 改演示密码（空值恢复默认） |
 | `POST /mucp/connect?key=github` | 六阶段控制面，返回 sessionId / mcpServer / sources |

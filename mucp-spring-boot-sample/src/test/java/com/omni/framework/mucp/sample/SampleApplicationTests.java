@@ -323,12 +323,27 @@ class SampleApplicationTests {
         Map<String, Object> body = rest.getForObject("/mucp/probe/targets", Map.class);
         List<Map<String, Object>> targets = (List<Map<String, Object>>) body.get("targets");
         Set<String> categories = new HashSet<String>();
+        Set<String> addresses = new HashSet<String>();
         for (Map<String, Object> target : targets) {
             categories.add(String.valueOf(target.get("category")));
-            assertNotNull(target.get("address"));
+            String address = String.valueOf(target.get("address"));
+            addresses.add(address);
+            assertFalse(address.contains("127.0.0.1"), "目标必须是公共地址: " + address);
+            assertFalse(address.contains("localhost"), "目标必须是公共地址: " + address);
             assertTrue(((Number) target.get("port")).intValue() > 0);
+            assertNotNull(target.get("credentialHint"), "每个目标都要说明凭证怎么来: " + address);
+            assertNotNull(target.get("scenarioId"));
         }
         assertTrue(categories.containsAll(java.util.Arrays.asList("web", "database", "ssh", "mail")));
+        assertTrue(addresses.contains("db4free.net:3306"), "数据库类要有公共可测目标");
+        assertTrue(addresses.contains("test.rebex.net:22"), "SSH 类要有公共可测目标");
+        assertTrue(addresses.contains("test.rebex.net:993"), "邮箱类要有公共可测目标");
+        for (Map<String, Object> target : targets) {
+            if ("test.rebex.net:22".equals(target.get("address"))) {
+                assertEquals("demo", target.get("username"));
+                assertEquals("password", target.get("password"));
+            }
+        }
         assertTrue(((List<?>) body.get("probeIds")).contains("tcp-fingerprint"));
     }
 
@@ -336,7 +351,7 @@ class SampleApplicationTests {
     @Test
     void probeExplainsKnownSystemAuthAndFingerprintBasis() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
-        form.add("address", "127.0.0.1:3306");
+        form.add("address", "db4free.net:3306");
         Map<String, Object> result = rest.postForObject("/mucp/probe", form, Map.class);
         assertEquals(Boolean.TRUE, result.get("success"), String.valueOf(result.get("error")));
         assertEquals(Boolean.TRUE, result.get("known"));
@@ -349,13 +364,19 @@ class SampleApplicationTests {
 
         Map<String, Object> fingerprint = (Map<String, Object>) result.get("fingerprint");
         assertEquals("mysql", ((Map<String, Object>) fingerprint.get("portRule")).get("name"));
+        assertNotNull(fingerprint.get("raw"), "探测器原文必须返回给页面原样展示");
+        assertEquals(fingerprint.get("raw"), result.get("rawFingerprint"));
+        assertFalse(((List<?>) fingerprint.get("rawBanners")).isEmpty());
         List<String> basis = (List<String>) result.get("basis");
-        assertTrue(basis.size() >= 4, "依据要覆盖端口、目录、探测器与认证: " + basis);
+        assertTrue(basis.size() >= 8, "依据要覆盖端口、原文、目录、来源与阈值: " + basis);
         boolean authExplained = false;
+        boolean thresholdExplained = false;
         for (String line : basis) {
             if (line.contains("auth=password")) { authExplained = true; }
+            if (line.contains("置信度阈值")) { thresholdExplained = true; }
         }
         assertTrue(authExplained, "认证方式的目录依据应在 basis 中: " + basis);
+        assertTrue(thresholdExplained, "置信度判定规则应在 basis 中: " + basis);
     }
 
     @Test

@@ -226,6 +226,20 @@ input[type=text]:focus,input[type=password]:focus{outline:none; border-color:var
 }
 .basis div{padding:3px 0; border-bottom:1px dashed rgba(120,160,255,.12)}
 .basis div:last-child{border-bottom:none}
+/* 探测到的原始横幅 / 响应头：原样展示，位置醒目，尺寸固定不推动布局 */
+.raw-banner{
+  border:1px solid rgba(56,224,208,.55); border-radius:10px; padding:12px 14px;
+  background:linear-gradient(180deg,rgba(56,224,208,.10),rgba(6,11,22,.85));
+  color:var(--ok); font-family:var(--mono); font-size:13px; line-height:1.7;
+  height:112px; overflow:auto; width:100%; min-width:0; box-sizing:border-box;
+  white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.raw-banner.empty{color:var(--text-dim); border-color:var(--line); background:rgba(6,11,22,.7)}
+.raw-label{
+  display:inline-block; font-size:11px; letter-spacing:.08em; color:var(--cyan);
+  border:1px solid rgba(56,224,208,.4); border-radius:999px; padding:2px 9px; margin-bottom:6px;
+  font-family:var(--mono);
+}
 select{
   width:100%; padding:9px 12px; border-radius:9px; border:1px solid var(--line-strong);
   background:#060b16; color:var(--text); font-family:var(--mono); font-size:13px;
@@ -345,8 +359,14 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
           <p class="demo-hint" id="fpHint">选择公共地址或输入任意 host:port 后点「探测」。</p>
         </div>
         <div>
-          <div class="sub-h" style="margin-top:0">判定依据</div>
-          <div class="basis" id="fpBasis">探测后逐条列出：端口规则、服务规则、目录字段、探测器证据与可达性。</div>
+          <div class="sub-h" style="margin-top:0">
+            探测到的原始指纹字符串（原样）
+            <span class="raw-label" id="fpRawCount">RAW · 等待探测</span>
+          </div>
+          <pre id="fpRaw" class="raw-banner empty">探测器实际看到的横幅 / 响应头会原样显示在这里，不做解析、翻译或重排。</pre>
+
+          <div class="sub-h">判定依据</div>
+          <div class="basis" id="fpBasis">探测后逐条列出：端口规则、原始字符串、服务规则、目录字段、字段来源、置信度阈值与可达性。</div>
 
           <div class="sub-h">① 探测结果（系统 / 认证 / 依据）</div>
           <div class="code-head"><span class="dot"></span>probe · application/json

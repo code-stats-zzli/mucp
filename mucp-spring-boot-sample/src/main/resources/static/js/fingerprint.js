@@ -8,6 +8,7 @@
   var fpSession = null;
   var fpCanConnect = false;
   var fpCapParams = {};
+  var fpSelectedTarget = null;
   var fpTabsEl = document.getElementById('fpTabs');
   var fpExamplesEl = document.getElementById('fpExamples');
   var fpAddressEl = document.getElementById('fpAddress');
@@ -15,6 +16,8 @@
   var fpResetBtn = document.getElementById('fpResetBtn');
   var fpSummaryEl = document.getElementById('fpSummary');
   var fpBasisEl = document.getElementById('fpBasis');
+  var fpRawEl = document.getElementById('fpRaw');
+  var fpRawCountEl = document.getElementById('fpRawCount');
   var fpProbeRespEl = document.getElementById('fpProbeResp');
   var fpExecRespEl = document.getElementById('fpExecResp');
   var fpCredEl = document.getElementById('fpCred');
@@ -51,12 +54,16 @@
     U.result(fpProbeRespEl, '选择地址后点「探测」。');
     U.result(fpExecRespEl, '连接成功后点「调用能力」。');
     fpSummaryEl.innerHTML = '';
-    fpBasisEl.textContent = '探测后逐条列出：端口规则、服务规则、目录字段、探测器证据与可达性。';
+    fpBasisEl.textContent = '探测后逐条列出：端口规则、原始字符串、服务规则、目录字段、字段来源、置信度阈值与可达性。';
+    fpRawEl.className = 'raw-banner empty';
+    fpRawEl.textContent = '探测器实际看到的横幅 / 响应头会原样显示在这里，不做解析、翻译或重排。';
+    fpRawCountEl.textContent = 'RAW · 等待探测';
     fpHintEl.textContent = '选择公共地址或输入任意 host:port 后点「探测」。';
   }
 
   function fpSelect(category) {
     fpCategory = category;
+    fpSelectedTarget = null;
     fpClear();
     Array.prototype.forEach.call(fpTabsEl.children, function (tab) {
       tab.classList.toggle('active', tab.getAttribute('data-id') === category);
@@ -67,8 +74,15 @@
       var chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'chip';
-      chip.textContent = t.label + ' · ' + t.address;
-      chip.addEventListener('click', function () { fpAddressEl.value = t.address; });
+      chip.textContent = t.label + ' · ' + t.address
+        + (t.username ? ' · ' + t.username + '/' + t.password : '');
+      chip.title = t.credentialHint || '';
+      chip.addEventListener('click', function () {
+        fpSelectedTarget = t;
+        fpAddressEl.value = t.address;
+        if (t.username) { fpUserEl.value = t.username; fpPassEl.value = t.password; }
+        fpHintEl.textContent = (t.credentialHint || '') + ' 点「探测」开始。';
+      });
       fpExamplesEl.appendChild(chip);
     });
     var first = null;
@@ -82,9 +96,12 @@
 
   /* 场景页改过的演示密码，指纹页也跟着用；两个模块各自取数，不依赖加载顺序。 */
   function credentialForCategory() {
+    /* 场景 id 是 web-basic 等五种授权，指纹分类只有 web，这里做一次显式映射。 */
+    var scenarioId = { web: 'web-basic', database: 'database', ssh: 'ssh', mail: 'mail' }[fpCategory]
+      || fpCategory;
     var found = null;
     (window.MucpScenarioData ? window.MucpScenarioData.scenarios : []).forEach(function (s) {
-      if (s.id === fpCategory) { found = s; }
+      if (s.id === scenarioId) { found = s; }
     });
     return found;
   }
@@ -123,11 +140,29 @@
     U.result(fpProbeRespEl, '探测中…', true);
     fpResetZones();
     fpSummaryEl.innerHTML = '';
+    fpRawEl.className = 'raw-banner empty';
+    fpRawEl.textContent = '探测中…';
+    fpRawCountEl.textContent = 'RAW · 读取中';
     U.post('/mucp/probe', U.form([['address', fpAddressEl.value.trim()]]))
       .then(function (res) {
         var d = U.json(res);
         fpPaint('探测 ' + fpAddressEl.value.trim(), d || res.text, false);
         if (!d) { return; }
+
+        /* 探测器原话单独高亮框原样展示：不解析、不翻译、不重排。 */
+        var raw = (d.fingerprint && d.fingerprint.raw) || d.rawFingerprint;
+        if (raw) {
+          fpRawEl.className = 'raw-banner';
+          fpRawEl.textContent = raw;
+          var signals = (d.fingerprint && d.fingerprint.rawBanners) || [];
+          fpRawCountEl.textContent = 'RAW · ' + signals.length + ' 段原文';
+        } else {
+          fpRawEl.className = 'raw-banner empty';
+          fpRawEl.textContent = '（探测器没有拿到横幅 / 响应头原文）'
+            + (d.error ? '\n原因：' + d.error : '');
+          fpRawCountEl.textContent = 'RAW · 无原文';
+        }
+
         fpSummaryEl.innerHTML =
           fpBadge(d.reachable ? 'ok' : 'err', d.reachable ? '可达' : '连不通')
           + fpBadge(d.known ? 'ok' : 'warn', d.system || '未知系统')
@@ -143,7 +178,10 @@
           ? d.canConnect === true
           : (d.reachable === true && d.success === true && d.known === true);
         if (fpCanConnect) {
-          var preset = credentialForCategory();
+          /* 公共目标自带公开凭证时优先；否则用场景页的演示凭证。 */
+          var preset = (fpSelectedTarget && fpSelectedTarget.username)
+            ? { username: fpSelectedTarget.username, password: fpSelectedTarget.password }
+            : credentialForCategory();
           if (preset) {
             fpUserEl.value = preset.username || '';
             fpPassEl.value = preset.password || '';
@@ -170,7 +208,8 @@
     U.post('/mucp/probe/connect', U.form([
       ['address', fpAddressEl.value.trim()],
       ['username', fpUserEl.value],
-      ['password', fpPassEl.value]
+      ['password', fpPassEl.value],
+      ['params', fpSelectedTarget ? (fpSelectedTarget.params || '') : '']
     ]))
       .then(function (res) {
         var d = U.json(res);
