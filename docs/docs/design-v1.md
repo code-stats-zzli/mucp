@@ -250,7 +250,7 @@ endpoints:
 > 见 [`walkthrough-v1.md`](walkthrough-v1.md)。
 
 ```bash
-mvn -o test                     # 41 个测试：目录模型 17 + 运行时 17 + 示例 7
+mvn -o test                     # 83 个测试：核心 67 + 示例 16
 # 纯 Java：内置目录 + 演示端点，四类各跑一遍 connect + invoke
 mvn -o package -DskipTests && java -jar mucp/target/mucp-1.0.0-exec.jar --brief
 # Spring Boot：四大类全配 + 覆盖示例 + 审计落库（默认 H2）

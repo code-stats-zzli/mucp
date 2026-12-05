@@ -35,7 +35,7 @@ mucp:
   # overlay-config: file:./config/mucp-extra.yml   # 可选：额外的目录文件
 
   runtime:
-    mock: true
+    mock: false
     requestTimeoutMs: 5000
     sessionTtlMinutes: 30
     mcpServer: "mcp://mucp/local"

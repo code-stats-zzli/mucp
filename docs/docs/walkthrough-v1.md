@@ -853,14 +853,14 @@ MucpRuntime runtime = MucpRuntime.create(config);   // 自建两张注册表
 ## 15. 怎么自己复现这篇文档
 
 ```bash
-# 1) 全量测试（41 个）
+# 1) 全量测试（83 个：核心 67 + 示例 16）
 mvn -o test
 
 # 2) 纯 Java：内置目录 + 演示端点
 mvn -o package -DskipTests
 java -jar mucp/target/mucp-1.0.0-exec.jar --brief
 
-# 3) Spring Boot 示例（默认 H2，Mock 全流程）
+# 3) Spring Boot 示例（默认 H2；mock 由 application.yml 决定，集成测试固定 mock=true）
 mvn -pl mucp-spring-boot-sample spring-boot:run
 
 # 4) 对着接口看"配置 → 生效值"
@@ -871,7 +871,46 @@ curl "http://127.0.0.1:28080/mucp/fingerprints?port=443"
 curl -X POST "http://127.0.0.1:28080/mucp/connect?key=github"
 curl -X POST "http://127.0.0.1:28080/mucp/invoke/github?capability=fetchPage&url=https://github.com/dashboard"
 curl http://127.0.0.1:28080/mucp/audit
+
+# 5) 演示页：密码显示/修改、探测、识别后建连与通用调用
+curl -X POST -d "scenario=web&password=my-own-secret" http://127.0.0.1:28080/mucp/demo/password
+curl http://127.0.0.1:28080/mucp/probe/targets
+curl -X POST -d "address=127.0.0.1:3306" http://127.0.0.1:28080/mucp/probe
+curl -X POST -d "address=127.0.0.1:3306&username=demo&password=secret" \
+  http://127.0.0.1:28080/mucp/probe/connect
+curl -X POST -d "sessionId=<上一步返回>&capability=query&sql=SELECT+1" \
+  http://127.0.0.1:28080/mucp/probe/invoke
 ```
 
 想看真实协议交互，把 `application.yml` 里的 `mucp.runtime.mock` 改成 `false`，
-并为对应 `credentials.<key>.secret` 提供真实值（示例用 `${MUCP_*_PASSWORD:}` 占位）。
+并为对应 `credentials.<key>.secret` 提供真实值。
+
+## 16. 演示页的探测为什么不会把"连不通"说成识别成功
+
+`POST /mucp/probe` 的顺序是：**地址拆分 → 目录解析（RESOLVE）→ TCP 可达性 → 指纹探测（PROBE）→ 合并事实 → 生成依据**。
+
+关键点在 TCP 可达性这一步。探测器里的连接器自述（如 `DatabaseConnector.probe`）在非 mock 模式下也会给出
+"这是 MySQL wire"的结论，但它只是自述、不代表对端真的在；所以服务层先做一次带超时的 TCP connect：
+
+```json
+{
+  "address": "127.0.0.1:3306",
+  "reachable": false,
+  "success": false,
+  "known": true,
+  "system": "mysql",
+  "auth": "password",
+  "error": "连不通：127.0.0.1:3306 无法建立 TCP 连接（ConnectException）",
+  "basis": [
+    "端口 3306 命中指纹规则 mysql：connector=database-connector，system=mysql，confidence=95",
+    "目录 connectors.database-connector.systems.mysql：protocol=mysql，auth=password，mucpDriver=database-driver",
+    "TCP 127.0.0.1:3306 连不通；系统信息仅来自目录推测，不代表已建立连接"
+  ]
+}
+```
+
+也就是说：**目录可以给"像谁"，只有连通 + 指纹证据才能给"就是谁"**。
+未知端口（如 23456）在 RESOLVE 就失败，页面统一显示「未知系统」并给出错误原因；
+未建模端口（如 6379）则读 `fingerprints.unsupported` 的明确提示。
+识别成功后 `POST /mucp/probe/connect` 会**重新探测一次**，避免页面传回被篡改的结论，
+凭证只活到建连结束；随后 `POST /mucp/probe/invoke` 用 sessionId + 任意 capability + 任意业务参数调用。

@@ -23,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 端到端验证：上层覆盖、五种驱动来源、REST connect + invoke + 审计落库。 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "mucp.runtime.mock=true")
 @ActiveProfiles("h2")
 class SampleApplicationTests {
 
@@ -240,10 +241,10 @@ class SampleApplicationTests {
     @Test
     void demoRunAuthenticatesAndReturnsDataForFourFamilies() {
         String[][] cases = {
-                {"web", "user", "passwd", "fetchPage"},
-                {"database", "demo", "mucp123", "query"},
-                {"ssh", "demo", "password", "exec"},
-                {"mail", "demo@163.com", "mucp-auth-code", "listMessages"}
+                {"web", "user", "demo-secret-web", "fetchPage"},
+                {"database", "demo", "demo-secret-db", "query"},
+                {"ssh", "demo", "demo-secret-ssh", "exec"},
+                {"mail", "demo@163.com", "demo-secret-mail", "listMessages"}
         };
         for (String[] item : cases) {
             MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
@@ -263,15 +264,136 @@ class SampleApplicationTests {
     }
 
     @Test
-    void demoRunRejectsWrongPasswordWithoutBuildingSession() {
+    void demoRunRejectsMissingCredentialsWithoutBuildingSession() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
         form.add("scenario", "web");
         form.add("username", "user");
-        form.add("password", "wrong-password");
 
         Map<String, Object> result = rest.postForObject("/mucp/demo/run", form, Map.class);
         assertEquals(Boolean.FALSE, result.get("success"));
-        assertTrue(String.valueOf(result.get("error")).contains("演示账号校验失败"));
+        assertTrue(String.valueOf(result.get("error")).contains("用户名和密码"));
         assertFalse(result.containsKey("sessionId"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void demoPasswordCanBeChangedAndReset() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("scenario", "web");
+        form.add("password", "my-own-secret");
+        Map<String, Object> changed = rest.postForObject("/mucp/demo/password", form, Map.class);
+        assertEquals(Boolean.TRUE, changed.get("success"));
+        assertEquals("my-own-secret", changed.get("password"));
+
+        Map<String, Object> scenarios = rest.getForObject("/mucp/demo/scenarios", Map.class);
+        List<Map<String, Object>> items = (List<Map<String, Object>>) scenarios.get("scenarios");
+        Map<String, Object> web = items.get(0);
+        assertEquals("my-own-secret", web.get("password"));
+        assertEquals(Boolean.TRUE, web.get("passwordEditable"));
+
+        // 改过的密码直接参与建连，不再被内置值拦截
+        MultiValueMap<String, String> run = new LinkedMultiValueMap<String, String>();
+        run.add("scenario", "web");
+        run.add("username", "user");
+        run.add("password", "my-own-secret");
+        Map<String, Object> result = rest.postForObject("/mucp/demo/run", run, Map.class);
+        assertEquals(Boolean.TRUE, result.get("success"), String.valueOf(result.get("error")));
+        assertFalse(String.valueOf(result).contains("my-own-secret"), "密码不得出现在返回结果里");
+
+        MultiValueMap<String, String> reset = new LinkedMultiValueMap<String, String>();
+        reset.add("scenario", "web");
+        reset.add("password", "");
+        Map<String, Object> restored = rest.postForObject("/mucp/demo/password", reset, Map.class);
+        assertEquals("passwd", restored.get("password"));
+        assertEquals(Boolean.TRUE, restored.get("reset"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void probeTargetsCoverFourFamiliesWithPorts() {
+        Map<String, Object> body = rest.getForObject("/mucp/probe/targets", Map.class);
+        List<Map<String, Object>> targets = (List<Map<String, Object>>) body.get("targets");
+        Set<String> categories = new HashSet<String>();
+        for (Map<String, Object> target : targets) {
+            categories.add(String.valueOf(target.get("category")));
+            assertNotNull(target.get("address"));
+            assertTrue(((Number) target.get("port")).intValue() > 0);
+        }
+        assertTrue(categories.containsAll(java.util.Arrays.asList("web", "database", "ssh", "mail")));
+        assertTrue(((List<?>) body.get("probeIds")).contains("tcp-fingerprint"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void probeExplainsKnownSystemAuthAndFingerprintBasis() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("address", "127.0.0.1:3306");
+        Map<String, Object> result = rest.postForObject("/mucp/probe", form, Map.class);
+        assertEquals(Boolean.TRUE, result.get("success"), String.valueOf(result.get("error")));
+        assertEquals(Boolean.TRUE, result.get("known"));
+        assertEquals("mysql", result.get("system"));
+        assertEquals("database-connector", result.get("connector"));
+        assertEquals("password", result.get("auth"));
+        assertNotNull(result.get("authDescription"));
+        assertTrue(((List<?>) result.get("capabilities")).contains("query"));
+
+        Map<String, Object> fingerprint = (Map<String, Object>) result.get("fingerprint");
+        assertEquals("mysql", ((Map<String, Object>) fingerprint.get("portRule")).get("name"));
+        List<String> basis = (List<String>) result.get("basis");
+        assertTrue(basis.size() >= 4, "依据要覆盖端口、目录、探测器与认证: " + basis);
+        boolean authExplained = false;
+        for (String line : basis) {
+            if (line.contains("auth=password")) { authExplained = true; }
+        }
+        assertTrue(authExplained, "认证方式的目录依据应在 basis 中: " + basis);
+    }
+
+    @Test
+    void probeReportsUnknownAndUnreachableClearly() {
+        MultiValueMap<String, String> unknown = new LinkedMultiValueMap<String, String>();
+        unknown.add("address", "127.0.0.1:23456");
+        Map<String, Object> unknownResult = rest.postForObject("/mucp/probe", unknown, Map.class);
+        assertEquals(Boolean.FALSE, unknownResult.get("known"));
+        assertEquals("未知系统", unknownResult.get("system"));
+        assertNotNull(unknownResult.get("basis"));
+
+        Map<String, Object> redis = rest.getForObject("/mucp/fingerprints?port=6379", Map.class);
+        assertNotNull(redis.get("unsupported"), "未建模服务仍由目录给出明确提示");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void genericProbeConnectAndInvokeAcrossFamilies() {
+        String[][] cases = {
+                {"127.0.0.1:3306", "query", "sql=SELECT 1 AS ok"},
+                {"127.0.0.1:22", "exec", "command=echo+ok"},
+                {"imap.163.com:993", "listMessages", "folder=INBOX&limit=5"},
+                {"https://github.com", "fetchPage", "url=https://github.com"}
+        };
+        for (String[] item : cases) {
+            MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+            form.add("address", item[0]);
+            form.add("username", "demo");
+            form.add("password", "demo-secret");
+            Map<String, Object> connected = rest.postForObject("/mucp/probe/connect", form, Map.class);
+            assertEquals(Boolean.TRUE, connected.get("success"), item[0] + " " + connected.get("error"));
+            String sessionId = String.valueOf(connected.get("sessionId"));
+            assertTrue(((List<?>) connected.get("capabilities")).contains(item[1]));
+
+            MultiValueMap<String, String> invocation = new LinkedMultiValueMap<String, String>();
+            invocation.add("sessionId", sessionId);
+            invocation.add("capability", item[1]);
+            for (String pair : item[2].split("&")) {
+                int eq = pair.indexOf('=');
+                invocation.add(pair.substring(0, eq), pair.substring(eq + 1));
+            }
+            Map<String, Object> called = rest.postForObject("/mucp/probe/invoke", invocation, Map.class);
+            assertEquals(Boolean.TRUE, called.get("success"), item[0] + " " + called.get("error"));
+            assertEquals(item[1], called.get("capability"));
+
+            MultiValueMap<String, String> close = new LinkedMultiValueMap<String, String>();
+            close.add("sessionId", sessionId);
+            assertEquals(Boolean.TRUE, rest.postForObject("/mucp/probe/close", close, Map.class).get("closed"));
+        }
     }
 }

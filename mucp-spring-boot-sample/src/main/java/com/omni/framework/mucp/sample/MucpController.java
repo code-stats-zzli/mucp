@@ -12,6 +12,7 @@ import com.omni.framework.mucp.message.CapabilityInvocation;
 import com.omni.framework.mucp.message.MucpSession;
 import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.sample.service.DemoScenarioService;
+import com.omni.framework.mucp.sample.service.FingerprintProbeService;
 import com.omni.framework.mucp.sample.service.MucpCapabilityService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,17 +45,19 @@ public class MucpController {
     private final DriverRegistry driverRegistry;
     private final MucpCapabilityService capabilityService;
     private final DemoScenarioService demoScenarioService;
+    private final FingerprintProbeService fingerprintProbeService;
     private final JdbcTemplate jdbc;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
 
     public MucpController(MucpSessionBuilder sessionBuilder, MucpConfig config, DriverRegistry driverRegistry,
                           MucpCapabilityService capabilityService, DemoScenarioService demoScenarioService,
-                          JdbcTemplate jdbc) {
+                          FingerprintProbeService fingerprintProbeService, JdbcTemplate jdbc) {
         this.sessionBuilder = sessionBuilder;
         this.config = config;
         this.driverRegistry = driverRegistry;
         this.capabilityService = capabilityService;
         this.demoScenarioService = demoScenarioService;
+        this.fingerprintProbeService = fingerprintProbeService;
         this.jdbc = jdbc;
     }
 
@@ -273,6 +276,52 @@ public class MucpController {
     @PostMapping("/mucp/demo/close")
     public Map<String, Object> demoClose(@RequestParam String scenario) {
         return demoScenarioService.close(scenario);
+    }
+
+    /** 改演示密码：空 password 恢复内置默认值。仅供演示页使用。 */
+    @PostMapping("/mucp/demo/password")
+    public Map<String, Object> demoPassword(@RequestParam String scenario,
+                                            @RequestParam(required = false) String password) {
+        return demoScenarioService.setPassword(scenario, password);
+    }
+
+    // ===== 指纹识别：公共目标 → 探测 → 凭证建连 → 通用能力调用 =====
+
+    /** 四类常见公共地址与端口，页面从接口读取。 */
+    @GetMapping("/mucp/probe/targets")
+    public Map<String, Object> probeTargets() {
+        return fingerprintProbeService.targets();
+    }
+
+    /** 探测：目录解析 + 指纹证据 + 可达性，返回完整系统信息与逐条依据。 */
+    @PostMapping("/mucp/probe")
+    public Map<String, Object> probe(@RequestParam String address) {
+        return fingerprintProbeService.probe(address);
+    }
+
+    /** 探测成功后用提交的凭证建连，返回 sessionId 与连接器声明的能力。 */
+    @PostMapping("/mucp/probe/connect")
+    public Map<String, Object> probeConnect(@RequestParam String address,
+                                            @RequestParam(required = false) String username,
+                                            @RequestParam(required = false) String password) {
+        return fingerprintProbeService.connect(address, username, password);
+    }
+
+    /** 通用能力调用：sessionId + capability + 任意业务参数。 */
+    @PostMapping("/mucp/probe/invoke")
+    public Map<String, Object> probeInvoke(@RequestParam String sessionId,
+                                           @RequestParam String capability,
+                                           @RequestParam Map<String, String> allParams) {
+        Map<String, String> params = new LinkedHashMap<String, String>(allParams);
+        params.remove("sessionId");
+        params.remove("capability");
+        return fingerprintProbeService.invoke(sessionId, capability, params);
+    }
+
+    /** 关闭探测页建立的会话。 */
+    @PostMapping("/mucp/probe/close")
+    public Map<String, Object> probeClose(@RequestParam String sessionId) {
+        return fingerprintProbeService.close(sessionId);
     }
 
     // ===== 四类语义化能力接口：控制器只解析参数并格式化响应 =====

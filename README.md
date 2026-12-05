@@ -185,8 +185,8 @@ builder.sessionManager().closeAll();
 两条调用路径最终是同一条：`session.invoke(...)` 内部走 `connection.statement().invoke(...)`；
 管理器上没有 `invoke(id, ...)` 与 `connection(id)`，避免同一动作分叉。
 
-**默认 `mock=false`（LIVE）**。内置演示配置 `mucp-default.yml` 与 sample 的 `application.yml`
-显式开启 `mock: true`，所以演示开箱不联网；自己的生产配置保持默认即可：
+**默认 `mock=false`（LIVE）**：真实登录（Web）或真实建连（DB/SSH/Mail）。想无账号跑通演示，把
+`mucp.runtime.mock` 设为 `true`（集成测试固定用 true，与开发配置无关）：
 
 ```java
 config.runtime().setMock(false);   // LIVE：真实登录（Web）或真实建连（DB/SSH/Mail）
@@ -212,10 +212,18 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 
 业务库只用来演示 starter 与真实 `DataSource` 共存（`@DependsOnDatabaseInitialization` + `schema-h2.sql` 建审计表），和 MUCP 自己的端点配置无关。
 
-启动后打开 `http://localhost:28080/`，页面顶部的「四类场景测试」提供 Web / 数据库 / SSH / 邮箱：
-每个场景带常见公共地址预设和演示账号，输入用户名密码点「认证并调用」，服务端会校验演示账号、
-把密码作为一次性凭证注入，走完整建连与授权骨架，再返回授权摘要和能力数据。
-对应接口是 `GET /mucp/demo/scenarios` 与 `POST /mucp/demo/run`；明文密码不进 URL、不进返回结果、不写审计。
+启动后打开 `http://localhost:28080/`，页面有两个可操作区：
+
+1. **四类场景测试**：Web / 数据库 / SSH / 邮箱，公共地址预设 + 演示凭证。密码输入框右侧可「显示 / 隐藏」，
+   可直接改密码并点「保存演示密码」（空值恢复默认）；「认证并调用」用本次提交的凭证走完整建连骨架。
+   「探测」按钮只跑目录解析 + 指纹识别，返回系统、协议、认证方式与逐条依据，不建连。
+2. **指纹识别**：选四类常见公共地址或输入任意 `host:port`，点「探测」列出端口规则、服务规则、
+   目录字段、探测器证据与可达性；连不通会明确写「连不通」，未知端口显示「未知系统」。
+   识别成功且需要凭证时填用户名 / 密码「建立连接」，拿到能力清单后用任意参数「调用能力」。
+
+对应接口：`GET /mucp/demo/scenarios`、`POST /mucp/demo/password`、`POST /mucp/demo/run`、
+`GET /mucp/probe/targets`、`POST /mucp/probe`、`POST /mucp/probe/connect`、
+`POST /mucp/probe/invoke`、`POST /mucp/probe/close`。明文密码不进 URL、不进返回结果、不写审计。
 
 示例配置（`application.yml`）是 v1 的完整样本：四大类连接器都配、数据库给了 Oracle / MySQL / PostgreSQL 三种版本段、其他各一个示例、覆盖项与驱动各一个示例、8 个端点覆盖"只写 system"到"只给 URL"四种粒度。
 
@@ -227,6 +235,10 @@ REST 接口：
 | `GET /mucp/endpoints` | 每个端点的生效值 + 字段来源（user / probe / catalog） |
 | `GET /mucp/drivers` | 驱动列表：id / connector / class / source / default |
 | `GET /mucp/fingerprints?port=443` | 端口归属：索引命中或规则命中 |
+| `POST /mucp/probe?address=127.0.0.1:3306` | 指纹探测：系统完整信息、认证方式、判定依据、可达性 |
+| `POST /mucp/probe/connect?address=…&username=…&password=…` | 识别后建连，返回 sessionId 与能力清单 |
+| `POST /mucp/probe/invoke?sessionId=…&capability=…` | 通用能力调用（任意业务参数） |
+| `POST /mucp/demo/password?scenario=web&password=…` | 改演示密码（空值恢复默认） |
 | `POST /mucp/connect?key=github` | 六阶段控制面，返回 sessionId / mcpServer / sources |
 | `POST /mucp/invoke/{key}?capability=fetchPage` | 数据面能力 |
 | `GET /mucp/web/fetch` `GET /mucp/db/query` `GET /mucp/ssh/exec` `GET /mucp/mail/list` | 四类语义化接口（自动 connect） |
@@ -305,16 +317,17 @@ docs/
 mvn -o test
 ```
 
-65 个测试全绿：
+83 个测试全绿：
 
 - `CatalogModelTest`（17）：目录完整性、驱动绑定与唯一性、端口冲突、逐字段覆盖、版本段选类、URL 反推、指纹消歧、unsupported 提示。
 - `JdbcStyleFacadeTest`（8）：JDBC 式一行 `build(url)`、裸端点推断、凭证引用、会话复用与关闭。
-- `MucpCoreTest`（25）：四类全流程、驱动注册与来源、download 完整性、明文凭证拒绝、能力调用、会话生命周期、
+- `MucpCoreTest`（35）：四类全流程、驱动注册与来源、download 完整性、明文凭证拒绝、能力调用、会话生命周期、
   事实 → URL 单一转换、业务参数与路径透传、运行时选项不进 URL、授权策略按 id 取用、
   编排层不预加载驱动类、覆写单个阶段不改流程顺序。
 - `EndpointFactsMergeTest`（4）：置信度 90 改判连接器、置信度 50 只补版本、显式连接器不被覆盖、未知型号视为不表态。
 - `ModuleAssemblyTest`（3）：四个连接器域被 ServiceLoader 发现、先并入连接器再绑定驱动、校验幂等。
-- `SampleApplicationTests`（8）：上层覆盖生效、五种驱动来源共存、端点启动期解析、指纹覆盖、四类 connect + invoke、语义接口与审计落库。
+- `SampleApplicationTests`（16）：上层覆盖、五种驱动来源、端点启动期解析、指纹覆盖、四类 connect + invoke、
+  语义接口与审计、演示密码改写、公共目标清单、探测成功 / 未知 / 连不通、通用探测建连与调用。
 
 ## 10. 已知边界
 
