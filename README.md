@@ -9,6 +9,7 @@
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
 - 配置与驱动模型：[docs/docs/design-v1.md](docs/docs/design-v1.md)（v1 的权威说明）
 - **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/docs/walkthrough-v1.md](docs/docs/walkthrough-v1.md)
+- **v2 演进设计（四层模型 / 兼容契约 / SSO 与验证码完整流程）**：[docs/docs/design-v2.md](docs/docs/design-v2.md)（可评审稿，尚未实现）
 
 ---
 
@@ -324,6 +325,7 @@ docs/
   docs/design-v3.md                 # v3 演进决策与落地记录（§13 驱动骨架、§15 连接器模板）
   docs/connector-interface.md       # Connector v3.3 契约（七步模板与钩子）
   docs/extension-points.md          # 现有扩展点 + 后续路线（Observability / DataRef / 版本化）
+  docs/design-v2.md                 # v2 演进设计（四层模型 / 兼容契约 / 多种认证完整流程 / 迁移计划，可评审稿）
   docs/security.md                  # 安全边界
   schemas/                          # 消息与清单 schema
   examples/                         # 四类连接器的 manifest 示例

@@ -69,6 +69,7 @@ docs/
     architecture.md         # 架构说明
     connector-interface.md  # 连接器接口契约
     extension-points.md     # 现有扩展点与后续路线
+    design-v2.md            # v2 演进设计：四层模型 / 兼容契约 / 多种认证流程 / 迁移计划（可评审稿）
     security.md             # 安全与治理边界
     code-stats-case.md      # CodeStats 实证映射
   schemas/
