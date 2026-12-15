@@ -7,9 +7,9 @@
 - 状态：**v1.0.0（正式版）**
 - 提议者：zhouzuoli
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
-- 配置与驱动模型：[docs/docs/design-v1.md](docs/docs/design-v1.md)（v1 的权威说明）
-- **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/docs/walkthrough-v1.md](docs/docs/walkthrough-v1.md)
-- **v2 演进设计（四层模型 / 兼容契约 / SSO 与验证码完整流程）**：[docs/docs/design-v2.md](docs/docs/design-v2.md)（可评审稿，尚未实现）
+- 配置与驱动模型：[docs/v1/design-v1.md](docs/v1/design-v1.md)（v1 的权威说明）
+- **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/v1/walkthrough-v1.md](docs/v1/walkthrough-v1.md)
+- **v2 演进设计（四层模型 / 兼容契约 / SSO 与验证码完整流程）**：[docs/v2/design-v2.md](docs/v2/design-v2.md)（可评审稿，尚未实现）
 
 ---
 
@@ -318,15 +318,18 @@ mucp/                               # 核心：Runtime 六层 + 四类连接器 
 mucp-spring-boot-starter/           # 自动装配：RuntimeConfig / ConnectorRegistry / DriverRegistry / MucpRuntime
 mucp-spring-boot-sample/            # 可运行示例：四大类配置 + 覆盖示例 + REST + 审计
 docs/
-  docs/design-v1.md                 # v1 配置与驱动模型（权威）
-  docs/walkthrough-v1.md            # 运行时全链路：配置怎么加载、连接怎么建立
-  docs/SPEC-MUCP.md                 # 协议规范
-  docs/architecture.md              # 完整架构设计（组件地图 / 对象模型 / 七阶段 + SETTLE / 两条骨架 / 扩展指南）
-  docs/design-v3.md                 # v3 演进决策与落地记录（§13 驱动骨架、§15 连接器模板）
-  docs/connector-interface.md       # Connector v3.3 契约（七步模板与钩子）
-  docs/extension-points.md          # 现有扩展点 + 后续路线（Observability / DataRef / 版本化）
-  docs/design-v2.md                 # v2 演进设计（四层模型 / 兼容契约 / 多种认证完整流程 / 迁移计划，可评审稿）
-  docs/security.md                  # 安全边界
+  v1/                               # v1 产品线：当前已实现的代码与历史设计稿
+    design-v1.md                    # v1 配置与驱动模型（权威）
+    walkthrough-v1.md               # 运行时全链路：配置怎么加载、连接怎么建立
+    design-v3.md                    # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
+  v2/                               # v2 架构代际：尚未实现的演进设计
+    design-v2.md                    # 四层模型 / 兼容契约 / 多种认证完整流程 / 迁移计划（可评审稿）
+  docs/                             # 与版本无关的通用文档（描述当前代码）
+    SPEC-MUCP.md                    # 协议规范
+    architecture.md                 # 完整架构设计（组件地图 / 对象模型 / 七阶段 + SETTLE / 两条骨架 / 扩展指南）
+    connector-interface.md          # Connector v3.3 契约（七步模板与钩子）
+    extension-points.md             # 现有扩展点 + 后续路线（Observability / DataRef / 版本化）
+    security.md                     # 安全边界
   schemas/                          # 消息与清单 schema
   examples/                         # 四类连接器的 manifest 示例
 ```

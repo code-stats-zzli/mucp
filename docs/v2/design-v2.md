@@ -1,9 +1,9 @@
 # MUCP v2 设计：从"一次登录一条连接"到身份 / 会话 / 资源 / 能力四层模型
 
-> 文档状态：可评审稿（非实现）。基准：`master` 分支当前 v1.1.0 代码（`AbstractDriver` 四步 final 骨架、
-> `AbstractConnector` 七步 final 骨架、401 重试 / 403 直败、`AuthStrategy.login → AuthState`、
-> `MucpConnection.sessionId()` DAG）。最后更新：2026-12-15。
-> 与现有文档分工：`architecture.md` 描述 v1"现在怎么工作"，本文描述 v2"演进到什么结构、怎么兼容、认证流程怎么走"。
+> 文档状态：可评审稿（非实现）。基准：`master` 分支当前 v1.1.0 代码（`AbstractDriver` 四步 final 骨架、  
+> `AbstractConnector` 七步 final 骨架、401 重试 / 403 直败、`AuthStrategy.login → AuthState`、  
+> `MucpConnection.sessionId()` DAG）。最后更新：2026-12-15。  
+> 与现有文档分工：`architecture.md` 描述 v1"现在怎么工作"，本文描述 v2"演进到什么结构、怎么兼容、认证流程怎么走"。  
 > 本文所有接口签名为**设计草案**（Java 8 语法），落地前需经评审冻结。
 
 ---
@@ -12,24 +12,24 @@
 
 v2 不是给 v1 打补丁，而是把 v1 里挤在"连接"一个对象里的四个概念拆开：
 
-| v1 里挤在一起 | v2 拆成 |
-|---|---|
+| v1 里挤在一起                  | v2 拆成                                                                    |
+| ------------------------- | ------------------------------------------------------------------------ |
 | 连接 = 身份 + 授权态 + 原生句柄 + 会话 | `Principal`（身份） / `SecurityContext`（授权态） / `Lease`（句柄租约） / `Session`（会话） |
-| `login()` 一次调用 = 认证 | `AuthFlow` 五阶段状态机（可挂起、可跨请求、可多步） |
-| `Map→Map` 同步结果 | `CapabilityDescriptor` + `Result`（sync / stream / async）+ `DataRef` |
+| `login()` 一次调用 = 认证       | `AuthFlow` 五阶段状态机（可挂起、可跨请求、可多步）                                          |
+| `Map→Map` 同步结果            | `CapabilityDescriptor` + `Result`（sync / stream / async）+ `DataRef`      |
 
-**兼容的答案是：v1 恰好等于 v2 的一组默认配置**——`ResourcePool` 设成独占单连接、`AuthFlow` 设成零挑战的单步流、
-`SecurityContext` 冻结成 `AuthState`。因此 v2 不是重写 v1，而是在 v1 那三条 final 骨架之外**加一层内核 + 一层薄适配**。
+**兼容的答案是：v1 恰好等于 v2 的一组默认配置**——`ResourcePool` 设成独占单连接、`AuthFlow` 设成零挑战的单步流、  
+`SecurityContext` 冻结成 `AuthState`。因此 v2 不是重写 v1，而是在 v1 那三条 final 骨架之外**加一层内核 + 一层薄适配**。  
 老 URL、老 SPI、老 REST 端点、75 个测试全部保留。
 
-**SSO / 验证码能解的根本**：把"一次同步 `login()`"改成"`prepare → challenge →（跨请求）resume → verify`"的挂起恢复协议，
+**SSO / 验证码能解的根本**：把"一次同步 `login()`"改成"`prepare → challenge →（跨请求）resume → verify`"的挂起恢复协议，  
 中间态存进带 TTL、一次性消费的 `AuthAttemptStore`。这样认证不再占用线程、不依赖请求亲和性，也不把验证码 / 跳转硬塞进 `login()`。
 
 ---
 
 ## 1. 为什么需要 v2：v1 的三个本质限制
 
-v1 把"解析目标 → 登录一次 → 拿一个原生句柄 → 会话内调用能力"做成了闭环，这是它的价值。
+v1 把"解析目标 → 登录一次 → 拿一个原生句柄 → 会话内调用能力"做成了闭环，这是它的价值。  
 问题不在代码质量，而在**抽象层次**：连接被定义成"已认证句柄"，于是四件事绑死。
 
 ### 1.1 限制一：连接数量随身份线性爆炸
@@ -42,15 +42,15 @@ v1 把"解析目标 → 登录一次 → 拿一个原生句柄 → 会话内调�
 
 `AuthStrategy.login(MucpUrl, Credential) → AuthState` 是**同步单返回值**函数。它表达不了：
 
-| 认证形态 | 为什么 `login()` 装不下 |
-|---|---|
+| 认证形态            | 为什么 `login()` 装不下                 |
+| --------------- | --------------------------------- |
 | OIDC / SAML SSO | 要 302 跳 IdP、用户在外站登录、另一请求带 code 回调 |
-| 验证码 / OTP | 第一次提交只出挑战，第二个请求才提交答案 |
-| MFA / TOTP | 密码通过后还要第二因子，多次往返 |
-| 设备授权码 | 轮询 token 端点直到用户确认 |
-| 客户端证书（mTLS） | 认证发生在 TLS 握手，不是报文填充 |
+| 验证码 / OTP       | 第一次提交只出挑战，第二个请求才提交答案              |
+| MFA / TOTP      | 密码通过后还要第二因子，多次往返                  |
+| 设备授权码           | 轮询 token 端点直到用户确认                 |
+| 客户端证书（mTLS）     | 认证发生在 TLS 握手，不是报文填充               |
 
-硬塞进 `login()` 会变成"函数内部阻塞等回调"或"隐式静态 Map 存中间态"——前者耗尽线程，后者制造并发串号（等价于早期
+硬塞进 `login()` 会变成"函数内部阻塞等回调"或"隐式静态 Map 存中间态"——前者耗尽线程，后者制造并发串号（等价于早期  
 `CookieHandler.setDefault` 那种 JVM 全局状态问题）。
 
 ### 1.3 限制三：能力形状 = 一次请求一次同步返回
@@ -63,7 +63,7 @@ v1 把"解析目标 → 登录一次 → 拿一个原生句柄 → 会话内调�
 
 ### 1.4 这些不是 bug
 
-v1 在它的边界内是自洽且经过验证的（83 个测试、8 个 LIVE 场景）。v2 只针对**边界之外**的需求；
+v1 在它的边界内是自洽且经过验证的（83 个测试、8 个 LIVE 场景）。v2 只针对**边界之外**的需求；  
 在边界之内，v2 必须表现得和 v1 一模一样——这是第 2 章兼容契约的出发点。
 
 ---
@@ -74,26 +74,26 @@ v1 在它的边界内是自洽且经过验证的（83 个测试、8 个 LIVE 场
 
 ### 2.1 兼容三原则
 
-1. **不改公开签名**：`MucpSessionBuilder.build/connect`、`MucpSession.invoke`、`MucpConnection.statement()`、
+1. **不改公开签名**：`MucpSessionBuilder.build/connect`、`MucpSession.invoke`、`MucpConnection.statement()`、  
    `AuthStrategy`、`MucpDriver`、`ConnectorModule`、`?auth=` URL 参数——一个都不动。
-2. **不加分支到 final 骨架**：老流程和新流程共用同一套骨架；差异通过**配置 + 适配实现**注入，
+2. **不加分支到 final 骨架**：老流程和新流程共用同一套骨架；差异通过**配置 + 适配实现**注入，  
    不在 `AbstractDriver` / `AbstractConnector` 里写 `if (v2)`。
 3. **默认行为逐字等价**：v2 的默认配置跑出来的连接数、授权模式、错误码、审计字段与 v1 完全一致。
 
 ### 2.2 等价映射表
 
-| v1 概念 | v2 对应 | 兼容配置（v1 预设） |
-|---|---|---|
-| `MucpConnection`（一条已认证句柄） | `Lease` + `SecurityContext` | `leaseMode=EXCLUSIVE`、`pool.maxSize=1`、`sharing=NONE` |
-| `MucpSession`（一条连接 + 元信息） | `Session`（Principal + Policy + Leases） | `Session.leases` 只放一条，生命周期同 v1 |
-| `Credential`（ref/type/username/secret） | `Principal`（由 `CredentialVault.resolve` 构造） | `Principal.id = credential.ref` |
-| `AuthState`（scheme/value/tokenRef/expiresAt） | 冻结的 `SecurityContext` 快照 | `SecurityContext.refreshable=false`，`carrier` 同 `AuthScheme` |
-| `AuthStrategy.login/renew/carrier` | `SingleStepAuthFlow` 适配器 | `challenge()` 返回空，`verify()` 调 `login()` |
-| `AuthContext.state/renew/carry` | `SecurityContext` + `AuthFlow.refresh` | 续期仍走原 `AuthStrategy.renew` |
-| `CapabilityInvocation.data` | `Result.preview` | `Result.kind=SYNC` 且 `dataRef=null` |
-| `CapabilityStatement.invoke(cap, params)` | `Capability.execute(Descriptor, args)` | 描述符由 `manifest.capabilityHint` + 参数推断 |
-| `?auth=xxx` URL 参数 | `AuthFlowSelector` 解析 | `xxx` 先查 v1 策略表，再查 v2 flow 表 |
-| `401 重试一次 / 403 直败` | 骨架拒绝分类策略 | v1 预设：`retryOn=401`、`forbiddenOn=403` |
+| v1 概念                                        | v2 对应                                       | 兼容配置（v1 预设）                                                  |
+| -------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------ |
+| `MucpConnection`（一条已认证句柄）                    | `Lease` + `SecurityContext`                 | `leaseMode=EXCLUSIVE`、`pool.maxSize=1`、`sharing=NONE`        |
+| `MucpSession`（一条连接 + 元信息）                    | `Session`（Principal + Policy + Leases）      | `Session.leases` 只放一条，生命周期同 v1                               |
+| `Credential`（ref/type/username/secret）       | `Principal`（由 `CredentialVault.resolve` 构造） | `Principal.id = credential.ref`                              |
+| `AuthState`（scheme/value/tokenRef/expiresAt） | 冻结的 `SecurityContext` 快照                    | `SecurityContext.refreshable=false`，`carrier` 同 `AuthScheme` |
+| `AuthStrategy.login/renew/carrier`           | `SingleStepAuthFlow` 适配器                    | `challenge()` 返回空，`verify()` 调 `login()`                     |
+| `AuthContext.state/renew/carry`              | `SecurityContext` + `AuthFlow.refresh`      | 续期仍走原 `AuthStrategy.renew`                                   |
+| `CapabilityInvocation.data`                  | `Result.preview`                            | `Result.kind=SYNC` 且 `dataRef=null`                          |
+| `CapabilityStatement.invoke(cap, params)`    | `Capability.execute(Descriptor, args)`      | 描述符由 `manifest.capabilityHint` + 参数推断                        |
+| `?auth=xxx` URL 参数                           | `AuthFlowSelector` 解析                       | `xxx` 先查 v1 策略表，再查 v2 flow 表                                 |
+| `401 重试一次 / 403 直败`                          | 骨架拒绝分类策略                                    | v1 预设：`retryOn=401`、`forbiddenOn=403`                        |
 
 ### 2.3 v1 调用在 v2 内核上的完整流程
 
@@ -129,7 +129,7 @@ v1 在它的边界内是自洽且经过验证的（83 个测试、8 个 LIVE 场
      → 401/403 分类、审计回填、sessionId 回填全部沿用 AbstractConnector.record
 ```
 
-**关键点**：第 1、2、6 步的代码路径与 v1 完全相同；只有第 3–5 步在内核层多了一次映射，
+**关键点**：第 1、2、6 步的代码路径与 v1 完全相同；只有第 3–5 步在内核层多了一次映射，  
 而这次映射的结果被适配回 v1 类型，所以调用方观察不到差异。
 
 ### 2.4 适配层三类组件（草案签名）
@@ -168,15 +168,15 @@ public final class LeaseConnectionAdapter {
 
 ### 2.5 兼容边界：什么必须逐字一致
 
-| 项 | v1 行为（必须保持） |
-|---|---|
-| 连接数 | 一端点一身份恰好一条句柄；不因 v2 池化而多建 |
-| 授权模式 | Web = LOGIN，DB/SSH/Mail = EMBEDDED，`authMode` 声明不变 |
-| 401 / 403 | 401 续期重试一次，二次仍 401 → `MUCP_AUTH_FAILED`；403 直接失败不续期 |
-| mock | mock 由策略装饰实现，`AbstractDriver.authenticate` 仍 final |
-| sessionId | 连接只存 `sessionId()` 字符串，不持有 Session 对象（DAG） |
-| 错误码 | `MucpErrorCode` 现有枚举不改，v2 只追加新码 |
-| 日志 | `Credential.describe()` / `AuthState.describe()` 不输出明文，v2 沿用 |
+| 项         | v1 行为（必须保持）                                                  |
+| --------- | ------------------------------------------------------------ |
+| 连接数       | 一端点一身份恰好一条句柄；不因 v2 池化而多建                                     |
+| 授权模式      | Web = LOGIN，DB/SSH/Mail = EMBEDDED，`authMode` 声明不变           |
+| 401 / 403 | 401 续期重试一次，二次仍 401 → `MUCP_AUTH_FAILED`；403 直接失败不续期          |
+| mock      | mock 由策略装饰实现，`AbstractDriver.authenticate` 仍 final           |
+| sessionId | 连接只存 `sessionId()` 字符串，不持有 Session 对象（DAG）                   |
+| 错误码       | `MucpErrorCode` 现有枚举不改，v2 只追加新码                              |
+| 日志        | `Credential.describe()` / `AuthState.describe()` 不输出明文，v2 沿用 |
 
 ---
 
@@ -218,7 +218,7 @@ public interface SecurityContext {
 }
 ```
 
-与 v1 的关系：`AuthContext`（持有 `stateSource/stateSink/strategy/url/credential`）是 `SecurityContext` 在单连接场景下的
+与 v1 的关系：`AuthContext`（持有 `stateSource/stateSink/strategy/url/credential`）是 `SecurityContext` 在单连接场景下的  
 具体实现；v2 把它提升为可跨连接共享的接口，`refresh()` 就是现在的 `AuthContext.renew()`。
 
 ### 3.3 Session（会话层）
@@ -261,6 +261,7 @@ public interface ResourcePool {
     void closeAll();                              // 优雅：先拒绝新借出，等在途归还
 }
 ```
+
 
 ### 3.5 Capability + Result + DataRef（能力层）
 
@@ -516,6 +517,7 @@ v1 的 `AuthStrategy` 包装成 v2 flow 后，`challenge()` 恒为 `null`，`ver
 ```
 
 **与 v1 的关系**：等价现有 `BasicStrategy` / `TokenExchangeStrategy` / `ApiKeyStrategy`。
+
 
 ### 5.3 OIDC 授权码 + PKCE（SSO）— 完整流程
 
@@ -834,6 +836,7 @@ CapabilityInvocation v1 = CapabilityInvocation.ok(cap, result.preview());
 
 ## 9. 配置与存储
 
+
 ### 9.1 配置分层（不进 URL）
 
 延续 v1 的 `RuntimeOptions` 决定：URL 只表达"用户写了什么"，运行时开关走配置。
@@ -998,15 +1001,19 @@ Session.close → 归还全部 Lease → ResourcePool.release
 
 | 文档 | 职责 |
 |---|---|
-| `architecture.md` | v1 现状架构（七阶段 + SETTLE + 两条骨架）——权威现状说明 |
-| `design-v3.md` | v3 演进决策与落地记录（§13 驱动骨架、§15 连接器模板） |
-| `connector-interface.md` | Connector v3.3 契约（七步模板与钩子） |
-| `extension-points.md` | 现有扩展点 + 后续路线（Observability / DataRef / 版本化） |
-| **`design-v2.md`（本文）** | v2 四层模型、兼容契约、多种认证完整流程、迁移计划——可评审设计稿 |
-| `SPEC-MUCP.md` | 协议规范（消息格式） |
+| `docs/v1/design-v1.md` | v1 配置与驱动模型（权威） |
+| `docs/v1/walkthrough-v1.md` | v1 运行时全链路：配置 → 解析 → 驱动 → 连接 → 授权 → 能力 |
+| `docs/v1/design-v3.md` | v3 设计稿，记录已落地的重构（§13 驱动骨架、§15 连接器模板）——属于 v1 产品线 |
+| `docs/docs/architecture.md` | v1 现状架构（七阶段 + SETTLE + 两条骨架）——权威现状说明 |
+| `docs/docs/connector-interface.md` | Connector v3.3 契约（七步模板与钩子） |
+| `docs/docs/extension-points.md` | 现有扩展点 + 后续路线（Observability / DataRef / 版本化） |
+| `docs/docs/SPEC-MUCP.md` | 协议规范（消息格式） |
+| **`docs/v2/design-v2.md`（本文）** | v2 架构代际：四层模型、兼容契约、多种认证完整流程、迁移计划——可评审设计稿 |
 
-> 命名说明：本文称 "v2" 指**架构代际**（相对当前 v1.1.0 代码），与仓库里 `design-v1.md` / `design-v3.md`
-> 的里程碑编号不是同一维度；`design-v3.md` 记录的是已完成的代码重构，本文记录的是尚未实现的下一步演进。
+> **版本目录约定**：文档按版本代际分目录，不靠文件名编号区分。
+> `docs/v1/` = 当前已实现的产品线与历史设计稿（含名字带 "v3" 的设计稿——它是设计迭代序号，实现产物属 v1）；
+> `docs/v2/` = 尚未实现的架构代际演进（本文）；`docs/docs/` = 与版本无关的通用文档（描述当前代码）。
+> 所以不存在"v2 比 v3 旧"的倒挂：两者是不同维度——`v3` 是 v1 产品线内的设计稿序号，`v2` 是架构代际号。
 
 ### 术语表
 

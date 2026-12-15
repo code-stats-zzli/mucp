@@ -64,13 +64,16 @@ docs/
   csdn-ai-era-mucp.md       # 科普长文
   docs/
     SPEC-MUCP.md            # 正式规范（核心）
-    design-v1.md            # v1 配置与驱动模型（权威实现说明）
-    walkthrough-v1.md       # 运行时全链路：配置加载 → 解析 → 驱动 → 连接 → 授权 → 能力
     architecture.md         # 架构说明
     connector-interface.md  # 连接器接口契约
     extension-points.md     # 现有扩展点与后续路线
-    design-v2.md            # v2 演进设计：四层模型 / 兼容契约 / 多种认证流程 / 迁移计划（可评审稿）
     security.md             # 安全与治理边界
+  v1/                       # v1 产品线：当前已实现的代码与历史设计稿
+    design-v1.md            # v1 配置与驱动模型（权威实现说明）
+    walkthrough-v1.md       # 运行时全链路：配置加载 → 解析 → 驱动 → 连接 → 授权 → 能力
+    design-v3.md            # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
+  v2/                       # v2 架构代际：尚未实现的演进设计
+    design-v2.md            # 四层模型 / 兼容契约 / 多种认证流程 / 迁移计划（可评审稿）
     code-stats-case.md      # CodeStats 实证映射
   schemas/
     mucp-message.schema.json        # 消息信封
