@@ -701,6 +701,238 @@ v2 只**追加**错误码，不改 v1 现有码：
 
 ---
 
+## 5A. CAS 单点登录协议（专项设计）
+
+> 本节回应一个高频真实诉求：给定 CAS Server 的地址/端口，框架自己用用户名密码走完
+> `sso/login?service=…` → 动态表单 → `service?ticket=ST` → 校验 → `JSESSIONID` → 访问成功，
+> **不依赖浏览器**。这是 v1 完全无法表达、而 v2 必须原生支持的一类协议。
+
+### 5A.1 先分清两种角色（决定用哪条流程）
+
+CAS 里有两种视角，设计上必须分开，否则会互相污染：
+
+| 角色 | 谁输入密码 | ticket 流向 | MUCP 做什么 | 对应模式 |
+|---|---|---|---|---|
+| **A 网关/资源方** | 用户在浏览器登录 CAS | CAS → 浏览器 → MUCP 回调 | 接住回调、后台校验 ticket、建 SecurityContext | 与 §5.3 OIDC **同构**，被动等回调 |
+| **B 自动化客户端** | 框架持有用户名密码 | 框架自己跟随 302 拿 ticket | 模拟浏览器走完整链路，拿到业务系统 `JSESSIONID` | 本节重点，主动握手 |
+
+用户描述的"知道 IP 端口 → 解析每次不一样的表单 → 真实登录 → ticket → JSESSIONID → 页面成功"
+是 **B 自动化客户端**。下面以 B 为主，A 只在 §5A.8 简述（复用 OIDC 回调骨架）。
+
+### 5A.2 浏览器到底需不需要（结论先行）
+
+**标准 CAS 不需要浏览器，纯 HTTP 请求即可完成。** 原因：CAS 登录页是服务端渲染，
+动态字段（`execution` / `lt` / `_eventId` / CSRF）都在 HTML 源码里，用
+`HttpURLConnection` 或任意 HTTP 客户端跟随 302、维护 CookieJar、解析 HTML 就能走通。
+
+只有三种情况才引入外部能力，且都做成扩展点，不是默认路径：
+
+| 登录页形态 | 纯 HTTP | 需要什么 | 落点 |
+|---|---|---|---|
+| 标准 CAS 表单（服务端渲染） | ✅ 能 | HTTP 客户端 + CookieJar + HTML 解析 | 默认主路径 |
+| 带验证码（图形/短信/滑块） | ⚠️ 部分 | 人或打码服务补答案 | `challenge` 挂起 → `resume`（§5A.6） |
+| JS 动态渲染 / SPA 登录页 | ❌ 不能 | 无头浏览器执行脚本 | `BrowserAdapter` 可选扩展（§5A.7） |
+| 设备/浏览器指纹校验 | ❌ 不做 | 真实浏览器环境 | 框架**不内置**，尊重站点防护 |
+
+**判断准则**：登录页 HTML 源码里能拿到下一次请求所需的全部字段 ⇒ 纯 HTTP；
+字段要执行 JS 才出现 ⇒ 浏览器。设计默认站在"纯 HTTP"，浏览器是显式 opt-in。
+
+### 5A.3 纯 HTTP 六步链路（自动化客户端模式）
+
+```
+1. GET  <cas>/cas/login?service=<callbackUrl>
+       → 200 登录页 HTML + CAS 自己的 JSESSIONID/CASTGC（存进 CookieJar）
+2. FormParser.parse(html)
+       → 提取 form action、method、隐藏字段 execution/lt/_eventId/csrf、验证码标记
+3. POST <form action>（携带上一步 CookieJar + 动态字段 + 用户名密码）
+       → 不自动跟随 302，捕获 Location: <callbackUrl>?ticket=ST-xxx
+       若返回登录页且带错误提示/验证码 ⇒ 判定 CHALLENGE_AGAIN（§5A.6）
+4. 从 Location 提取 ticket（一次性），写进 AuthAttempt
+5. TicketValidator.validate(ticket, callbackUrl)
+       → GET <cas>/cas/serviceValidate?ticket=ST&service=... → XML authenticationSuccess
+       解析出 principal 名 / attributes；失败返回 authenticationFailure + code
+6. 产出 Principal → SecurityContext；业务系统的 JSESSIONID 由
+   AuthCarrier 按 scheme 装入后续请求头；Lease 携带该上下文执行能力
+```
+
+**两个 Cookie 域不能混**：步骤 1–5 的 `JSESSIONID` 是 **CAS Server** 的（维持登录流程），
+步骤 6 的 `JSESSIONID` 是 **业务系统** 的（最终访问凭证）。CookieJar 必须按域隔离存储，
+否则会把 CAS 的会话 Cookie 错带到业务系统。这是实现时最常见的 bug。
+
+### 5A.4 CasAuthFlow：套进 v2 五阶段状态机
+
+`CasAuthFlow` 实现 §4.2 的 `AuthFlow`，五个阶段各司其职：
+
+```java
+public final class CasAuthFlow implements AuthFlow {
+    private final FormParser formParser;          // 扩展点 1：动态字段解析
+    private final TicketValidator ticketValidator;// 扩展点 2：ticket 校验
+    private final CookieJar cookieJar;            // 扩展点 3：按域隔离的 Cookie 容器
+    private final BrowserAdapter browser;         // 扩展点 4：可选，JS 渲染兜底
+    private final AuthAttemptStore attempts;      // 复用 §4.4，多实例用 Redis
+
+    @Override public String id() { return "cas"; }
+
+    /** 阶段 1：准备。生成 attemptId/state，记录 callbackUrl 与 CAS 地址；不发外部请求。 */
+    @Override public PreparedAuth prepare(MucpUrl url, Principal p, FlowOptions opt) {
+        String state = random(32);
+        PreparedAuth pa = PreparedAuth.of(url, p, /* carrier */ null);
+        pa.state = state;
+        pa.endpointKey = opt.get("casServerUrl") + "|" + url.getHost();
+        attempts.save(AuthAttempt.cas(pa.attemptId, state, pa.endpointKey, ttlMs()));
+        return pa;
+    }
+
+    /** 阶段 2：挑战。CAS 自动化模式默认 null——密码由 Principal 提供，无需用户参与。
+     *  仅当登录页出现验证码时，由 verify 返回 CHALLENGE_AGAIN（见 §5A.6）。 */
+    @Override public AuthChallenge challenge(PreparedAuth pa) { return null; }
+
+    /** 阶段 3：执行 §5A.3 六步握手，产出 SecurityContext 或下一轮挑战。 */
+    @Override public AuthOutcome verify(AuthAttempt attempt, AuthAnswer answer) {
+        // GET 登录页 → parse → POST → 捕获 ticket → serviceValidate → Principal
+    }
+
+    @Override public SecurityContext refresh(SecurityContext expired) {
+        // CAS 的 CASTGC/TGT 有独立续期端点；无 TGT 时重放 prepare→verify（需重新持密码）
+    }
+
+    @Override public boolean resumable() { return true; } // 验证码/MFA 时可挂起恢复
+}
+```
+
+`verify` 内部把六步拆成可测试的私有方法（`fetchLoginPage` / `extractTicket` /
+`validateTicket`），单测可分别注入假 HTML、假 302、假 XML，无需真实 CAS Server。
+
+### 5A.5 扩展点清单（"设置支持扩展"的落点）
+
+| 扩展点 | 职责 | 默认实现 | 何时替换 |
+|---|---|---|---|
+| `FormParser` | 从登录页 HTML 提取 form action / 隐藏字段 / 验证码标记 | `RegexFormParser`（JDK 正则，零依赖）；可选 `JsoupFormParser` | 站点字段命名特殊、非标准结构 |
+| `TicketValidator` | 校验 ST，解析 XML 身份 | `Cas20ServiceValidate`（兼容 CAS 2.0/3.0 `/serviceValidate`） | CAS 1.0 `/validate`、REST 协议、自定义 attributes |
+| `CookieJar` | 按域存 Cookie，提供请求时回填 | `InMemoryCookieJar`（内存，单实例） | 多实例用 `RedisCookieJar`；敏感环境用加密持久化 |
+| `BrowserAdapter` | 执行 JS 渲染登录页，输出最终 HTML/字段 | **默认空**（不引入浏览器依赖） | SPA 登录页 / 滑块验证码 |
+| `AuthAttemptStore` | 挂起态持久化（已有 §4.4） | `InMemoryAuthAttemptStore` | 多实例生产用 Redis |
+| `CaptchaResolver` | 验证码答案来源（人 / 打码服务） | 人工（走 `resume`） | 接入第三方打码服务 |
+
+注册沿用现有优先级：**内置 < SPI < 配置 < `register()`**。新增 CAS 域只需实现
+`ConnectorModule` 的四槽位（resource driver / auth flow / capability registry / probe enricher），
+核心代码不改一行（§7 扩展模型）。
+
+### 5A.6 验证码 / MFA 的挂起恢复（CAS 的特点）
+
+CAS 的验证码不是独立端点，而是**登录页的一次失败响应**——同一套 `verify` 循环即可处理：
+
+```
+verify 第 3 步 POST 后：
+  ├─ 302 + ticket        → 正常，进入第 4/5 步
+  ├─ 200 登录页 + 验证码标记 → 抽取图片为 DataRef，返回 AuthOutcome.CHALLENGE_AGAIN
+  │     challenge.type = IMAGE_CAPTCHA | SMS_OTP | SLIDER
+  │     换新 attemptId，attempt 存：CookieJar 快照 + 动态字段 + credentialRef（不存密码原文）
+  └─ 200 登录页 + "用户名密码错误" → FAILED，attemptCount++，超限作废
+用户补答 → resume(attemptId, answer{code}) → verify 用 attempt 里的 Cookie/字段重放 + 答案
+```
+
+要点与 §5.6 完全一致：**答案错误必须换新 attemptId 与新动态字段**，防止拿旧验证码暴力重试；
+验证码图片走 `DataRef`，不进日志、不进模型上下文。
+
+### 5A.7 BrowserAdapter：可选的浏览器兜底
+
+只在登录页字段由 JS 生成时启用，接口刻意做窄——只暴露"取最终表单字段"，不暴露完整浏览器控制：
+
+```java
+public interface BrowserAdapter {
+    /** 在给定 attempt 上下文中打开登录页，执行必要脚本，返回可直接 POST 的表单字段。 */
+    LoginFields render(String loginUrl, Map<String, String> hiddenSeed) throws MucpException;
+    /** 滑块/点击类验证码：返回操作后的 Cookie，不模拟真人行为细节。 */
+    String solveInteractive(String challengeRef) throws MucpException;
+}
+```
+
+默认 `NoOpBrowserAdapter` 抛 `MUCP_AUTH_BROWSER_REQUIRED`，提示改用纯 HTTP 或人工介入。
+生产接 Selenium/Playwright 由使用方提供实现（不作为框架依赖，避免把浏览器拖进核心包）。
+
+### 5A.8 网关/资源方模式（角色 A，简述）
+
+MUCP 作为被 CAS 保护的业务系统时，走 §5.3 OIDC 回调骨架的同构版本：
+`prepare` 生成 `service` 回调 URL 并写 attempt → `challenge` 返回 REDIRECT 到 CAS →
+浏览器带 `?ticket=` 回 `/mucp/auth/callback` → `AuthAttemptStore.take` 原子消费比对 state →
+`verify` 后台 `serviceValidate` → 建 SecurityContext。与 OIDC 的差别仅在"用 ticket 换身份"
+替代"用 code 换 token"，不重复展开。
+
+### 5A.9 与 v1 的关系：现在就能落地的捷径
+
+v1 的 `AuthStrategy.login` 是一次 `submit`，**原生无法表达多轮握手**。但关键事实是：
+`AbstractAuthStrategy.submit(LoginForm)` 是 `protected` 钩子，可以覆写成"一次调用内做多轮 HTTP"。
+因此 CAS 自动化登录**不必等 v2 内核**，今天用 v1 扩展点即可落地：
+
+```java
+public class CasAutomatedStrategy extends AbstractAuthStrategy {
+    @Override public String id() { return "cas-automated"; }
+
+    @Override protected LoginForm preLogin(MucpUrl url, Credential credential) {
+        // 只产出"登录页地址 + 凭证"，真正的多轮在 submit 内完成
+        return LoginForm.form(casLoginUrl(url), null, headers());
+    }
+
+    @Override protected LoginResponse submit(LoginForm form) throws MucpException {
+        // 覆写点：GET 登录页(带 CookieJar) → FormParser 解析动态字段
+        //         → POST → 捕获 302 ticket → serviceValidate → 带上业务 JSESSIONID 的响应
+        // 返回最终 LoginResponse，其 cookies 含业务系统 JSESSIONID
+    }
+    // postLogin 沿用默认 joinCookies：从最终响应提取业务 JSESSIONID
+}
+```
+
+注册为 `?auth=cas-automated` 后，v1 的 `AbstractDriver` 四步骨架与连接器七步骨架
+**一行不改**就获得 CAS 自动化能力——这正是 v1 扩展点设计的价值：
+CAS 是"多轮握手"，但对外仍收敛成"一次 login 返回 AuthState"。
+
+v2 的价值在于把这套流程显式化、可挂起（验证码/MFA）、可池化（TGT 复用）、
+可审计（attempt 全程留痕），而不仅是塞在一次 `submit` 里。
+
+### 5A.10 错误码与配置
+
+追加错误码（不改 v1 现有码）：
+
+| 新码 | 触发 | 处理 |
+|---|---|---|
+| `MUCP_AUTH_CAS_TICKET_MISSING` | 302 无 ticket / 登录失败页 | 判定失败，不建连接 |
+| `MUCP_AUTH_CAS_VALIDATE_FAILED` | serviceValidate 返回 authenticationFailure | 带 code 返回，记审计 |
+| `MUCP_AUTH_CAS_FORM_PARSE_FAILED` | 登录页找不到 form/动态字段 | 提示换 FormParser 或启用 BrowserAdapter |
+| `MUCP_AUTH_CAS_CAPTCHA_REQUIRED` | 登录页含验证码标记 | 返回 challenge，等 resume |
+| `MUCP_AUTH_BROWSER_REQUIRED` | 字段需 JS 生成但无 BrowserAdapter | 明确提示 opt-in 浏览器 |
+
+配置示例（沿用 §9 分层，运行时开关不进 URL）：
+
+```yaml
+mucp:
+  auth:
+    cas:
+      server-url: https://sso.example.com/cas
+      login-path: /login
+      validate-path: /serviceValidate
+      protocol: cas30            # cas10 | cas20 | cas30
+      callback-url: https://mucp.example.com/mucp/auth/callback
+      form-parser: regex         # regex | jsoup | <spi-id>
+      cookie-scope: per-domain   # 强制按域隔离
+      attempt-ttl-ms: 300000
+      browser-adapter: none      # none | <spi-id>，默认不引入浏览器
+      ticket-validator: default  # default | <spi-id>
+```
+
+### 5A.11 反例（明确不做）
+
+| 不做 | 原因 |
+|---|---|
+| 把 CAS 登录页当普通表单，一次性 POST | 动态字段每次不同，必然失败 |
+| 把 CAS 的 JSESSIONID 与业务系统 JSESSIONID 混在一个 CookieJar | 串会话，安全漏洞 |
+| 默认引入无头浏览器 | 破坏"纯 HTTP 主路径"，增加部署与合规成本 |
+| 模拟真人行为绕过设备指纹/滑块 | 尊重站点防护，不做反爬对抗 |
+| 把 ticket 当长期凭证 | ticket 一次性，只用一次校验即弃 |
+| 密码原文写进 attempt | 只存 credentialRef，敏感态加密 |
+
+---
+
 ## 6. 资源池与租约
 
 ### 6.1 为什么需要池

@@ -73,7 +73,7 @@ docs/
     walkthrough-v1.md       # 运行时全链路：配置加载 → 解析 → 驱动 → 连接 → 授权 → 能力
     design-v3.md            # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
   v2/                       # v2 架构代际：尚未实现的演进设计
-    design-v2.md            # 四层模型 / 兼容契约 / 多种认证流程 / 迁移计划（可评审稿）
+    design-v2.md            # 四层模型 / 兼容契约 / SSO / CAS / 多种认证流程 / 迁移计划（可评审稿）
     code-stats-case.md      # CodeStats 实证映射
   schemas/
     mucp-message.schema.json        # 消息信封

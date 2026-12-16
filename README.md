@@ -9,7 +9,7 @@
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
 - 配置与驱动模型：[docs/v1/design-v1.md](docs/v1/design-v1.md)（v1 的权威说明）
 - **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/v1/walkthrough-v1.md](docs/v1/walkthrough-v1.md)
-- **v2 演进设计（四层模型 / 兼容契约 / SSO 与验证码完整流程）**：[docs/v2/design-v2.md](docs/v2/design-v2.md)（可评审稿，尚未实现）
+- **v2 演进设计（四层模型 / 兼容契约 / SSO / CAS 单点登录 / 验证码完整流程）**：[docs/v2/design-v2.md](docs/v2/design-v2.md)（可评审稿，尚未实现）
 
 ---
 
@@ -323,7 +323,7 @@ docs/
     walkthrough-v1.md               # 运行时全链路：配置怎么加载、连接怎么建立
     design-v3.md                    # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
   v2/                               # v2 架构代际：尚未实现的演进设计
-    design-v2.md                    # 四层模型 / 兼容契约 / 多种认证完整流程 / 迁移计划（可评审稿）
+    design-v2.md                    # 四层模型 / 兼容契约 / SSO / CAS / 多种认证完整流程 / 迁移计划（可评审稿）
   docs/                             # 与版本无关的通用文档（描述当前代码）
     SPEC-MUCP.md                    # 协议规范
     architecture.md                 # 完整架构设计（组件地图 / 对象模型 / 七阶段 + SETTLE / 两条骨架 / 扩展指南）
