@@ -4,12 +4,13 @@
 >
 > MUCP 管"连得上、认证过、会话在、能力可移交"；MCP 管"能干什么、怎么调"；策略层管"允不允许、审不审计"。
 
-- 状态：**v1.0.0（正式版）**
+- 状态：**v2.0.0**（v1 内核保持兼容；v2 内核与 CAS 自动化登录已实现）
 - 提议者：zhouzuoli
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
+- **完整架构与流程图（v2.0.0 现状）**：[docs/v2/architecture-flow.md](docs/v2/architecture-flow.md)
 - 配置与驱动模型：[docs/v1/design-v1.md](docs/v1/design-v1.md)（v1 的权威说明）
 - **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/v1/walkthrough-v1.md](docs/v1/walkthrough-v1.md)
-- **v2 演进设计（四层模型 / 兼容契约 / SSO / CAS 单点登录 / 验证码完整流程）**：[docs/v2/design-v2.md](docs/v2/design-v2.md)（可评审稿，尚未实现）
+- **v2 设计稿（四层模型 / 兼容契约 / SSO / CAS / 验证码流程）**：[docs/v2/design-v2.md](docs/v2/design-v2.md)
 
 ---
 
@@ -322,8 +323,9 @@ docs/
     design-v1.md                    # v1 配置与驱动模型（权威）
     walkthrough-v1.md               # 运行时全链路：配置怎么加载、连接怎么建立
     design-v3.md                    # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
-  v2/                               # v2 架构代际：尚未实现的演进设计
-    design-v2.md                    # 四层模型 / 兼容契约 / SSO / CAS / 多种认证完整流程 / 迁移计划（可评审稿）
+  v2/                               # v2 架构代际：内核 + CAS 已实现
+    architecture-flow.md            # v2.0.0 完整架构与流程图（现状）
+    design-v2.md                    # 四层模型 / 兼容契约 / SSO / CAS / 多种认证完整流程 / 迁移计划（设计稿）
   docs/                             # 与版本无关的通用文档（描述当前代码）
     SPEC-MUCP.md                    # 协议规范
     architecture.md                 # 完整架构设计（组件地图 / 对象模型 / 七阶段 + SETTLE / 两条骨架 / 扩展指南）

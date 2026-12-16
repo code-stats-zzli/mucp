@@ -8,7 +8,7 @@
     <groupId>com.omni.framework</groupId>
     <artifactId>mucp-parent</artifactId>
     <!-- pom.xml -->
-    <version>0.1.0</version>
+    <version>2.0.0</version>
     <packaging>pom</packaging>
 
     <name>MUCP Parent</name>

@@ -428,4 +428,42 @@ class SampleApplicationTests {
             assertEquals(Boolean.TRUE, rest.postForObject("/mucp/probe/close", close, Map.class).get("closed"));
         }
     }
+
+    @Test
+    void v2CasScenarioMetadataIsExposed() {
+        Map<String, Object> meta = rest.getForObject("/mucp/v2/cas/scenario", Map.class);
+        assertEquals("CAS 2.0 / service ticket", meta.get("protocol"));
+        assertEquals("v2.0.0", meta.get("version"));
+        assertEquals(Boolean.FALSE, meta.get("browserRequired"));
+        assertEquals("demo", meta.get("username"));
+        assertEquals(6, ((List<?>) meta.get("steps")).size(), "六步握手说明");
+        assertEquals(4, ((List<?>) meta.get("extensionPoints")).size(), "四个扩展点");
+    }
+
+    @Test
+    void v2CasLoginSucceedsWithDemoCredentials() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("username", "demo");
+        form.add("password", "mucp-demo");
+        Map<String, Object> result = rest.postForObject("/mucp/v2/cas/run", form, Map.class);
+        assertEquals(Boolean.TRUE, result.get("success"), String.valueOf(result.get("error")));
+        assertEquals("demo", result.get("username"));
+        Map<String, Object> data = (Map<String, Object>) result.get("data");
+        assertNotNull(data);
+        assertEquals("demo", data.get("user"));
+        assertEquals("Demo User", data.get("displayName"));
+        assertEquals("form-cookie", result.get("authScheme"));
+        List<?> trace = (List<?>) result.get("trace");
+        assertTrue(trace.size() >= 4, "应返回 prepare/challenge/verify/SecurityContext 轨迹");
+    }
+
+    @Test
+    void v2CasLoginRejectsWrongPassword() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("username", "demo");
+        form.add("password", "wrong-password");
+        Map<String, Object> result = rest.postForObject("/mucp/v2/cas/run", form, Map.class);
+        assertEquals(Boolean.FALSE, result.get("success"));
+        assertNotNull(result.get("error"));
+    }
 }

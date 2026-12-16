@@ -14,6 +14,7 @@ import com.omni.framework.mucp.resolver.EndpointFacts;
 import com.omni.framework.mucp.sample.service.DemoScenarioService;
 import com.omni.framework.mucp.sample.service.FingerprintProbeService;
 import com.omni.framework.mucp.sample.service.MucpCapabilityService;
+import com.omni.framework.mucp.sample.service.V2CasDemoService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,18 +47,21 @@ public class MucpController {
     private final MucpCapabilityService capabilityService;
     private final DemoScenarioService demoScenarioService;
     private final FingerprintProbeService fingerprintProbeService;
+    private final V2CasDemoService v2CasDemoService;
     private final JdbcTemplate jdbc;
     private final Map<String, String> sessionsByKey = new ConcurrentHashMap<String, String>();
 
     public MucpController(MucpSessionBuilder sessionBuilder, MucpConfig config, DriverRegistry driverRegistry,
                           MucpCapabilityService capabilityService, DemoScenarioService demoScenarioService,
-                          FingerprintProbeService fingerprintProbeService, JdbcTemplate jdbc) {
+                          FingerprintProbeService fingerprintProbeService, V2CasDemoService v2CasDemoService,
+                          JdbcTemplate jdbc) {
         this.sessionBuilder = sessionBuilder;
         this.config = config;
         this.driverRegistry = driverRegistry;
         this.capabilityService = capabilityService;
         this.demoScenarioService = demoScenarioService;
         this.fingerprintProbeService = fingerprintProbeService;
+        this.v2CasDemoService = v2CasDemoService;
         this.jdbc = jdbc;
     }
 
@@ -283,6 +287,21 @@ public class MucpController {
     public Map<String, Object> demoPassword(@RequestParam String scenario,
                                             @RequestParam(required = false) String password) {
         return demoScenarioService.setPassword(scenario, password);
+    }
+
+    // ===== v2 架构演示：AuthFlow 状态机 + CAS 单点登录（纯 HTTP）=====
+
+    /** v2 CAS 场景元数据：协议、演示账号、六步流程、扩展点。 */
+    @GetMapping("/mucp/v2/cas/scenario")
+    public Map<String, Object> v2CasScenario() {
+        return v2CasDemoService.describe();
+    }
+
+    /** 跑一次 v2 CAS 认证：prepare→challenge→verify，返回逐步 trace 与受保护页面数据。 */
+    @PostMapping("/mucp/v2/cas/run")
+    public Map<String, Object> v2CasRun(@RequestParam(required = false) String username,
+                                        @RequestParam(required = false) String password) {
+        return v2CasDemoService.run(username, password, false);
     }
 
     // ===== 指纹识别：公共目标 → 探测 → 凭证建连 → 通用能力调用 =====

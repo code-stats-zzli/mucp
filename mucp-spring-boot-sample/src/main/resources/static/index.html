@@ -278,6 +278,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
     <span class="pill" id="mockPill">运行时探测中…</span>
     <div class="page-tabs" id="pageTabs">
       <button type="button" class="tab active" data-page="fingerprint">指纹识别</button>
+      <button type="button" class="tab" data-page="v2cas">v2 CAS 登录</button>
       <button type="button" class="tab" data-page="demo">场景测试</button>
       <button type="button" class="tab" data-page="about">是什么</button>
       <button type="button" class="tab" data-page="flow">运行流程</button>
@@ -293,7 +294,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
 
   <!-- Hero -->
   <section class="hero">
-    <div class="kicker">Model Unified Connection Protocol · Draft 1.0</div>
+    <div class="kicker">Model Unified Connection Protocol · v2.0.0</div>
     <h1>让 Agent 连得上、认证过、会话在、能力可移交</h1>
     <p class="sub">
       MUCP 是面向 AI Agent / 模型运行时的<b>统一接入控制协议</b>，运行在 HTTP / SSH / MySQL wire / SMTP
@@ -385,6 +386,41 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 0.5 四类场景测试 -->
+  <!-- v2 CAS 单点登录演示 -->
+  <section id="v2cas" data-page-panel="v2cas">
+    <div class="sec-h"><span class="no">2.0</span><h2>v2 架构 · CAS 单点登录（纯 HTTP，无需浏览器）</h2></div>
+    <p class="sec-desc">
+      演示账号 <b id="v2casCred">demo / mucp-demo</b>，点「发起 CAS 登录」即可走完整 v2 认证状态机：
+      <code>prepare → challenge → verify</code>。登录页的动态字段每次都变，v1 的一次性表单策略做不到，v2 状态机可以。
+    </p>
+
+    <div class="card">
+      <div class="runner">
+        <div>
+          <div class="sub-h" style="margin-top:0">协议与扩展点</div>
+          <div class="chips" id="v2casMeta"></div>
+
+          <div class="demo-form">
+            <div><label for="v2casUser">用户名</label><input type="text" id="v2casUser" value="demo" spellcheck="false"></div>
+            <div><label for="v2casPass">密码</label><input type="password" id="v2casPass" value="mucp-demo" spellcheck="false"></div>
+          </div>
+
+          <div class="demo-actions">
+            <button class="btn" id="v2casRunBtn">发起 CAS 登录</button>
+          </div>
+          <p class="demo-hint" id="v2casHint">纯 HTTP 主路径；浏览器仅在验证码 / JS 渲染 / 设备指纹三种例外下才需要。</p>
+        </div>
+        <div>
+          <div class="sub-h" style="margin-top:0">六步握手 trace</div>
+          <div class="code-head"><span class="dot"></span>trace · application/json
+            <div class="copy" data-copy="#v2casResp" style="margin-left:auto">复制</div>
+          </div>
+          <pre id="v2casResp" class="out-half">点「发起 CAS 登录」查看逐步执行轨迹与受保护页面数据。</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="demo" data-page-panel="demo">
     <div class="sec-h"><span class="no">01</span><h2>四类场景测试：输入账号密码，认证后返回数据</h2></div>
     <p class="sec-desc">
@@ -691,5 +727,6 @@ runtime.closeAll();</pre>
 <script src="js/runner.js"></script>
 <script src="js/scenario.js"></script>
 <script src="js/fingerprint.js"></script>
+<script src="js/v2cas.js"></script>
 </body>
 </html>
