@@ -16,7 +16,7 @@ public enum MucpErrorCode {
     MUCP_CAPABILITY_HANDOFF_FAILED("能力移交 MCP 失败", true),
     /** 参考实现扩展：会话有效但连接器不支持所请求的能力。 */
     MUCP_CAPABILITY_NOT_SUPPORTED("连接器不支持该能力", false),
-    // ===== v2 认证状态机扩展（不改 v1 现有码）=====
+    // ===== 认证状态机错误码 =====
     MUCP_AUTH_CHALLENGE_REQUIRED("需要挑战应答", false),
     MUCP_AUTH_ATTEMPT_EXPIRED("认证挂起态已过期", true),
     MUCP_AUTH_ATTEMPT_REPLAY("认证挂起态重放或 state 不符", false),

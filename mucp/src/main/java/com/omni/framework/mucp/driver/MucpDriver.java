@@ -33,9 +33,9 @@ public interface MucpDriver {
     /** 配置侧覆盖注入；无覆盖时保留代码侧声明。 */
     void configure(MucpCatalog.Driver spec);
 
-    /** 注入运行时选项、授权策略注册表与本连接器的能力层；由驱动注册表在装配时调用一次。 */
+    /** 注入运行时选项、认证引擎与本连接器的能力层；由驱动注册表在装配时调用一次。 */
     void bind(com.omni.framework.mucp.RuntimeOptions runtime,
-              com.omni.framework.mucp.auth.AuthStrategyRegistry strategies,
+              com.omni.framework.mucp.auth.AuthEngine engine,
               Connector capability);
 
     /** 加载底层驱动类（Class.forName / 外部 jar），已加载的直接复用。 */

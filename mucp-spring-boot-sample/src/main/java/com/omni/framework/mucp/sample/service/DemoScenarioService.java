@@ -302,7 +302,7 @@ public class DemoScenarioService implements ApplicationListener<WebServerInitial
             body.put("elapsedMs", elapsed(started));
             return body;
         } finally {
-            // 明文密码只在凭证库里活到建连结束；续期所需凭证已由 AuthContext 持有
+            // 明文密码只在凭证库里活到建连结束；续期所需凭证已由 SecurityContext 持有
             config.credentialsForWrite().remove(credentialId);
             if (!body.containsKey("elapsedMs")) {
                 body.put("elapsedMs", elapsed(started));

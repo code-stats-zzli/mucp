@@ -1,4 +1,4 @@
-/* MUCP 2.0 演示页 · v2 CAS 单点登录（纯 HTTP）面板 */
+/* MUCP 2.0 演示页 · CAS 单点登录（纯 HTTP）面板 */
 (function () {
   'use strict';
 
@@ -15,7 +15,7 @@
   }
 
   function loadMeta() {
-    fetch('/mucp/v2/cas/scenario')
+    fetch('/mucp/cas/scenario')
       .then(function (r) { return r.json(); })
       .then(function (d) {
         metaEl.innerHTML = '';
@@ -39,9 +39,9 @@
     var user = document.getElementById('v2casUser').value.trim();
     var pass = document.getElementById('v2casPass').value;
     runBtn.disabled = true;
-    respEl.textContent = '正在执行 v2 CAS 六步握手…';
+    respEl.textContent = '正在执行 CAS 六步握手…';
     var body = 'username=' + encodeURIComponent(user) + '&password=' + encodeURIComponent(pass);
-    fetch('/mucp/v2/cas/run', {
+    fetch('/mucp/cas/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body

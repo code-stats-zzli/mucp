@@ -10,7 +10,7 @@
 MUCP 把流程顺序锁在 `final` 骨架里，扩展只能走明确开口。判断一个新需求放哪里，先过这四条：
 
 1. **改流程顺序** → 改骨架（`AbstractConnectionBuilder` / `AbstractDriver` / `AbstractConnector`），不要靠覆写某个钩子偷偷跳过步骤。
-2. **改"值从哪来、放哪里、何时续期"** → `AuthStrategy` / `AuthCarrier` / `AuthContext`，不要改连接器。
+2. **改"值从哪来、放哪里、何时续期"** → `AuthStrategy` / `AuthCarrier` / `SecurityContext`，不要改连接器。
 3. **改"数据面结果怎么拿"** → 先确认 Adapter 是同进程还是独立进程，再决定是否引入引用协议；不要先造协议再找场景。
 4. **任何新扩展点必须有默认实现，且默认行为等于当前行为**。否则老配置升级即变语义。
 
@@ -40,7 +40,7 @@ MUCP 把流程顺序锁在 `final` 骨架里，扩展只能走明确开口。判
 | 连接器 | 拒绝判定 | `authRejected(result)` | 默认只认 401 | 403 由骨架直接失败 |
 | 会话 | 会话存储 | `MucpSessionManager` | `open/get/close/closeAll/activeCount/sessionIds` | 能力调用只在 `MucpSession.invoke` |
 | 移交 | 对接真实 MCP | `HandoffBridge.handoff(session, hint)` | 返回 `CapabilityHandoff` | 能力语义仍由框架外 Adapter 实现 |
-| 注册 | 覆盖实现 | `DriverRegistry` / `ConnectorRegistry` / `AuthStrategyRegistry` | 优先级：内置 < SPI < 配置 < `register()` | id 唯一性校验 |
+| 注册 | 覆盖实现 | `DriverRegistry` / `ConnectorRegistry` / `AuthEngine` | 优先级：内置 < SPI < 配置 < `register()` | id 唯一性校验 |
 | 诊断 | 建连审计（临时） | `AbstractConnectionBuilder.logBuilt(...)` | 覆写接自己的审计系统 | Observability 端口落地后改用端口 |
 
 ### 2.2 两个最常用的组合

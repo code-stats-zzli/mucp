@@ -1,8 +1,8 @@
 package com.omni.framework.mucp.spring;
 
 import com.omni.framework.mucp.MucpConfig;
+import com.omni.framework.mucp.auth.AuthEngine;
 import com.omni.framework.mucp.auth.AuthStrategy;
-import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.builder.AbstractConnectionBuilder;
 import com.omni.framework.mucp.builder.DefaultConnectionBuilder;
 import com.omni.framework.mucp.builder.MucpSessionBuilder;
@@ -90,13 +90,16 @@ public class MucpAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean(DefaultAuthStrategyRegistry.class)
-    public DefaultAuthStrategyRegistry mucpAuthStrategyRegistry(MucpConfig config,
-                                                                ObjectProvider<AuthStrategy> strategies) {
-        DefaultAuthStrategyRegistry registry = new DefaultAuthStrategyRegistry(config);
-        strategies.orderedStream().forEach(registry::register);
-        config.setAuthStrategyRegistry(registry);
-        return registry;
+    @ConditionalOnMissingBean(AuthEngine.class)
+    public AuthEngine mucpAuthEngine(MucpConfig config,
+                                     ObjectProvider<AuthStrategy> strategies,
+                                     ObjectProvider<com.omni.framework.mucp.auth.AuthFlow> flows) {
+        AuthEngine engine = new AuthEngine();
+        engine.configure(config);
+        strategies.orderedStream().forEach(engine::register);
+        flows.orderedStream().forEach(engine::register);
+        config.setAuthEngine(engine);
+        return engine;
     }
 
     /**

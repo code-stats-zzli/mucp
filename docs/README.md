@@ -4,7 +4,7 @@
 >
 > 解决“Agent 如何连上异构系统、如何完成认证、如何保持会话、如何把能力交给 MCP”的问题。
 
-- 状态：**Draft 1.0 / 征求意见稿**
+- 状态：**2.0.0 / 认证状态机主架构已落地**
 - 提出者：zhouzuoli
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
 - 关键词：RFC 2119 的 MUST / MUST NOT / SHOULD / SHOULD NOT / MAY
@@ -64,16 +64,15 @@ docs/
   csdn-ai-era-mucp.md       # 科普长文
   docs/
     SPEC-MUCP.md            # 正式规范（核心）
-    architecture.md         # 架构说明
+    architecture.md         # 权威现状架构（系统现在怎么工作）
+    architecture-flow.md    # 架构流程图：分层 / 认证状态机 / CAS / demo / 测试
+    design-auth.md          # 认证设计：四层模型 / 多种认证流程 / CAS 单点登录
+    design-model.md         # 配置与驱动模型（历史设计稿）
+    design-evolution.md     # 演进决策记录（驱动四步 / 连接器七步骨架）
+    walkthrough.md          # 运行时全链路：配置 → 解析 → 驱动 → 连接 → 授权 → 能力
     connector-interface.md  # 连接器接口契约
     extension-points.md     # 现有扩展点与后续路线
     security.md             # 安全与治理边界
-  v1/                       # v1 产品线：当前已实现的代码与历史设计稿
-    design-v1.md            # v1 配置与驱动模型（权威实现说明）
-    walkthrough-v1.md       # 运行时全链路：配置加载 → 解析 → 驱动 → 连接 → 授权 → 能力
-    design-v3.md            # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
-  v2/                       # v2 架构代际：尚未实现的演进设计
-    design-v2.md            # 四层模型 / 兼容契约 / SSO / CAS / 多种认证流程 / 迁移计划（可评审稿）
     code-stats-case.md      # CodeStats 实证映射
   schemas/
     mucp-message.schema.json        # 消息信封
@@ -98,7 +97,7 @@ MUCP 把同一逻辑泛化到**异构系统接入**：Connector 接口、Connect
 
 ## 参与贡献
 
-本规范处于 Draft 1.0，欢迎就以下方向提 Issue / PR：
+本规范随 2.0.0 持续演进，欢迎就以下方向提 Issue / PR：
 
 - 消息编码与传输绑定（HTTPS / gRPC / 本地 IPC）
 - 凭证引用的统一 URI 方案

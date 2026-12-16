@@ -430,8 +430,8 @@ class SampleApplicationTests {
     }
 
     @Test
-    void v2CasScenarioMetadataIsExposed() {
-        Map<String, Object> meta = rest.getForObject("/mucp/v2/cas/scenario", Map.class);
+    void casScenarioMetadataIsExposed() {
+        Map<String, Object> meta = rest.getForObject("/mucp/cas/scenario", Map.class);
         assertEquals("CAS 2.0 / service ticket", meta.get("protocol"));
         assertEquals("v2.0.0", meta.get("version"));
         assertEquals(Boolean.FALSE, meta.get("browserRequired"));
@@ -441,11 +441,11 @@ class SampleApplicationTests {
     }
 
     @Test
-    void v2CasLoginSucceedsWithDemoCredentials() {
+    void casLoginSucceedsWithDemoCredentials() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
         form.add("username", "demo");
         form.add("password", "mucp-demo");
-        Map<String, Object> result = rest.postForObject("/mucp/v2/cas/run", form, Map.class);
+        Map<String, Object> result = rest.postForObject("/mucp/cas/run", form, Map.class);
         assertEquals(Boolean.TRUE, result.get("success"), String.valueOf(result.get("error")));
         assertEquals("demo", result.get("username"));
         Map<String, Object> data = (Map<String, Object>) result.get("data");
@@ -458,11 +458,11 @@ class SampleApplicationTests {
     }
 
     @Test
-    void v2CasLoginRejectsWrongPassword() {
+    void casLoginRejectsWrongPassword() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
         form.add("username", "demo");
         form.add("password", "wrong-password");
-        Map<String, Object> result = rest.postForObject("/mucp/v2/cas/run", form, Map.class);
+        Map<String, Object> result = rest.postForObject("/mucp/cas/run", form, Map.class);
         assertEquals(Boolean.FALSE, result.get("success"));
         assertNotNull(result.get("error"));
     }

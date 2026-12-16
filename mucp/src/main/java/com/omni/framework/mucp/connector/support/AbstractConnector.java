@@ -245,7 +245,7 @@ public abstract class AbstractConnector implements Connector {
 
     /** 请求前发现授权已过期：先续一次，避免打一次注定失败的请求。 */
     protected boolean authExpiring(MucpConnection connection) {
-        com.omni.framework.mucp.auth.AuthContext auth = connection.auth();
+        com.omni.framework.mucp.auth.SecurityContext auth = connection.auth();
         if (!auth.renewable()) {
             return false;
         }
@@ -260,7 +260,7 @@ public abstract class AbstractConnector implements Connector {
      * 失败只记录并返回 false，由调用方决定继续用旧授权还是如实返回失败。</p>
      */
     protected boolean renew(MucpConnection connection) {
-        com.omni.framework.mucp.auth.AuthContext auth = connection.auth();
+        com.omni.framework.mucp.auth.SecurityContext auth = connection.auth();
         if (!auth.renewable()) {
             return false;
         }

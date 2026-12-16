@@ -1,7 +1,7 @@
 package com.omni.framework.mucp.connector.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
-import com.omni.framework.mucp.auth.AuthContext;
+import com.omni.framework.mucp.auth.SecurityContext;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.connector.CapabilityStatement;
@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 本类因此只有三类方法——读元信息、读授权态、关闭。</p>
  *
  * <p>授权态不在这里复制一份：它活在原生句柄里（如 {@code WebSession}），本类持有构造时注入的
- * {@link AuthContext}，由它的实时读源读最新值。这样续期（401 重登、令牌刷新）只更新句柄，
+ * {@link SecurityContext}，由它的实时读源读最新值。这样续期（401 重登、令牌刷新）只更新句柄，
  * 连接对象无需"重新授权"，也不会出现两个地方各存一份 token 而不一致。</p>
  *
  * <p>探测结论同样不另存：它已经写进 URL（{@link ProbeReport}），
@@ -43,7 +43,7 @@ public class DefaultConnection implements MucpConnection {
     private final MucpDriver driver;
     private final Connector connector;
     private final RuntimeOptions runtime;
-    private final AuthContext auth;
+    private final SecurityContext auth;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile String sessionId;
@@ -56,11 +56,11 @@ public class DefaultConnection implements MucpConnection {
     /**
      * @param auth 建连产生的授权上下文；驱动传带实时读源的完整上下文
      *             （Web 读容器、其余读快照），直接构造时传 {@code null} 表示"建连即认证"。
-     *             接值而不是接 Supplier：活状态已经在 {@link AuthContext#state()} 里，
+     *             接值而不是接 Supplier：活状态已经在 {@link SecurityContext#state()} 里，
      *             连接不需要知道句柄有没有登录能力。
      */
     public DefaultConnection(MucpUrl url, Object nativeHandle, MucpDriver driver,
-                             Connector connector, RuntimeOptions runtime, AuthContext auth) {
+                             Connector connector, RuntimeOptions runtime, SecurityContext auth) {
         this.url = url;
         this.nativeHandle = nativeHandle;
         this.driver = driver;
@@ -88,12 +88,12 @@ public class DefaultConnection implements MucpConnection {
     public ProbeVerdict system() { return ProbeReport.read(url); }
 
     @Override
-    public AuthContext auth() {
+    public SecurityContext auth() {
         if (auth != null) {
             return auth;
         }
         // 直接构造的连接（未走驱动骨架）：视为建连即认证，仍给出凭据定位符
-        return AuthContext.embedded(AuthState.of(AuthScheme.NONE, null, defaultTokenRef(url), 0L));
+        return SecurityContext.embedded(AuthState.of(AuthScheme.NONE, null, defaultTokenRef(url), 0L));
     }
 
     @Override

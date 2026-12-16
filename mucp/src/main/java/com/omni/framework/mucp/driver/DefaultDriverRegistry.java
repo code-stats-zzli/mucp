@@ -96,7 +96,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
             register(new DriverDescriptor(spec, driver));
             if (module.auth() != null) {
                 // 域默认进基础层：配置可用同 id 覆盖它，解析链缺省时才落到这里
-                config.authStrategyRegistry().registerDefault(module.auth());
+                config.authEngine().register(module.auth());
                 config.getCatalog().setDefaultAuth(module.connector(), module.auth().id());
             }
         }
@@ -263,7 +263,7 @@ public class DefaultDriverRegistry implements DriverRegistry {
         if (driver == null) {
             return;
         }
-        driver.bind(config.runtime(), config.authStrategyRegistry(),
+        driver.bind(config.runtime(), config.authEngine(),
                 config.connectorRegistry().get(driver.connectorType()));
         // 注册表负责"驱动从哪来、怎么配"，运行时取连接只看驱动管理器的静态表
         MucpDriverManager.registerDriver(driver);

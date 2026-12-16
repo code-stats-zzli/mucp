@@ -178,7 +178,7 @@ Registry 发布 → 装配进目录 → probe → （驱动建连）→ invoke* 
 | v1 | v3.3 现状 | 原因 |
 |---|---|---|
 | `connect(config) -> Connection` | 驱动 `MucpDriver.getConnection` | 建连属于驱动，连接器只执行能力 |
-| `authenticate(connection, credentialRef)` | `AbstractDriver.authenticate` + `AuthContext` | 授权是建连固定步骤，不是连接器方法 |
+| `authenticate(connection, credentialRef)` | `AbstractDriver.authenticate` + `SecurityContext` | 授权是建连固定步骤，不是连接器方法 |
 | `close(connection)` | `MucpConnection.close()` | 连接自己幂等关闭，会话回收在管理器 |
 | `SystemDescriptor` | `ProbeVerdict` + `EndpointFacts` | 事实与结论分离，证据不再编码进 URL |
 | `invoke(connection, capability)` 无骨架 | 七步模板 + 结果对象 | 授权、续期、审计不可绕过 |

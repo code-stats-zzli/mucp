@@ -1,15 +1,12 @@
 package com.omni.framework.mucp.driver.support;
 
 import com.omni.framework.mucp.RuntimeOptions;
-import com.omni.framework.mucp.auth.AuthContext;
+import com.omni.framework.mucp.auth.AuthEngine;
 import com.omni.framework.mucp.auth.AuthMode;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
-import com.omni.framework.mucp.auth.AuthStrategy;
-import com.omni.framework.mucp.auth.AuthStrategyRegistry;
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.NoAuth;
-import com.omni.framework.mucp.auth.support.MockAuthStrategy;
+import com.omni.framework.mucp.auth.SecurityContext;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.connector.Connector;
 import com.omni.framework.mucp.connector.MucpConnection;
@@ -32,11 +29,11 @@ import org.slf4j.LoggerFactory;
  *     └─ newConnection(url, handle, auth)             包装：连接一定带授权上下文
  * </pre>
  *
- * <p>mock 不是驱动的分支：运行时 mock=true 时由 {@link #strategyFor} 换成
- * {@link MockAuthStrategy}，仍然走同一条 AUTH 步骤。驱动无法覆写授权是否执行。</p>
+ * <p>AUTH 步骤由 {@link AuthEngine} 统一执行：它按 URL 解析出对应的 {@code AuthFlow}
+ * （mock → URL 显式 auth → 域默认 → 无认证），走完认证状态机后产出连接持有的
+ * {@link SecurityContext}。mock 是引擎解析链的最前一层，驱动不分支。</p>
  *
- * <p><b>授权不是 Web 的私有流程。</b>任何驱动继承本类即获得完整授权能力：
- * 解析链（URL 显式 auth → 域默认 → 无认证）、策略执行、携带方式、会话审计字段，
+ * <p><b>授权不是 Web 的私有流程。</b>任何驱动继承本类即获得完整认证能力，
  * 一行代码都不用写。新增一个域不会出现"连固定流程都不具备"的情况。</p>
  *
  * <p><b>不走授权是一次声明。</b>{@link #authMode()} 返回 EMBEDDED（原生建连已认证）
@@ -55,9 +52,9 @@ public abstract class AbstractDriver implements MucpDriver {
     /** LOAD 的产物：类加载只做一次，建连复用同一个 Class。 */
     private volatile Class<?> loadedClass;
 
-    /** 运行时选项、授权策略注册表与本连接器的能力层，由驱动注册表在装配时注入。 */
+    /** 运行时选项、认证引擎与本连接器的能力层，由驱动注册表在装配时注入。 */
     private RuntimeOptions runtime = new RuntimeOptions();
-    private AuthStrategyRegistry strategies;
+    private AuthEngine engine;
     private Connector capability;
 
     protected AbstractDriver() {
@@ -71,12 +68,15 @@ public abstract class AbstractDriver implements MucpDriver {
     }
 
     @Override
-    public void bind(RuntimeOptions runtime, AuthStrategyRegistry strategies,
-                     Connector capability) {
+    public void bind(RuntimeOptions runtime, AuthEngine engine, Connector capability) {
         if (runtime != null) {
             this.runtime = runtime;
         }
-        this.strategies = strategies;
+        this.engine = engine;
+        if (engine != null) {
+            // 运行时选项以驱动装配时注入的为准；mock 判断由引擎统一执行
+            engine.bind(this.runtime);
+        }
         this.capability = capability;
     }
 
@@ -85,9 +85,9 @@ public abstract class AbstractDriver implements MucpDriver {
         return runtime;
     }
 
-    /** 授权策略注册表：按 URL 的 auth 唯一 id 取策略，缺省走解析链。 */
-    protected AuthStrategyRegistry authStrategies() {
-        return strategies;
+    /** 认证引擎：解析流并执行认证，产出连接持有的 SecurityContext。 */
+    protected AuthEngine authEngine() {
+        return engine;
     }
 
     /** 本连接器的能力层；未注入时为 null，能力调用会明确拒绝。 */
@@ -115,7 +115,7 @@ public abstract class AbstractDriver implements MucpDriver {
     public final MucpConnection getConnection(MucpUrl url, Credential credential) throws MucpException {
         Class<?> driverClass = load();
         Object handle = openNative(driverClass, url, credential);
-        AuthContext auth;
+        SecurityContext auth;
         try {
             auth = authenticate(url, credential, handle);
         } catch (MucpException e) {
@@ -142,23 +142,26 @@ public abstract class AbstractDriver implements MucpDriver {
     /**
      * 授权步骤，final，骨架无条件执行；默认实现即完整流程。
      *
-     * <p>返回 {@link AuthContext} 值而不是 Supplier：活状态已经在上下文的
+     * <p>返回 {@link SecurityContext} 值而不是 Supplier：活状态已经在上下文的
      * {@code stateSource} 里（由 {@link #adopt} 接进句柄），外层再包一层函数
      * 没有增加表达力，只多一次间接。</p>
      */
-    protected final AuthContext authenticate(MucpUrl url, Credential credential, Object handle)
+    protected final SecurityContext authenticate(MucpUrl url, Credential credential, Object handle)
             throws MucpException {
         AuthMode mode = authMode();
         if (mode == AuthMode.NONE) {
-            return AuthContext.none();
+            return SecurityContext.none();
         }
         if (mode == AuthMode.EMBEDDED) {
-            return AuthContext.embedded(embeddedState(url, credential));
+            return SecurityContext.embedded(embeddedState(url, credential));
         }
-        AuthStrategy strategy = strategyFor(url);
-        // 建连期是唯一同时持有 URL、凭证、授权态与句柄的地方：续期所需的全部输入在此装配
-        AuthContext authenticated = AuthContext.login(
-                strategy.login(url, credential), strategy, url, credential);
+        // 一步认证：引擎解析出该端点对应的 AuthFlow 并执行，产出连接持有的 SecurityContext。
+        // 建连期是唯一同时持有 URL、凭证与句柄的地方——续期所需的全部输入由引擎装配进上下文。
+        if (engine == null) {
+            throw new MucpException(MucpErrorCode.MUCP_AUTH_FAILED,
+                    "驱动 " + id() + " 未装配认证引擎");
+        }
+        SecurityContext authenticated = engine.authenticate(url, credential);
         return adopt(handle, authenticated, credential);
     }
 
@@ -175,32 +178,15 @@ public abstract class AbstractDriver implements MucpDriver {
     /**
      * 把授权态装进句柄的钩子；默认不接句柄，返回快照。
      *
-     * <p>Web 驱动在这里把 Cookie 收进容器，并用 {@link AuthContext#with} 接上
+     * <p>Web 驱动在这里把 Cookie 收进容器，并用 {@link SecurityContext#with} 接上
      * 实时读源与回填出口。它是"状态放哪里"的钩子，不是"要不要授权"的开关。</p>
      */
-    protected AuthContext adopt(Object handle, AuthContext auth, Credential credential) {
+    protected SecurityContext adopt(Object handle, SecurityContext auth, Credential credential) {
         return auth;
     }
 
-    /**
-     * 解析链：mock 策略 → URL 显式 auth → 域默认 → 无认证。
-     *
-     * <p>mock 在最前面，因为它是运行时装配决定，不是端点声明；这样任何驱动
-     * 在 mock 下都自动获得一个不联网的授权态，无需覆写 AUTH 步骤。</p>
-     */
-    protected AuthStrategy strategyFor(MucpUrl url) {
-        if (runtime.isMock()) {
-            return MockAuthStrategy.INSTANCE;
-        }
-        if (strategies == null) {
-            return NoAuth.INSTANCE;
-        }
-        AuthStrategy resolved = strategies.resolve(url);
-        return resolved == null ? NoAuth.INSTANCE : resolved;
-    }
-
     /** 构造完整连接：连接只能由骨架产生，子类交不出。 */
-    protected final MucpConnection newConnection(MucpUrl url, Object nativeHandle, AuthContext auth) {
+    protected final MucpConnection newConnection(MucpUrl url, Object nativeHandle, SecurityContext auth) {
         return new DefaultConnection(url, nativeHandle, this, capability, runtime, auth);
     }
 

@@ -1,15 +1,14 @@
 package com.omni.framework.mucp;
 
 import com.omni.framework.mucp.auth.AuthCarrier;
-import com.omni.framework.mucp.auth.AuthContext;
+import com.omni.framework.mucp.auth.SecurityContext;
 import com.omni.framework.mucp.auth.AuthMode;
 import com.omni.framework.mucp.auth.AuthRequest;
 import com.omni.framework.mucp.auth.AuthScheme;
 import com.omni.framework.mucp.auth.AuthState;
 import com.omni.framework.mucp.auth.AuthStrategy;
-import com.omni.framework.mucp.auth.AuthStrategyRegistry;
+import com.omni.framework.mucp.auth.AuthEngine;
 import com.omni.framework.mucp.auth.Credential;
-import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.auth.NoAuth;
 import com.omni.framework.mucp.auth.support.FormLoginOptions;
 import com.omni.framework.mucp.auth.support.FormLoginStrategy;
@@ -225,7 +224,7 @@ class MucpCoreTest {
         // 直接驱动建连，绕开探测；独立 RuntimeOptions 默认 LIVE，避开 mock 策略装饰
         RuntimeOptions live = new RuntimeOptions();
         // 不联网的策略：只验证骨架是否真的执行了 AUTH 这一步
-        config.authStrategyRegistry().register(new AuthStrategy() {
+        config.authEngine().register(new AuthStrategy() {
             @Override
             public String id() {
                 return "fixed-key";
@@ -237,7 +236,7 @@ class MucpCoreTest {
             }
         });
         TestDriver driver = new TestDriver();
-        driver.bind(live, config.authStrategyRegistry(), null);
+        driver.bind(live, config.authEngine(), null);
         MucpConnection connection = driver.getConnection(
                 MucpUrl.parse("mucp:web//localhost:18080?auth=fixed-key"), null);
 
@@ -464,7 +463,7 @@ class MucpCoreTest {
                 "com.omni.framework.mucp.fixtures.TestAuthStrategy"));
         config.refreshAuthStrategies();
 
-        DefaultAuthStrategyRegistry registry = new DefaultAuthStrategyRegistry(config);
+        AuthEngine registry = config.authEngine();
         AuthStrategy strategy = registry.get("test-oauth2");
         assertEquals("test-oauth2", strategy.id());
         assertEquals("form-cookie", registry.get("form-cookie").id());
@@ -610,7 +609,7 @@ class MucpCoreTest {
     void newConnectorInheritsFullInvokePipelineFromSkeleton() {
         SkeletonConnector connector = new SkeletonConnector();
         MucpUrl url = MucpUrl.parse("mucp:github://github.com?auth=token-header");
-        AuthContext auth = AuthContext.login(
+        SecurityContext auth = SecurityContext.login(
                 AuthState.of(AuthScheme.BEARER, "tk-1", null, 0L),
                 new FormLoginStrategy("token-header"));
         MucpConnection connection = new DefaultConnection(url, "handle", null, connector,
@@ -640,7 +639,7 @@ class MucpCoreTest {
 
         RejectionConnector forbidden = new RejectionConnector(403, 200);
         MucpConnection c1 = new DefaultConnection(url, "handle", null, forbidden,
-                new RuntimeOptions(), AuthContext.none());
+                new RuntimeOptions(), SecurityContext.none());
         CapabilityInvocation denied = c1.statement().invoke("fetchPage");
         assertFalse(denied.isSuccess());
         assertTrue(denied.getError().contains("403"));
@@ -649,14 +648,14 @@ class MucpCoreTest {
 
         RejectionConnector recovered = new RejectionConnector(401, 200);
         MucpConnection c2 = new DefaultConnection(url, "handle", null, recovered,
-                new RuntimeOptions(), AuthContext.none());
+                new RuntimeOptions(), SecurityContext.none());
         assertTrue(c2.statement().invoke("fetchPage").isSuccess());
         assertEquals(2, recovered.calls);
         assertEquals(1, recovered.renewCalls);
 
         RejectionConnector stillRejected = new RejectionConnector(401, 401);
         MucpConnection c3 = new DefaultConnection(url, "handle", null, stillRejected,
-                new RuntimeOptions(), AuthContext.none());
+                new RuntimeOptions(), SecurityContext.none());
         CapabilityInvocation failed = c3.statement().invoke("fetchPage");
         assertFalse(failed.isSuccess());
         assertTrue(failed.getError().contains("first=401, second=401"));
@@ -728,7 +727,7 @@ class MucpCoreTest {
         MucpUrl url = MucpUrl.parse("mucp:github://github.com");
         Credential credential = new Credential("vault://test/renew",
                 Credential.Type.PASSWORD, "u", "p");
-        AuthContext context = AuthContext.login(holder.get(), renewing, url, credential)
+        SecurityContext context = SecurityContext.login(holder.get(), renewing, url, credential)
                 .with(holder::get, holder::set);
 
         assertTrue(context.renewable());
@@ -738,7 +737,7 @@ class MucpCoreTest {
         assertEquals("new", context.state().value(), "连接读到的必须是最新态");
         assertEquals(1, calls[0]);
         // 没有续期输入时是空操作，因此任意连接器都可以无条件调用
-        assertEquals(AuthScheme.NONE, AuthContext.none().renew().scheme());
+        assertEquals(AuthScheme.NONE, SecurityContext.none().renew().scheme());
     }
 
     @Test
@@ -809,7 +808,7 @@ class MucpCoreTest {
                 "com.omni.framework.mucp.fixtures.TestAuthStrategy"));
         config.getCatalog().setDefaultAuth("github", "basic");
         config.refreshAuthStrategies();
-        DefaultAuthStrategyRegistry registry = new DefaultAuthStrategyRegistry(config);
+        AuthEngine registry = config.authEngine();
 
         assertEquals("test-oauth2",
                 registry.resolve(MucpUrl.parse("mucp:github://github.com?auth=test-oauth2")).id());
@@ -843,7 +842,7 @@ class MucpCoreTest {
         config.getCatalog().addAuthStrategy(override);
         config.refreshAuthStrategies();
 
-        AuthStrategy strategy = new DefaultAuthStrategyRegistry(config).get("form-cookie");
+        AuthStrategy strategy = config.authEngine().get("form-cookie");
         assertTrue(strategy instanceof com.omni.framework.mucp.auth.support.PasswordStrategy,
                 "配置层应覆盖内置同名策略");
     }

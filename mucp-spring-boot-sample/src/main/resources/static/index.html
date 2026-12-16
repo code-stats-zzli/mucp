@@ -278,7 +278,7 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
     <span class="pill" id="mockPill">运行时探测中…</span>
     <div class="page-tabs" id="pageTabs">
       <button type="button" class="tab active" data-page="fingerprint">指纹识别</button>
-      <button type="button" class="tab" data-page="v2cas">v2 CAS 登录</button>
+      <button type="button" class="tab" data-page="v2cas">CAS 单点登录</button>
       <button type="button" class="tab" data-page="demo">场景测试</button>
       <button type="button" class="tab" data-page="about">是什么</button>
       <button type="button" class="tab" data-page="flow">运行流程</button>
@@ -386,12 +386,12 @@ footer{margin-top:70px; padding-top:22px; border-top:1px solid var(--line); colo
   </section>
 
   <!-- 0.5 四类场景测试 -->
-  <!-- v2 CAS 单点登录演示 -->
+  <!-- CAS 单点登录演示 -->
   <section id="v2cas" data-page-panel="v2cas">
-    <div class="sec-h"><span class="no">2.0</span><h2>v2 架构 · CAS 单点登录（纯 HTTP，无需浏览器）</h2></div>
+    <div class="sec-h"><span class="no">2.0</span><h2>CAS 单点登录（认证状态机 · 纯 HTTP，无需浏览器）</h2></div>
     <p class="sec-desc">
-      演示账号 <b id="v2casCred">demo / mucp-demo</b>，点「发起 CAS 登录」即可走完整 v2 认证状态机：
-      <code>prepare → challenge → verify</code>。登录页的动态字段每次都变，v1 的一次性表单策略做不到，v2 状态机可以。
+      演示账号 <b id="v2casCred">demo / mucp-demo</b>，点「发起 CAS 登录」即可走完整认证状态机：
+      <code>prepare → challenge → verify</code>。登录页的动态字段每次都变，单步表单策略做不到，认证状态机可以。
     </p>
 
     <div class="card">

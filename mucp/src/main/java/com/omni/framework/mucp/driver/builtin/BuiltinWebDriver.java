@@ -1,6 +1,6 @@
 package com.omni.framework.mucp.driver.builtin;
 
-import com.omni.framework.mucp.auth.AuthContext;
+import com.omni.framework.mucp.auth.SecurityContext;
 import com.omni.framework.mucp.auth.Credential;
 import com.omni.framework.mucp.catalog.MucpDriverBinding;
 import com.omni.framework.mucp.connector.web.WebSession;
@@ -44,11 +44,11 @@ public class BuiltinWebDriver extends AbstractDriver {
 
     /**
      * Web 特有：授权态活在本连接的容器里。
-     * 这里只把状态读源和回填出口接到上下文上——续期本身由 {@link AuthContext#renew()} 完成，
+     * 这里只把状态读源和回填出口接到上下文上——续期本身由 {@link SecurityContext#renew()} 完成，
      * 连接器不需要认识会话容器；授权是否执行由 final 的骨架决定，本驱动无从干预。
      */
     @Override
-    protected AuthContext adopt(Object handle, AuthContext auth, Credential credential) {
+    protected SecurityContext adopt(Object handle, SecurityContext auth, Credential credential) {
         WebSession session = (WebSession) handle;
         session.login(auth.snapshot(), auth.strategy(), credential);
         return auth.with(session::authState, session::refresh);

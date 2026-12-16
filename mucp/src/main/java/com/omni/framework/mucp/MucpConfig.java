@@ -1,9 +1,8 @@
 package com.omni.framework.mucp;
 
-import com.omni.framework.mucp.auth.AuthStrategyRegistry;
+import com.omni.framework.mucp.auth.AuthEngine;
 import com.omni.framework.mucp.auth.ConfigCredentialVault;
 import com.omni.framework.mucp.auth.CredentialVault;
-import com.omni.framework.mucp.auth.DefaultAuthStrategyRegistry;
 import com.omni.framework.mucp.auth.MockCredentialVault;
 import com.omni.framework.mucp.catalog.MucpCatalog;
 import com.omni.framework.mucp.driver.DefaultDriverRegistry;
@@ -45,7 +44,7 @@ public class MucpConfig {
     // ===== 注册器容器（延迟初始化，可被注入覆盖）=====
     private ConnectorRegistry connectorRegistry;
     private DriverRegistry driverRegistry;
-    private AuthStrategyRegistry authStrategyRegistry;
+    private AuthEngine authEngine;
     private ProbeEngine probeEngine;
     private CredentialVault credentialVault;
     private HandoffBridge handoffBridge;
@@ -80,8 +79,8 @@ public class MucpConfig {
             strategies.put(strategy.getId(), item);
         }
         this.authStrategies = strategies;
-        if (authStrategyRegistry != null) {
-            authStrategyRegistry.refresh();
+        if (authEngine != null) {
+            authEngine.refresh();
         }
     }
 
@@ -135,11 +134,13 @@ public class MucpConfig {
         }
         return driverRegistry;
     }
-    public AuthStrategyRegistry authStrategyRegistry() {
-        if (authStrategyRegistry == null) {
-            authStrategyRegistry = new DefaultAuthStrategyRegistry(this);
+    /** 认证引擎：注册/解析/执行所有 AuthFlow，延迟初始化并注入本配置。 */
+    public AuthEngine authEngine() {
+        if (authEngine == null) {
+            authEngine = new AuthEngine();
+            authEngine.configure(this);
         }
-        return authStrategyRegistry;
+        return authEngine;
     }
     public ProbeEngine probeEngine() {
         if (probeEngine == null) {
@@ -170,10 +171,10 @@ public class MucpConfig {
 
     /** Spring Boot：注入已装配的注册器，覆盖延迟初始化的默认实现。 */
     public void bindRegistries(ConnectorRegistry connectorRegistry, DriverRegistry driverRegistry,
-                               AuthStrategyRegistry authStrategyRegistry) {
+                               AuthEngine authEngine) {
         setConnectorRegistry(connectorRegistry);
         setDriverRegistry(driverRegistry);
-        setAuthStrategyRegistry(authStrategyRegistry);
+        setAuthEngine(authEngine);
     }
 
     /** 绑定连接器注册表（探针随之重建）。 */
@@ -191,10 +192,11 @@ public class MucpConfig {
         }
     }
 
-    /** 绑定授权策略注册表。 */
-    public void setAuthStrategyRegistry(AuthStrategyRegistry authStrategyRegistry) {
-        if (authStrategyRegistry != null) {
-            this.authStrategyRegistry = authStrategyRegistry;
+    /** 绑定认证引擎。 */
+    public void setAuthEngine(AuthEngine authEngine) {
+        if (authEngine != null) {
+            this.authEngine = authEngine;
+            authEngine.configure(this);
         }
     }
 

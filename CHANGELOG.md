@@ -4,18 +4,28 @@
 
 ## [2.0.0] - 2026-12-16
 
-### 新增
-- v2 内核包 `com.omni.framework.mucp.v2`：`Principal` / `SecurityContext` / `AuthFlow` 五阶段状态机 /
-  `AuthAttempt` 挂起态 / `V2Engine` 认证引擎；
-- v1 → v2 兼容适配 `SingleStepAuthFlow`：v1 策略零改动接入 v2 内核；
-- CAS 自动化登录 `CasAuthFlow`：纯 HTTP 六步握手，四个可插拔扩展点
-  （`FormParser` / `TicketValidator` / `CookieJar` / `BrowserAdapter`）+ 可注入 `CasHttp`；
-- CAS 演示页 `/mucp/v2/cas/*`：内存假 CAS Server，动态字段每次不同，逐步 trace；
-- 11 个 v2/CAS 标准错误码（不改 v1 现有码）；
-- `docs/v2/architecture-flow.md` 完整架构与流程图，`docs/v2/design-v2.md` §5A CAS 专项设计。
+### 架构级改造
+认证状态机成为**唯一主架构**，不做旁挂包、不保留 v1 兼容层：
 
-### 兼容
-- v1 内核（七阶段 + 驱动四步 + 连接器七步）完全不变，1.x 测试全绿；
+- 认证内核直接落在主认证包 `com.omni.framework.mucp.auth`：`Principal` / `SecurityContext` /
+  `AuthFlow` 五阶段状态机 / `AuthAttempt` 挂起态 / `AuthEngine` 认证引擎；
+- 驱动建连经 `AuthEngine.authenticate()` 产出 `SecurityContext`，连接持有它，连接器续期也走它——
+  主链路全程只认认证流；
+- `AuthEngine` 吸收策略注册与解析链（mock → URL auth → 域默认 → 无认证），
+  删除 `AuthStrategyRegistry` / `DefaultAuthStrategyRegistry` / `AuthContext`；
+- `StrategyAuthFlow` 把 `AuthStrategy` 扶正为单步认证流，form/basic/token/apikey 继续复用。
+
+### 新增
+- CAS 自动化登录 `auth.cas.CasAuthFlow`：纯 HTTP 六步握手，四个可插拔扩展点
+  （`FormParser` / `TicketValidator` / `CookieJar` / `BrowserAdapter`）+ 可注入 `CasHttp`；
+- CAS 演示页 `/mucp/cas/*`：内存假 CAS Server，动态字段每次不同，逐步 trace；
+- 认证状态机标准错误码（挑战 / attempt 过期 / 重放 / 超限 / CAS 校验失败等）；
+- `docs/docs/architecture-flow.md` 完整架构与流程图，`docs/docs/design-auth.md` 认证设计；
+- 文档统一到 `docs/docs/`，消除版本代际目录与编号倒挂。
+
+### 变更
+- `MucpConnection.auth()` 返回类型由 `AuthContext` 改为 `SecurityContext`；
+- `MucpDriver.bind` 注入 `AuthEngine` 替代策略注册表；
 - 所有模块 maven 版本由 `0.1.0` 升为 `2.0.0`。
 
 ## [0.1.0] - 2026-12-03

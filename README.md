@@ -4,13 +4,14 @@
 >
 > MUCP 管"连得上、认证过、会话在、能力可移交"；MCP 管"能干什么、怎么调"；策略层管"允不允许、审不审计"。
 
-- 状态：**v2.0.0**（v1 内核保持兼容；v2 内核与 CAS 自动化登录已实现）
+- 状态：**2.0.0**（认证状态机成为主架构：驱动建连 / 连接持有 / 连接器续期全部直接走 `AuthFlow`/`SecurityContext`；无旁挂 v2 包、无 v1 兼容层）
 - 提议者：zhouzuoli
 - 实证项目：[CodeStats](https://gitee.com/zhouzuoli/code-stats.git)（WWAIC 全周项目 AI 工程实证）
-- **完整架构与流程图（v2.0.0 现状）**：[docs/v2/architecture-flow.md](docs/v2/architecture-flow.md)
-- 配置与驱动模型：[docs/v1/design-v1.md](docs/v1/design-v1.md)（v1 的权威说明）
-- **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/v1/walkthrough-v1.md](docs/v1/walkthrough-v1.md)
-- **v2 设计稿（四层模型 / 兼容契约 / SSO / CAS / 验证码流程）**：[docs/v2/design-v2.md](docs/v2/design-v2.md)
+- **完整架构与流程图（2.0.0 现状）**：[docs/docs/architecture-flow.md](docs/docs/architecture-flow.md)
+- 权威现状架构：[docs/docs/architecture.md](docs/docs/architecture.md)
+- 配置与驱动模型：[docs/docs/design-model.md](docs/docs/design-model.md)
+- **运行时全链路（配置 → 解析 → 驱动 → 连接 → 授权 → 能力）**：[docs/docs/walkthrough.md](docs/docs/walkthrough.md)
+- **认证设计（四层模型 / 多认证流程 / CAS / 验证码）**：[docs/docs/design-auth.md](docs/docs/design-auth.md)
 
 ---
 
@@ -36,7 +37,7 @@ Target Systems   原生协议
 
 MCP 没有定义"如何识别一个未知端点、如何找到并加载驱动、如何吸收登录流程、如何托管已认证会话"。MUCP 补这一层，把每接一个系统都要重写的探测/登录/重试逻辑，变成一次配置。
 
-## 2. v1 的两个核心概念
+## 2. 两个核心概念
 
 | 概念 | 回答的问题 | 身份 | 带版本？ |
 |---|---|---|---|
@@ -136,7 +137,7 @@ mucp:
 
 ```bash
 mvn clean package
-java -jar mucp/target/mucp-1.0.0-exec.jar --brief
+java -jar mucp/target/mucp-2.0.0-exec.jar --brief
 ```
 
 输出四类各一遍 `RESOLVED / PROBE / RESOLVE / VERIFY / AUTH / SESSION / HANDOFF / INVOKE`，失败为 0：
@@ -245,7 +246,7 @@ MUCP_DB_PLATFORM=mysql mvn spring-boot:run             # 换真实 MySQL 业务�
 `POST /mucp/probe/connect`、`POST /mucp/probe/invoke`、`POST /mucp/probe/close`。
 明文密码不进 URL、不进返回结果、不写审计。
 
-示例配置（`application.yml`）是 v1 的完整样本：四大类连接器都配、数据库给了 Oracle / MySQL / PostgreSQL 三种版本段、其他各一个示例、覆盖项与驱动各一个示例、8 个端点覆盖"只写 system"到"只给 URL"四种粒度。
+示例配置（`application.yml`）是完整的样本：四大类连接器都配、数据库给了 Oracle / MySQL / PostgreSQL 三种版本段、其他各一个示例、覆盖项与驱动各一个示例、8 个端点覆盖"只写 system"到"只给 URL"四种粒度。
 
 REST 接口：
 
@@ -271,7 +272,7 @@ REST 接口：
 <dependency>
   <groupId>com.omni.framework</groupId>
   <artifactId>mucp-spring-boot-starter</artifactId>
-  <version>1.0.0</version>
+  <version>2.0.0</version>
 </dependency>
 <!-- 内置驱动在注册时即实例化，原生依赖需使用方显式声明 -->
 <dependency><groupId>com.github.mwiede</groupId><artifactId>jsch</artifactId><version>0.2.0</version></dependency>
@@ -301,8 +302,8 @@ REST 接口：
 | 加一类连接器 | `extends AbstractConnector`；必答 `probe` / `describeCapabilities`，有可填充请求时实现 `request()`（默认 null 表示协议内认证），实现四参数 `execute(c, cap, params, AuthRequest)`；必填参数放 `validate()`；能力名写进 manifest 的 `capabilityHint`。授权填充、过期预续期、401 重试、403 直接失败与审计由骨架给全，不用写授权代码；登记 SPI，域由 `ConnectorModule` 声明 |
 | 加授权方式 | 常规站点先试配置：`authStrategies[].template`（form-login / token-exchange / basic / api-key / password）+ `options`，不写 Java。确有协议差异时才 `implements AuthStrategy`（只需 `id` + `login` 一个方法），或继承 `FormLoginStrategy` 覆写 `preLogin` / `postLogin` 中的一个；SPI 文件或 Bean 或配置 `class` 三种注册方式都可 |
 | 加授权携带方式 | 实现 `AuthCarrier`（一个 `carry(AuthRequest, AuthState)`），由 `AuthStrategy#carrier()` 返回；连接器不用改。签名、多个头、query 参数走这条 |
-| 新增连接器域（驱动） | `extends AbstractDriver` 只实现 `openNative` + `closeNative`；授权流程默认继承（LOGIN），协议内已认证写 `authMode() = EMBEDDED`，不认证写 `NONE`。只有在授权态会随续期变化时才写 `adopt()`，把 `AuthContext.with(source, sink)` 接到句柄上 |
-| 改授权续期 | `AuthStrategy#renew` 有默认实现（再登录一次）；需要 refresh_token / 签名轮换就覆写它。续期闭环在 `AuthContext`，连接器与驱动不用改 |
+| 新增连接器域（驱动） | `extends AbstractDriver` 只实现 `openNative` + `closeNative`；授权流程默认继承（LOGIN），协议内已认证写 `authMode() = EMBEDDED`，不认证写 `NONE`。只有在授权态会随续期变化时才写 `adopt()`，把 `SecurityContext.with(source, sink)` 接到句柄上 |
+| 改授权续期 | `AuthStrategy#renew` 有默认实现（再登录一次）；需要 refresh_token / 签名轮换就覆写它。续期闭环在 `SecurityContext`，连接器与驱动不用改 |
 | 加探测器 | 实现 `Probe`（`id` / `order` / `supports` / `probe`），返回 `ProbeVerdict`（没看到就留 null），`config.registerProbe(...)` 注册；改判规则不写在探测器里 |
 | 换建连编排 | 换一步：`extends DefaultConnectionBuilder` 覆写对应阶段；换整条：`extends AbstractConnectionBuilder` 实现六阶段（含 `settle()` 定稿点），声明 Bean 即替换默认编排 |
 | 改端点输入 | 三种输入（URL 串 / YAML 端点 / url+props）只在 `EndpointSpec` 归一；解析结果是 `EndpointFacts`，唯一出口 `toUrl()` |
@@ -319,17 +320,15 @@ mucp/                               # 核心：Runtime 六层 + 四类连接器 
 mucp-spring-boot-starter/           # 自动装配：RuntimeConfig / ConnectorRegistry / DriverRegistry / MucpRuntime
 mucp-spring-boot-sample/            # 可运行示例：四大类配置 + 覆盖示例 + REST + 审计
 docs/
-  v1/                               # v1 产品线：当前已实现的代码与历史设计稿
-    design-v1.md                    # v1 配置与驱动模型（权威）
-    walkthrough-v1.md               # 运行时全链路：配置怎么加载、连接怎么建立
-    design-v3.md                    # v3 设计稿（已落地：三段参数模型 + 七阶段 + 两条骨架）
-  v2/                               # v2 架构代际：内核 + CAS 已实现
-    architecture-flow.md            # v2.0.0 完整架构与流程图（现状）
-    design-v2.md                    # 四层模型 / 兼容契约 / SSO / CAS / 多种认证完整流程 / 迁移计划（设计稿）
-  docs/                             # 与版本无关的通用文档（描述当前代码）
+  docs/                             # 全部设计与现状文档（按职责命名，无版本代际目录）
     SPEC-MUCP.md                    # 协议规范
-    architecture.md                 # 完整架构设计（组件地图 / 对象模型 / 七阶段 + SETTLE / 两条骨架 / 扩展指南）
-    connector-interface.md          # Connector v3.3 契约（七步模板与钩子）
+    architecture.md                 # 权威现状架构（组件地图 / 七阶段 + SETTLE / 两条骨架 / 认证主链路）
+    architecture-flow.md            # 2.0.0 完整架构与流程图（Mermaid）
+    design-auth.md                  # 认证设计（四层模型 / 多认证流程 / CAS / 验证码）
+    design-model.md                 # 配置与驱动模型（历史设计稿）
+    design-evolution.md             # 演进决策记录（驱动四步 / 连接器七步骨架）
+    walkthrough.md                  # 运行时全链路：配置 → 解析 → 驱动 → 连接 → 授权 → 能力
+    connector-interface.md          # Connector 契约（七步模板与钩子）
     extension-points.md             # 现有扩展点 + 后续路线（Observability / DataRef / 版本化）
     security.md                     # 安全边界
   schemas/                          # 消息与清单 schema

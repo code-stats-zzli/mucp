@@ -7,7 +7,7 @@ import com.omni.framework.mucp.url.MucpUrl;
 
 /**
  * 配置驱动示例：在 application.yml 的 mucp.auth-strategies 中声明 className，
- * 由 DefaultAuthStrategyRegistry 反射加载；端点用 authStrategy: oauth2-demo 指定。
+ * 由 AuthEngine 反射加载；端点用 authStrategy: oauth2-demo 指定。
  *
  * <p>只覆写前置处理——把默认的表单登录换成 token 端点；后置沿用默认（从响应体取 token）。</p>
  */

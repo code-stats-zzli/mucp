@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * v1 目录模型：连接器 → 型号 → 版本段 → 驱动类名，上层逐字段覆盖。
+ * 目录模型：连接器 → 型号 → 版本段 → 驱动类名，上层逐字段覆盖。
  *
  * <p>只验证"选择"这一件事：没有打分、没有优先级，全是逐字段取第一个非空值。</p>
  */
